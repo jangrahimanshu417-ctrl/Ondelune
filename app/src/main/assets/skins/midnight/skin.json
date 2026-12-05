@@ -1,0 +1,97 @@
+{
+  "id": "midnight",
+  "name": "Midnight",
+  "version": 2,
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4733,
+      "cy": 0.3258,
+      "rx": 0.3066,
+      "ry": 0.073
+    },
+    "spindle": {
+      "x": 0.4733,
+      "y": 0.3258
+    },
+    "armBase": {
+      "x": 0.8174,
+      "y": 0.3884
+    },
+    "armTop": {
+      "x": 0.815,
+      "y": 0.2249
+    },
+    "lamp": {
+      "x": 0.0367,
+      "y": 0.2089,
+      "r": 0.1396
+    },
+    "plinthFrontY": 0.4617,
+    "tabletopTopY": 0.5223,
+    "recordBox": {
+      "x": 0.8485,
+      "y": 0.197,
+      "w": 0.1515,
+      "h": 0.1746
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.9171,
+      "cy": 0.4386,
+      "r": 0.0222,
+      "startDeg": -135,
+      "sweepDeg": 270
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6202
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6611
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
+  },
+  "cover": {
+    "plate": "plate_cover.webp",
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
+  },
+  "palette": {
+    "accent": "#C9A35B",
+    "accentBright": "#E8C987",
+    "text": "#EDE3CF",
+    "textDim": "#9A917F",
+    "background": "#08122C",
+    "glow": "#FFB35C",
+    "shadow": "#000000"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond-Italic.ttf",
+    "body": "Jost.ttf"
+  },
+  "arm": {
+    "style": "gold",
+    "shape": "straight",
+    "thickness": 1.0
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "glass",
+    "volume": 0.25
+  },
+  "recordTint": "#000000"
+}
