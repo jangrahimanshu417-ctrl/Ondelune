@@ -1,48 +1,85 @@
 {
   "id": "modern",
-  "name": "Modern Audiophile",
-  "version": 1,
+  "name": "Modern",
+  "version": 2,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
     "imageH": 1254,
     "platter": {
-      "cx": 0.4705,
-      "cy": 0.3309,
-      "rx": 0.3106,
-      "ry": 0.0654
+      "cx": 0.437,
+      "cy": 0.362,
+      "rx": 0.2584,
+      "ry": 0.063
     },
     "spindle": {
-      "x": 0.4705,
-      "y": 0.3309
+      "x": 0.437,
+      "y": 0.362
     },
     "armBase": {
-      "x": 0.8174,
-      "y": 0.3828
+      "x": 0.7249,
+      "y": 0.3405
     },
     "armTop": {
-      "x": 0.8142,
-      "y": 0.2648
+      "x": 0.7265,
+      "y": 0.2847
     },
     "lamp": {
-      "x": 0.0327,
-      "y": 0.177,
-      "r": 0.1316
+      "x": 0.0606,
+      "y": 0.2089,
+      "r": 0.13
     },
-    "plinthFrontY": 0.4633,
-    "tabletopTopY": 0.5247
+    "plinthFrontY": 0.4872,
+    "tabletopTopY": 0.5439,
+    "recordBox": {
+      "x": 0.8278,
+      "y": 0.2616,
+      "w": 0.1722,
+      "h": 0.185
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.7835,
+      "cy": 0.4423,
+      "r": 0.0309,
+      "startDeg": -135,
+      "sweepDeg": 270
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6202
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6611
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
   },
   "cover": {
-    "plate": "plate_cover.webp"
+    "plate": "plate_cover.webp",
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
   },
   "palette": {
-    "accent": "#C9CED6",
-    "accentBright": "#F2F5FA",
-    "text": "#F2F2F2",
-    "textDim": "#9DA3AD",
-    "background": "#14161B",
-    "glow": "#BFD8FF",
-    "shadow": "#000000"
+    "accent": "#7E8690",
+    "accentBright": "#5A626C",
+    "text": "#25282D",
+    "textDim": "#666B73",
+    "background": "#F3F0EA",
+    "glow": "#FFE6B8",
+    "shadow": "#4A4239",
+    "panelText": "#EFEAE2",
+    "panelTextDim": "#A9A49B",
+    "panelAccent": "#D9DDE2"
   },
   "fonts": {
     "display": "Jost.ttf",
@@ -55,7 +92,6 @@
     "thickness": 0.9
   },
   "buttons": "chrome-round",
-  "meters": "vu",
   "sounds": {
     "set": "studio",
     "volume": 0.22

@@ -1,39 +1,77 @@
 {
   "id": "gramophone",
-  "name": "Vintage Gramophone",
-  "version": 1,
+  "name": "Gramophone",
+  "version": 2,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
     "imageH": 1254,
     "platter": {
-      "cx": 0.502,
-      "cy": 0.4506,
-      "rx": 0.173,
-      "ry": 0.0486
+      "cx": 0.4841,
+      "cy": 0.3401,
+      "rx": 0.1858,
+      "ry": 0.057
     },
     "spindle": {
-      "x": 0.502,
-      "y": 0.4506
+      "x": 0.4841,
+      "y": 0.3401
     },
     "armBase": {
-      "x": 0.6954,
-      "y": 0.4482
+      "x": 0.6858,
+      "y": 0.323
     },
     "armTop": {
-      "x": 0.6946,
-      "y": 0.386
+      "x": 0.6858,
+      "y": 0.2568
     },
     "lamp": {
-      "x": 0.8198,
-      "y": 0.0574,
-      "r": 0.1
+      "x": 0.0933,
+      "y": 0.2512,
+      "r": 0.09
     },
-    "plinthFrontY": 0.5064,
-    "tabletopTopY": 0.6579
+    "plinthFrontY": 0.4203,
+    "tabletopTopY": 0.5582,
+    "recordBox": {
+      "x": 0.8182,
+      "y": 0.3158,
+      "w": 0.1802,
+      "h": 0.1914
+    },
+    "volume": {
+      "type": "crank",
+      "cx": 0.6934,
+      "cy": 0.4576,
+      "len": 0.0882,
+      "minDeg": 0,
+      "maxDeg": 300,
+      "sprite": "vol_sprite.png",
+      "spriteW": 0.1123,
+      "pivotX": 0.0557,
+      "pivotY": 0.3003
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.62
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.66
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
   },
   "cover": {
-    "plate": "plate_cover.webp"
+    "plate": "plate_cover.webp",
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
   },
   "palette": {
     "accent": "#D9A84E",
@@ -55,7 +93,6 @@
     "thickness": 1.25
   },
   "buttons": "brass-ornate",
-  "meters": "none",
   "sounds": {
     "set": "brass",
     "volume": 0.3

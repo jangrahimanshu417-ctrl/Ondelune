@@ -1,39 +1,73 @@
 {
   "id": "walnut",
-  "name": "70s Walnut",
-  "version": 1,
+  "name": "Walnut",
+  "version": 2,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
     "imageH": 1254,
     "platter": {
-      "cx": 0.4537,
-      "cy": 0.3573,
-      "rx": 0.299,
-      "ry": 0.0989
+      "cx": 0.4418,
+      "cy": 0.3656,
+      "rx": 0.2711,
+      "ry": 0.0618
     },
     "spindle": {
-      "x": 0.4537,
-      "y": 0.3573
+      "x": 0.4418,
+      "y": 0.3656
     },
     "armBase": {
-      "x": 0.7799,
-      "y": 0.3206
+      "x": 0.7468,
+      "y": 0.37
     },
     "armTop": {
-      "x": 0.7799,
-      "y": 0.2249
+      "x": 0.7468,
+      "y": 0.3126
     },
     "lamp": {
-      "x": 0.8597,
-      "y": 0.0478,
-      "r": 0.12
+      "x": 0.0686,
+      "y": 0.1962,
+      "r": 0.13
     },
-    "plinthFrontY": 0.5311,
-    "tabletopTopY": 0.65
+    "plinthFrontY": 0.4785,
+    "tabletopTopY": 0.5542,
+    "recordBox": {
+      "x": 0.8158,
+      "y": 0.2616,
+      "w": 0.1826,
+      "h": 0.177
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.8238,
+      "cy": 0.4358,
+      "r": 0.0247,
+      "startDeg": -135,
+      "sweepDeg": 270
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6322
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6562
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
   },
   "cover": {
-    "plate": "plate_cover.webp"
+    "plate": "plate_cover.webp",
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
   },
   "palette": {
     "accent": "#E0A14A",
@@ -55,7 +89,6 @@
     "thickness": 1.0
   },
   "buttons": "chrome-round",
-  "meters": "vu",
   "sounds": {
     "set": "wood",
     "volume": 0.28

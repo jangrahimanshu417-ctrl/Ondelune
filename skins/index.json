@@ -1,4 +1,6 @@
 {
+  "version": 2,
+  "builtIn": "midnight",
   "skins": [
     {
       "id": "modern",
@@ -7,10 +9,15 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
-        "plate_cover.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
         "preview.webp"
       ],
-      "sizeBytes": 211752
+      "sizeBytes": 876392
     },
     {
       "id": "walnut",
@@ -19,22 +26,34 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
         "plate_cover.webp",
         "preview.webp"
       ],
-      "sizeBytes": 220265
+      "sizeBytes": 1103114
     },
     {
-      "id": "dj",
-      "name": "DJ Direct-Drive",
-      "tagline": "Torque, strobe and club light",
+      "id": "studio",
+      "name": "Studio",
+      "tagline": "Brushed steel, faders and quiet focus",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
-        "plate_cover.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
+        "vol_sprite.png",
         "preview.webp"
       ],
-      "sizeBytes": 217027
+      "sizeBytes": 912502
     },
     {
       "id": "gramophone",
@@ -43,10 +62,16 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
-        "plate_cover.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
+        "vol_sprite.png",
         "preview.webp"
       ],
-      "sizeBytes": 226818
+      "sizeBytes": 1155508
     }
   ]
 }

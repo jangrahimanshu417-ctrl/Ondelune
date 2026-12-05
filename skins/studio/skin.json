@@ -1,0 +1,99 @@
+{
+  "id": "studio",
+  "name": "Studio",
+  "version": 2,
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.443,
+      "cy": 0.3258,
+      "rx": 0.246,
+      "ry": 0.0594
+    },
+    "spindle": {
+      "x": 0.443,
+      "y": 0.3258
+    },
+    "armBase": {
+      "x": 0.7077,
+      "y": 0.2951
+    },
+    "armTop": {
+      "x": 0.7085,
+      "y": 0.264
+    },
+    "lamp": {
+      "x": 0.0702,
+      "y": 0.2097,
+      "r": 0.0718
+    },
+    "plinthFrontY": 0.4155,
+    "tabletopTopY": 0.4928,
+    "recordBox": {
+      "x": 0.8198,
+      "y": 0.3094,
+      "w": 0.177,
+      "h": 0.2041
+    },
+    "volume": {
+      "type": "fader",
+      "x1": 0.758,
+      "y1": 0.3485,
+      "x2": 0.7779,
+      "y2": 0.3963,
+      "sprite": "vol_sprite.png",
+      "spriteW": 0.0159
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6178
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6587
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
+  },
+  "cover": {
+    "plate": "plate_cover.webp",
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
+  },
+  "palette": {
+    "accent": "#E8A13A",
+    "accentBright": "#FFC872",
+    "text": "#F3EBDD",
+    "textDim": "#A59C8E",
+    "background": "#0B0A09",
+    "glow": "#FFB25A",
+    "shadow": "#000000"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond-Italic.ttf",
+    "body": "Jost.ttf"
+  },
+  "arm": {
+    "style": "steel",
+    "shape": "s",
+    "thickness": 1.1
+  },
+  "buttons": "chrome-round",
+  "sounds": {
+    "set": "club",
+    "volume": 0.25
+  },
+  "recordTint": "#000000",
+  "strobe": true
+}
