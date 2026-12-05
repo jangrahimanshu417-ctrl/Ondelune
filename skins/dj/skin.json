@@ -1,0 +1,65 @@
+{
+  "id": "dj",
+  "name": "DJ Direct-Drive",
+  "version": 1,
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4442,
+      "cy": 0.3612,
+      "rx": 0.2895,
+      "ry": 0.1061
+    },
+    "spindle": {
+      "x": 0.4442,
+      "y": 0.3612
+    },
+    "armBase": {
+      "x": 0.7775,
+      "y": 0.3062
+    },
+    "armTop": {
+      "x": 0.7799,
+      "y": 0.2376
+    },
+    "lamp": {
+      "x": 0.1156,
+      "y": 0.437,
+      "r": 0.05
+    },
+    "plinthFrontY": 0.5128,
+    "tabletopTopY": 0.63
+  },
+  "cover": {
+    "plate": "plate_cover.webp"
+  },
+  "palette": {
+    "accent": "#FF4D3D",
+    "accentBright": "#FF8A7A",
+    "text": "#F2F2F2",
+    "textDim": "#9A9AA0",
+    "background": "#060607",
+    "glow": "#4DD2FF",
+    "shadow": "#000000"
+  },
+  "fonts": {
+    "display": "Oswald.ttf",
+    "displayItalic": "Oswald.ttf",
+    "body": "Oswald.ttf"
+  },
+  "arm": {
+    "style": "black",
+    "shape": "s",
+    "thickness": 1.1
+  },
+  "buttons": "rubber-pad",
+  "meters": "led",
+  "sounds": {
+    "set": "club",
+    "volume": 0.25
+  },
+  "recordTint": "#000000",
+  "strobe": true
+}

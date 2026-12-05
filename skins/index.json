@@ -1,0 +1,52 @@
+{
+  "skins": [
+    {
+      "id": "modern",
+      "name": "Modern Audiophile",
+      "tagline": "Acrylic, chrome and calm",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "plate_cover.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 211752
+    },
+    {
+      "id": "walnut",
+      "name": "70s Walnut",
+      "tagline": "Walnut grain and amber warmth",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "plate_cover.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 220265
+    },
+    {
+      "id": "dj",
+      "name": "DJ Direct-Drive",
+      "tagline": "Torque, strobe and club light",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "plate_cover.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 217027
+    },
+    {
+      "id": "gramophone",
+      "name": "Vintage Gramophone",
+      "tagline": "Brass, mahogany and shellac",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "plate_cover.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 226818
+    }
+  ]
+}
