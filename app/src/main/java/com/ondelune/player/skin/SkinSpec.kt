@@ -1,0 +1,307 @@
+package com.ondelune.player.skin
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import org.json.JSONObject
+
+data class Pt(val x: Float, val y: Float)
+
+data class EllipseSpec(val cx: Float, val cy: Float, val rx: Float, val ry: Float)
+
+data class LampSpec(val x: Float, val y: Float, val r: Float)
+
+/** A rectangle in plate fractions; (x, y) is the top-left corner. */
+data class RectSpec(val x: Float, val y: Float, val w: Float, val h: Float)
+
+/**
+ * The skin's volume control. Only the fields of its [type] are meaningful:
+ * - "dial":  cx, cy, r, startDeg, sweepDeg (degrees clockwise from 12 o'clock)
+ * - "fader": x1, y1 (maximum end), x2, y2 (minimum end), sprite, spriteW
+ * - "crank": cx, cy (pivot on the plate), len, minDeg, maxDeg, sprite, spriteW, pivotX, pivotY
+ */
+data class VolumeSpec(
+    val type: String = "dial",
+    val cx: Float = 0f,
+    val cy: Float = 0f,
+    val r: Float = 0.03f,
+    val startDeg: Float = -135f,
+    val sweepDeg: Float = 270f,
+    val x1: Float = 0f,
+    val y1: Float = 0f,
+    val x2: Float = 0f,
+    val y2: Float = 0f,
+    val sprite: String? = null,
+    val spriteW: Float = 0.04f,
+    val len: Float = 0.06f,
+    val minDeg: Float = -60f,
+    val maxDeg: Float = 60f,
+    val pivotX: Float = 0.5f,
+    val pivotY: Float = 0.9f,
+)
+
+data class UnfoldedSpec(
+    val plate: String = "plate_unfolded.webp",
+    val imageW: Int = 1024,
+    val imageH: Int = 1024,
+    val platter: EllipseSpec = EllipseSpec(0.47f, 0.36f, 0.31f, 0.095f),
+    val spindle: Pt = Pt(0.47f, 0.36f),
+    val armBase: Pt = Pt(0.80f, 0.40f),
+    val armTop: Pt = Pt(0.80f, 0.24f),
+    val lamp: LampSpec? = LampSpec(0.04f, 0.17f, 0.10f),
+    val plinthFrontY: Float = 0.50f,
+    val tabletopTopY: Float = 0.55f,
+    /** Tap target for the crate; null means the app draws a small box itself. */
+    val recordBox: RectSpec? = null,
+    /** Null when the skin has no volume control in its art. */
+    val volume: VolumeSpec? = null,
+)
+
+/** One lower-panel art: the image and the line where sleeves stand ([baseY]) or the crate rim ([rimY]). */
+data class LowerArt(val image: String, val baseY: Float = 0.62f, val rimY: Float = 0.66f)
+
+data class LowerSpec(
+    val shelf: LowerArt = LowerArt("lower_shelf.webp", baseY = 0.62f),
+    val crate: LowerArt = LowerArt("lower_crate.webp", rimY = 0.66f),
+    val tabletop: LowerArt = LowerArt("lower_tabletop.webp", baseY = 0.62f),
+    val glass: LowerArt = LowerArt("lower_glass.webp", baseY = 0.62f),
+) {
+    fun forStyle(style: String): LowerArt = when (style) {
+        "crate" -> crate
+        "tabletop" -> tabletop
+        "glass" -> glass
+        else -> shelf
+    }
+}
+
+data class CoverSpec(
+    val plate: String = "plate_cover.webp",
+    val backdrop: String = "cover_backdrop.webp",
+    val tonearm: String = "cover_tonearm.webp",
+)
+
+data class Palette(
+    val accent: Color = Color(0xFFC9A35B),
+    val accentBright: Color = Color(0xFFE8C987),
+    val text: Color = Color(0xFFEDE3CF),
+    val textDim: Color = Color(0xFF9A917F),
+    val background: Color = Color(0xFF08122C),
+    val glow: Color = Color(0xFFFFB35C),
+    val shadow: Color = Color(0xFF000000),
+    /** Optional colours for text and icons on the app's dark glass sheets (crate, menus, dialogs). */
+    val panelText: Color? = null,
+    val panelTextDim: Color? = null,
+    val panelAccent: Color? = null,
+) {
+    /** Text on dark glass: [panelText], else [text]. */
+    val sheetText: Color get() = panelText ?: text
+
+    /** Secondary text on dark glass: [panelTextDim], else [textDim]. */
+    val sheetTextDim: Color get() = panelTextDim ?: textDim
+
+    /** Accent on dark glass: [panelAccent], else the lighter of [accentBright] and [accent]. */
+    val sheetAccent: Color get() = panelAccent ?: if (accentBright.luminance() >= accent.luminance()) accentBright else accent
+}
+
+data class FontSpec(
+    val display: String = "CormorantGaramond.ttf",
+    val displayItalic: String = "CormorantGaramond-Italic.ttf",
+    val body: String = "Jost.ttf",
+)
+
+data class ArmSpec(val style: String = "gold", val shape: String = "straight", val thickness: Float = 1f)
+
+data class SoundSpec(val set: String = "glass", val volume: Float = 0.25f)
+
+/**
+ * A data-driven skin pack, parsed from skin.json (schema v2, tolerant of v1) with a sensible
+ * default for every field. Unknown keys, including the retired "meters", are ignored.
+ */
+data class SkinSpec(
+    val id: String = "midnight",
+    val name: String = "Midnight",
+    val version: Int = 2,
+    val unfolded: UnfoldedSpec = UnfoldedSpec(),
+    val lower: LowerSpec = LowerSpec(),
+    val cover: CoverSpec = CoverSpec(),
+    val palette: Palette = Palette(),
+    val fonts: FontSpec = FontSpec(),
+    val arm: ArmSpec = ArmSpec(),
+    val buttons: String = "gold-coin",
+    val sounds: SoundSpec = SoundSpec(),
+    val recordTint: Color = Color.Black,
+    /** A ring of fine strobe dots on the platter rim (no coloured light). */
+    val strobeDots: Boolean = false,
+) {
+    val coverPlate: String get() = cover.plate
+
+    companion object {
+        val MIDNIGHT = SkinSpec()
+
+        fun parse(text: String, fallback: SkinSpec = MIDNIGHT): SkinSpec = runCatching { parse(JSONObject(text), fallback) }.getOrDefault(fallback)
+
+        fun parse(o: JSONObject, fb: SkinSpec = MIDNIGHT): SkinSpec {
+            val u = o.optJSONObject("unfolded")
+            val fu = fb.unfolded
+            val unfolded = if (u == null) fu else {
+                val p = u.optJSONObject("platter")
+                val lampObj = u.optJSONObject("lamp")
+                UnfoldedSpec(
+                    plate = u.optString("plate", fu.plate).ifBlank { fu.plate },
+                    imageW = u.optInt("imageW", fu.imageW).coerceAtLeast(16),
+                    imageH = u.optInt("imageH", fu.imageH).coerceAtLeast(16),
+                    platter = if (p == null) fu.platter else EllipseSpec(
+                        f(p, "cx", fu.platter.cx), f(p, "cy", fu.platter.cy),
+                        f(p, "rx", fu.platter.rx).coerceAtLeast(0.02f), f(p, "ry", fu.platter.ry).coerceAtLeast(0.01f),
+                    ),
+                    spindle = pt(u, "spindle", fu.spindle),
+                    armBase = pt(u, "armBase", fu.armBase),
+                    armTop = pt(u, "armTop", fu.armTop),
+                    lamp = when {
+                        u.has("lamp") && u.isNull("lamp") -> null
+                        lampObj != null -> LampSpec(f(lampObj, "x", 0.04f), f(lampObj, "y", 0.17f), f(lampObj, "r", 0.10f))
+                        else -> fu.lamp
+                    },
+                    plinthFrontY = f(u, "plinthFrontY", fu.plinthFrontY),
+                    tabletopTopY = f(u, "tabletopTopY", fu.tabletopTopY),
+                    recordBox = rect(u.optJSONObject("recordBox")),
+                    volume = volume(u.optJSONObject("volume")),
+                )
+            }
+            val lo = o.optJSONObject("lower")
+            val fl = fb.lower
+            val lower = if (lo == null) fl else LowerSpec(
+                shelf = lowerArt(lo.optJSONObject("shelf"), fl.shelf),
+                crate = lowerArt(lo.optJSONObject("crate"), fl.crate),
+                tabletop = lowerArt(lo.optJSONObject("tabletop"), fl.tabletop),
+                glass = lowerArt(lo.optJSONObject("glass"), fl.glass),
+            )
+            val co = o.optJSONObject("cover")
+            val fc = fb.cover
+            val cover = if (co == null) fc else CoverSpec(
+                plate = co.optString("plate", fc.plate).ifBlank { fc.plate },
+                backdrop = co.optString("backdrop", fc.backdrop).ifBlank { fc.backdrop },
+                tonearm = co.optString("tonearm", fc.tonearm).ifBlank { fc.tonearm },
+            )
+            val pal = o.optJSONObject("palette")
+            val fp = fb.palette
+            val palette = if (pal == null) fp else Palette(
+                accent = color(pal, "accent", fp.accent),
+                accentBright = color(pal, "accentBright", fp.accentBright),
+                text = color(pal, "text", fp.text),
+                textDim = color(pal, "textDim", fp.textDim),
+                background = color(pal, "background", fp.background),
+                glow = color(pal, "glow", fp.glow),
+                shadow = color(pal, "shadow", fp.shadow),
+                panelText = optColor(pal, "panelText", fp.panelText),
+                panelTextDim = optColor(pal, "panelTextDim", fp.panelTextDim),
+                panelAccent = optColor(pal, "panelAccent", fp.panelAccent),
+            )
+            val fo = o.optJSONObject("fonts")
+            val fonts = if (fo == null) fb.fonts else FontSpec(
+                display = fo.optString("display", fb.fonts.display).ifBlank { fb.fonts.display },
+                displayItalic = fo.optString("displayItalic", fb.fonts.displayItalic).ifBlank { fb.fonts.displayItalic },
+                body = fo.optString("body", fb.fonts.body).ifBlank { fb.fonts.body },
+            )
+            val a = o.optJSONObject("arm")
+            val arm = if (a == null) fb.arm else ArmSpec(
+                style = a.optString("style", fb.arm.style).lowercase(),
+                shape = a.optString("shape", fb.arm.shape).lowercase(),
+                thickness = f(a, "thickness", fb.arm.thickness).coerceIn(0.4f, 2.5f),
+            )
+            val s = o.optJSONObject("sounds")
+            val sounds = if (s == null) fb.sounds else SoundSpec(
+                set = s.optString("set", fb.sounds.set).lowercase(),
+                volume = f(s, "volume", fb.sounds.volume).coerceIn(0f, 1f),
+            )
+            val rawId = o.optString("id", fb.id).ifBlank { fb.id }
+            return SkinSpec(
+                id = if (rawId == "dj") "studio" else rawId,
+                name = o.optString("name", fb.name).ifBlank { fb.name },
+                version = o.optInt("version", fb.version),
+                unfolded = unfolded,
+                lower = lower,
+                cover = cover,
+                palette = palette,
+                fonts = fonts,
+                arm = arm,
+                buttons = o.optString("buttons", fb.buttons).lowercase().ifBlank { fb.buttons },
+                sounds = sounds,
+                recordTint = if (o.has("recordTint")) parseColor(o.optString("recordTint"), fb.recordTint) else fb.recordTint,
+                strobeDots = o.optBoolean("strobeDots", o.optBoolean("strobe", fb.strobeDots)),
+            )
+        }
+
+        private fun f(o: JSONObject, key: String, def: Float): Float {
+            val v = o.optDouble(key, Double.NaN)
+            return if (v.isNaN() || v.isInfinite()) def else v.toFloat()
+        }
+
+        private fun pt(o: JSONObject, key: String, def: Pt): Pt {
+            val p = o.optJSONObject(key) ?: return def
+            return Pt(f(p, "x", def.x), f(p, "y", def.y))
+        }
+
+        private fun rect(o: JSONObject?): RectSpec? {
+            if (o == null) return null
+            val w = f(o, "w", 0f)
+            val h = f(o, "h", 0f)
+            if (w <= 0.001f || h <= 0.001f) return null
+            return RectSpec(f(o, "x", 0f), f(o, "y", 0f), w, h)
+        }
+
+        private fun volume(o: JSONObject?): VolumeSpec? {
+            if (o == null) return null
+            val type = o.optString("type", "dial").lowercase().trim()
+            if (type !in setOf("dial", "fader", "crank")) return null
+            val d = VolumeSpec()
+            val sprite = o.optString("sprite", "").trim().takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") }
+            val v = VolumeSpec(
+                type = type,
+                cx = f(o, "cx", d.cx),
+                cy = f(o, "cy", d.cy),
+                r = f(o, "r", d.r).coerceIn(0.004f, 0.3f),
+                startDeg = f(o, "startDeg", d.startDeg),
+                sweepDeg = f(o, "sweepDeg", d.sweepDeg),
+                x1 = f(o, "x1", d.x1),
+                y1 = f(o, "y1", d.y1),
+                x2 = f(o, "x2", d.x2),
+                y2 = f(o, "y2", d.y2),
+                sprite = sprite,
+                spriteW = f(o, "spriteW", d.spriteW).coerceIn(0.005f, 0.6f),
+                len = f(o, "len", d.len).coerceIn(0.005f, 0.6f),
+                minDeg = f(o, "minDeg", d.minDeg),
+                maxDeg = f(o, "maxDeg", d.maxDeg),
+                pivotX = f(o, "pivotX", d.pivotX),
+                pivotY = f(o, "pivotY", d.pivotY),
+            )
+            return when (type) {
+                "dial" -> v.takeIf { kotlin.math.abs(it.sweepDeg) > 1f && (it.cx > 0f || it.cy > 0f) }
+                "fader" -> v.takeIf { kotlin.math.hypot(it.x1 - it.x2, it.y1 - it.y2) > 0.005f }
+                else -> v.takeIf { kotlin.math.abs(it.maxDeg - it.minDeg) > 1f && (it.cx > 0f || it.cy > 0f) }
+            }
+        }
+
+        private fun lowerArt(o: JSONObject?, def: LowerArt): LowerArt {
+            if (o == null) return def
+            return LowerArt(
+                image = o.optString("image", def.image).trim().ifBlank { def.image },
+                baseY = f(o, "baseY", def.baseY).coerceIn(0.2f, 0.95f),
+                rimY = f(o, "rimY", def.rimY).coerceIn(0.2f, 0.95f),
+            )
+        }
+
+        private fun color(o: JSONObject, key: String, def: Color): Color = parseColor(o.optString(key, ""), def)
+
+        /** An optional colour: [def] when the key is absent, empty or not a colour. */
+        private fun optColor(o: JSONObject, key: String, def: Color?): Color? {
+            val raw = o.optString(key, "").trim()
+            if (raw.isEmpty()) return def
+            return runCatching { Color(android.graphics.Color.parseColor(raw)) }.getOrNull() ?: def
+        }
+
+        fun parseColor(s: String?, def: Color): Color {
+            if (s.isNullOrBlank()) return def
+            return runCatching { Color(android.graphics.Color.parseColor(s.trim())) }.getOrDefault(def)
+        }
+    }
+}
