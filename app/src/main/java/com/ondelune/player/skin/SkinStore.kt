@@ -46,7 +46,8 @@ object SkinStore {
     val DEFAULT_FILES = listOf(
         "skin.json", "plate_unfolded.webp",
         "lower_gallery.webp", "lower_drawer.webp", "lower_carousel.webp", "lower_shelf.webp", "lower_glass.webp",
-        "cover_backdrop.webp", "cover_tonearm.webp", "vol_sprite.png", "preview.webp",
+        "portrait_full.webp", "portrait_close.webp", "portrait_table.webp", "portrait_minimal.webp",
+        "vol_sprite.png", "vol_sprite_portrait.png", "preview.webp",
     )
     private val REQUIRED_FILES = setOf("skin.json", "plate_unfolded.webp")
 
@@ -230,6 +231,13 @@ object SkinStore {
         return plate(context, id, name, targetW, targetH)
     }
 
+    /** A small copy of a pack image for previews (setup, Look); cached apart, so the full-size plate stays sharp. */
+    fun thumb(context: Context, id: String, name: String?, targetW: Int, targetH: Int): ImageBitmap? {
+        if (name.isNullOrBlank()) return null
+        val bytes = readFile(context, id, name) ?: return null
+        return decodeCached("thumb/$id/$name", bytes, targetW, targetH)
+    }
+
     fun preview(context: Context, id: String): ImageBitmap? {
         val bytes = (if (id == BUILT_IN) null else readFile(context, id, "preview.webp"))
             ?: runCatching { context.assets.open("skins_preview/$id.webp").use { it.readBytes() } }.getOrNull()
@@ -259,7 +267,10 @@ object SkinStore {
     /** Drops cached plates of other skins and recycles them a moment later, once nothing draws them. */
     fun releaseExcept(id: String) {
         val stale = synchronized(bitmaps) {
-            val keys = bitmaps.keys.filter { (it.startsWith("midnight/") || downloadable.any { s -> it.startsWith("${s.id}/") }) && !it.startsWith("$id/") }
+            val keys = bitmaps.keys.filter {
+                ((it.startsWith("midnight/") || downloadable.any { s -> it.startsWith("${s.id}/") }) && !it.startsWith("$id/")) ||
+                    (it.startsWith("thumb/") && !it.startsWith("thumb/$id/"))
+            }
             keys.mapNotNull { bitmaps.remove(it) }
         }
         if (stale.isNotEmpty()) {
@@ -336,7 +347,7 @@ object SkinStore {
         if (id == BUILT_IN) return
         dir(context, id).deleteRecursively()
         synchronized(bitmaps) {
-            bitmaps.keys.filter { it.startsWith("$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
+            bitmaps.keys.filter { it.startsWith("$id/") || it.startsWith("thumb/$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
         }
         setState(id, null)
         refresh(context)
@@ -400,7 +411,7 @@ object SkinStore {
             part.deleteRecursively()
         }
         synchronized(bitmaps) {
-            bitmaps.keys.filter { it.startsWith("$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
+            bitmaps.keys.filter { it.startsWith("$id/") || it.startsWith("thumb/$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
         }
     }
 

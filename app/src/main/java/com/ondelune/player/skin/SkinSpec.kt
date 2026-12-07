@@ -54,7 +54,92 @@ data class UnfoldedSpec(
     val recordBox: RectSpec? = null,
     /** Null when the skin has no volume control in its art. */
     val volume: VolumeSpec? = null,
+    /** Where the jewel pilot light sits on the plinth's front face; null means a computed spot. */
+    val jewel: LampSpec? = null,
 )
+
+/** The album sleeve of the "table" view: centre ([cx] of the width, [cy] of the height), side ([size] of the width), turn. */
+data class SleeveSpec(val cx: Float, val cy: Float, val size: Float, val rotDeg: Float)
+
+/**
+ * One portrait hero (an EMPTY 1080x1560 scene: no record, arm tube or text) and its parts, as fractions of
+ * the plate's width (x, r, rx) and height (y, ry). [plate] is null for the procedural scene drawn from the
+ * palette. [topDown] is the "table" view (the platter is a circle seen from above).
+ */
+data class HeroSpec(
+    val plate: String?,
+    val imageW: Int = 1080,
+    val imageH: Int = 1560,
+    val platter: EllipseSpec,
+    val spindle: Pt,
+    val armBase: Pt,
+    val armTop: Pt,
+    val lamp: LampSpec?,
+    val recordBox: RectSpec?,
+    val volume: VolumeSpec?,
+    val jewel: LampSpec?,
+    val sleeve: SleeveSpec? = null,
+    val topDown: Boolean = false,
+    val plinthFrontY: Float = 0.6f,
+    val tabletopTopY: Float = 0.4f,
+) {
+    /** The same parts as an unfolded spec, so the deck's geometry, arm, record and volume code apply unchanged. */
+    fun asUnfolded(): UnfoldedSpec = UnfoldedSpec(
+        plate = plate ?: "", imageW = imageW, imageH = imageH, platter = platter, spindle = spindle,
+        armBase = armBase, armTop = armTop, lamp = lamp, plinthFrontY = plinthFrontY, tabletopTopY = tabletopTopY,
+        recordBox = recordBox, volume = volume, jewel = jewel,
+    )
+}
+
+/** The portrait (phone and cover screen) art: three heroes and the minimal backdrop; each part is optional. */
+data class PortraitSpec(
+    val full: HeroSpec? = null,
+    val close: HeroSpec? = null,
+    val table: HeroSpec? = null,
+    val minimalBackdrop: String? = null,
+) {
+    /** The skin's hero for [view], or null when it has no art for it (the procedural scene is used). */
+    fun hero(view: String): HeroSpec? = when (view) {
+        "full" -> full
+        "table" -> table
+        "close" -> close
+        else -> null
+    }
+
+    companion object {
+        private fun dial(cx: Float, cy: Float, r: Float) = VolumeSpec(type = "dial", cx = cx, cy = cy, r = r, startDeg = -135f, sweepDeg = 270f)
+
+        /** Procedural scenes, composed like the approved Midnight concepts. */
+        val PROCEDURAL_FULL = HeroSpec(
+            plate = null,
+            platter = EllipseSpec(0.46f, 0.455f, 0.2476f, 0.0777f), spindle = Pt(0.4625f, 0.4468f),
+            armBase = Pt(0.7917f, 0.441f), armTop = Pt(0.7917f, 0.3718f), lamp = LampSpec(0.1463f, 0.2596f, 0.1481f),
+            recordBox = RectSpec(0.6528f, 0.2026f, 0.3472f, 0.2404f), volume = dial(0.7843f, 0.559f, 0.0315f),
+            jewel = LampSpec(0.1389f, 0.5801f, 0.008f), plinthFrontY = 0.585f, tabletopTopY = 0.40f,
+        )
+        val PROCEDURAL_CLOSE = HeroSpec(
+            plate = null,
+            platter = EllipseSpec(0.1751f, 0.5503f, 0.5304f, 0.1504f), spindle = Pt(0.1778f, 0.525f),
+            armBase = Pt(0.6963f, 0.4423f), armTop = Pt(0.7093f, 0.3462f), lamp = LampSpec(0.0648f, 0.3494f, 0.1852f),
+            recordBox = RectSpec(0.7759f, 0.3231f, 0.2241f, 0.35f), volume = dial(0.8833f, 0.6314f, 0.0454f),
+            jewel = LampSpec(0.0741f, 0.7692f, 0.008f), plinthFrontY = 0.745f, tabletopTopY = 0.36f,
+        )
+        val PROCEDURAL_TABLE = HeroSpec(
+            plate = null,
+            platter = EllipseSpec(0.609f, 0.5562f, 0.2188f, 0.2188f * 1080f / 1560f), spindle = Pt(0.609f, 0.5562f),
+            armBase = Pt(0.9f, 0.4756f), armTop = Pt(0.9f, 0.4468f), lamp = LampSpec(0.4981f, 0.1122f, 0.2037f),
+            recordBox = RectSpec(0.6917f, 0.1385f, 0.3083f, 0.2526f), volume = dial(0.9046f, 0.8391f, 0.0407f),
+            jewel = LampSpec(0.5556f, 0.7679f, 0.008f), sleeve = SleeveSpec(0.278f, 0.5526f, 0.51f, 8f), topDown = true,
+            plinthFrontY = 0.8f, tabletopTopY = 0.0f,
+        )
+
+        fun procedural(view: String): HeroSpec = when (view) {
+            "full" -> PROCEDURAL_FULL
+            "table" -> PROCEDURAL_TABLE
+            else -> PROCEDURAL_CLOSE
+        }
+    }
+}
 
 /**
  * One lower-panel art (1536x416, no sleeves, wires or lamps; the app draws those). Every value is a
@@ -91,12 +176,6 @@ data class LowerSpec(
         else -> gallery
     }
 }
-
-data class CoverSpec(
-    val plate: String = "plate_cover.webp",
-    val backdrop: String = "cover_backdrop.webp",
-    val tonearm: String = "cover_tonearm.webp",
-)
 
 data class Palette(
     val accent: Color = Color(0xFFC9A35B),
@@ -141,7 +220,8 @@ data class SkinSpec(
     val version: Int = 2,
     val unfolded: UnfoldedSpec = UnfoldedSpec(),
     val lower: LowerSpec = LowerSpec(),
-    val cover: CoverSpec = CoverSpec(),
+    /** Portrait art (v0.6); empty for packs made before it, which get the procedural scenes. */
+    val portrait: PortraitSpec = PortraitSpec(),
     val palette: Palette = Palette(),
     val fonts: FontSpec = FontSpec(),
     val arm: ArmSpec = ArmSpec(),
@@ -151,8 +231,6 @@ data class SkinSpec(
     /** A ring of fine strobe dots on the platter rim (no coloured light). */
     val strobeDots: Boolean = false,
 ) {
-    val coverPlate: String get() = cover.plate
-
     companion object {
         val MIDNIGHT = SkinSpec()
 
@@ -184,6 +262,7 @@ data class SkinSpec(
                     tabletopTopY = f(u, "tabletopTopY", fu.tabletopTopY),
                     recordBox = rect(u.optJSONObject("recordBox")),
                     volume = volume(u.optJSONObject("volume")),
+                    jewel = jewel(u.optJSONObject("jewel")),
                 )
             }
             val lo = o.optJSONObject("lower")
@@ -196,12 +275,13 @@ data class SkinSpec(
                 shelf = lowerArt(lo.optJSONObject("shelf"), fl.shelf),
                 glass = lowerArt(lo.optJSONObject("glass"), fl.glass),
             )
-            val co = o.optJSONObject("cover")
-            val fc = fb.cover
-            val cover = if (co == null) fc else CoverSpec(
-                plate = co.optString("plate", fc.plate).ifBlank { fc.plate },
-                backdrop = co.optString("backdrop", fc.backdrop).ifBlank { fc.backdrop },
-                tonearm = co.optString("tonearm", fc.tonearm).ifBlank { fc.tonearm },
+            // The retired "cover" object (v0.3 to v0.5 cover-screen art) is ignored.
+            val po = o.optJSONObject("portrait")
+            val portrait = if (po == null) fb.portrait else PortraitSpec(
+                full = runCatching { hero(po.optJSONObject("full"), PortraitSpec.PROCEDURAL_FULL, false) }.getOrNull(),
+                close = runCatching { hero(po.optJSONObject("close"), PortraitSpec.PROCEDURAL_CLOSE, false) }.getOrNull(),
+                table = runCatching { hero(po.optJSONObject("table"), PortraitSpec.PROCEDURAL_TABLE, true) }.getOrNull(),
+                minimalBackdrop = po.optJSONObject("minimal")?.let { fileName(it.optString("backdrop", "")) },
             )
             val pal = o.optJSONObject("palette")
             val fp = fb.palette
@@ -241,7 +321,7 @@ data class SkinSpec(
                 version = o.optInt("version", fb.version),
                 unfolded = unfolded,
                 lower = lower,
-                cover = cover,
+                portrait = portrait,
                 palette = palette,
                 fonts = fonts,
                 arm = arm,
@@ -300,6 +380,80 @@ data class SkinSpec(
                 "fader" -> v.takeIf { kotlin.math.hypot(it.x1 - it.x2, it.y1 - it.y2) > 0.005f }
                 else -> v.takeIf { kotlin.math.abs(it.maxDeg - it.minDeg) > 1f && (it.cx > 0f || it.cy > 0f) }
             }
+        }
+
+        /** A plain file name inside the pack, or null. */
+        private fun fileName(raw: String?): String? =
+            raw?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") && !it.contains('\\') }
+
+        private fun jewel(o: JSONObject?): LampSpec? {
+            if (o == null) return null
+            val x = f(o, "x", -1f)
+            val y = f(o, "y", -1f)
+            if (x !in 0f..1f || y !in 0f..1f) return null
+            return LampSpec(x, y, f(o, "r", 0.008f).coerceIn(0.002f, 0.05f))
+        }
+
+        /**
+         * One portrait hero. It needs its own "plate"; every part it does not give falls back to [def]'s
+         * composition, except the lamp, record box, volume and jewel, which are then absent (the app draws a
+         * glow dot, a small box, no control and a computed jewel). A table platter is a circle: "r" is a
+         * fraction of the width, so its height fraction is r * imageW / imageH.
+         */
+        private fun hero(o: JSONObject?, def: HeroSpec, topDown: Boolean): HeroSpec? {
+            if (o == null) return null
+            val plate = fileName(o.optString("plate", "")) ?: return null
+            val imageW = o.optInt("imageW", def.imageW).coerceAtLeast(16)
+            val imageH = o.optInt("imageH", def.imageH).coerceAtLeast(16)
+            val aspect = imageW.toFloat() / imageH
+            val p = o.optJSONObject("platter")
+            val platter = when {
+                p == null -> def.platter
+                topDown || (p.has("r") && !p.has("rx")) -> {
+                    val r = f(p, "r", f(p, "rx", def.platter.rx)).coerceIn(0.02f, 1.5f)
+                    EllipseSpec(f(p, "cx", def.platter.cx), f(p, "cy", def.platter.cy), r, r * aspect)
+                }
+                else -> EllipseSpec(
+                    f(p, "cx", def.platter.cx), f(p, "cy", def.platter.cy),
+                    f(p, "rx", def.platter.rx).coerceIn(0.02f, 1.5f), f(p, "ry", def.platter.ry).coerceIn(0.01f, 1.5f),
+                )
+            }
+            val lampObj = o.optJSONObject("lamp")
+            val lamp = if (lampObj != null) {
+                LampSpec(f(lampObj, "x", 0.1f), f(lampObj, "y", 0.25f), f(lampObj, "r", 0.12f).coerceIn(0.01f, 0.6f))
+            } else {
+                null
+            }
+            val sl = o.optJSONObject("sleeve")
+            val sleeve = if (!topDown) null else if (sl == null) {
+                SleeveSpec(platter.cx - platter.rx * 1.2f, platter.cy, platter.rx * 2.3f, def.sleeve?.rotDeg ?: 8f)
+            } else {
+                var cy = f(sl, "cy", platter.cy)
+                // cy is a fraction of the HEIGHT; one given as a fraction of the width (y px / imageW) is recognised
+                // by where the platter is and converted: height fraction = width fraction * imageW / imageH.
+                if (kotlin.math.abs(cy - platter.cy) > 0.2f && kotlin.math.abs(cy * aspect - platter.cy) < 0.12f) cy *= aspect
+                SleeveSpec(
+                    f(sl, "cx", platter.cx - platter.rx), cy,
+                    f(sl, "size", platter.rx * 2.3f).coerceIn(0.05f, 1.2f), f(sl, "rotDeg", 8f).coerceIn(-45f, 45f),
+                )
+            }
+            return HeroSpec(
+                plate = plate,
+                imageW = imageW,
+                imageH = imageH,
+                platter = platter,
+                spindle = pt(o, "spindle", Pt(platter.cx, platter.cy)),
+                armBase = pt(o, "armBase", def.armBase),
+                armTop = pt(o, "armTop", def.armTop),
+                lamp = lamp,
+                recordBox = rect(o.optJSONObject("recordBox")),
+                volume = volume(o.optJSONObject("volume")),
+                jewel = jewel(o.optJSONObject("jewel")),
+                sleeve = sleeve,
+                topDown = topDown,
+                plinthFrontY = f(o, "plinthFrontY", (platter.cy + platter.ry * 1.5f).coerceIn(0.2f, 0.98f)),
+                tabletopTopY = f(o, "tabletopTopY", if (topDown) 0f else (platter.cy - platter.ry * 1.8f).coerceIn(0.05f, 0.9f)),
+            )
         }
 
         private fun lowerArt(o: JSONObject?, def: LowerArt): LowerArt {

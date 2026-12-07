@@ -19,7 +19,11 @@ object Prefs {
 
     /** Lower styles that were retired in v0.5 (Crate, Tabletop); a saved one becomes the Gallery Rail. */
     private val RETIRED_LOWER = setOf("crate", "tabletop")
-    val COVER_STYLES = listOf("record", "sleeve", "tonearm", "liner")
+
+    /** The portrait views (phones, the Fold's cover screen, split screen) in menu order; "close" is the default. */
+    val PORTRAIT_VIEWS = listOf("close", "full", "table", "minimal-record", "minimal-album")
+    val PORTRAIT_LABELS = listOf("Close-up", "Full deck", "Table", "Minimal record", "Minimal album")
+    const val DEFAULT_PORTRAIT = "close"
 
     /** Skins that no longer exist; a saved choice falls back to Midnight. */
     val RETIRED_SKINS = setOf("walnut")
@@ -99,10 +103,38 @@ object Prefs {
         }
         set(value) = putString("lower_style", if (value in LOWER_STYLES) value else DEFAULT_LOWER)
 
-    /** Cover-screen layout: "record", "sleeve", "tonearm" or "liner". */
-    var coverStyle: String
-        get() = (sp.getString("cover_style", "sleeve") ?: "sleeve").takeIf { it in COVER_STYLES } ?: "sleeve"
-        set(value) = putString("cover_style", if (value in COVER_STYLES) value else "sleeve")
+    /**
+     * The portrait view: one of [PORTRAIT_VIEWS]. v0.6 retired the four cover-screen styles; a saved
+     * "cover_style" is removed once and the view starts at "close".
+     */
+    var portraitHero: String
+        get() {
+            val raw = sp.getString("portrait_hero", null)
+            if (raw == null) {
+                if (sp.contains("cover_style")) sp.edit().remove("cover_style").putString("portrait_hero", DEFAULT_PORTRAIT).apply()
+                return DEFAULT_PORTRAIT
+            }
+            return raw.takeIf { it in PORTRAIT_VIEWS } ?: DEFAULT_PORTRAIT
+        }
+        set(value) = putString("portrait_hero", if (value in PORTRAIT_VIEWS) value else DEFAULT_PORTRAIT)
+
+    /** "Android + Samsung sound": the Android path, with Samsung's own effects welcome (they cannot be read or set). */
+    var samsungEffects: Boolean
+        get() = sp.getBoolean("samsung_effects", false)
+        set(value) = putBoolean("samsung_effects", value)
+
+    /** The one-time "Android + Samsung sound" card was shown. */
+    var samsungCardSeen: Boolean
+        get() = sp.getBoolean("samsung_card_seen", false)
+        set(value) = putBoolean("samsung_card_seen", value)
+
+    /** The last connect-card choice for one DAC ("VID:PID"): "direct", "android" or "samsung"; "" when none. */
+    fun dacChoice(key: String): String = sp.getString("dac_choice_$key", "") ?: ""
+
+    fun setDacChoice(key: String, choice: String) {
+        if (key.isBlank()) return
+        putString("dac_choice_$key", choice)
+    }
 
     /** Look for .m3u/.m3u8/.pls/.xspf files in the music folders when the library syncs. */
     var findPlaylists: Boolean

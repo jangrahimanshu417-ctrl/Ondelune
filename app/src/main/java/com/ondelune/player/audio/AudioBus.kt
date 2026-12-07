@@ -115,6 +115,18 @@ object AudioBus {
     /** The Android-path engine chosen in the output panel (saved in Prefs); Studio by default. */
     val engine = MutableStateFlow(AndroidEngine.STUDIO)
 
+    /**
+     * "Android + Samsung sound": the Android path with Samsung's own effects (Dolby Atmos, Adapt Sound) welcome.
+     * Nothing in the audio changes; Ondelune cannot read or set those effects, so it never claims they are on.
+     */
+    val samsungEffects = MutableStateFlow(false)
+
+    /**
+     * True while Android Auto is connected (its browser, or the phone in car mode). The car always plays through
+     * the Android path (Studio); the lamp-dim mood is off. Set by the playback service.
+     */
+    val carConnected = MutableStateFlow(false)
+
     /** Set when Studio failed to start; the service then builds Classic for the rest of the session. */
     val studioFallback = MutableStateFlow<String?>(null)
 

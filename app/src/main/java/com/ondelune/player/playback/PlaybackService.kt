@@ -1,8 +1,13 @@
 package com.ondelune.player.playback
 
 import android.app.PendingIntent
+import android.app.UiModeManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -21,11 +26,22 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.ListeningExecutorService
+import com.google.common.util.concurrent.MoreExecutors
 import com.ondelune.player.MainActivity
+import com.ondelune.player.Prefs
+import com.ondelune.player.R
 import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AndroidOutput
 import com.ondelune.player.audio.AudioBus
@@ -51,7 +67,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
@@ -65,11 +83,22 @@ import kotlin.math.roundToInt
  * - Classic 16-bit (compatibility, or automatically when Studio cannot start): v0.4.1's integer chain.
  * Direct and Studio decode with FFmpeg first; the phone's own decoders are a fallback that only ever
  * delivers integer PCM. The player's own volume always stays at 1.
+ *
+ * v0.6: a MediaLibraryService, so Android Auto can browse the library (see [CarLibrary]), search, play
+ * from voice and show Shuffle and Repeat buttons. The phone keeps connecting through a MediaController.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val worker: ListeningExecutorService = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+    private val main = Handler(Looper.getMainLooper())
+
+    // Android Auto: the browsers connected from its package, and what was changed for the car.
+    private val carControllers = HashSet<MediaSession.ControllerInfo>()
+    private var carTicks = 0
+    private var carHadDirect = false
+    private var carHadClassic = false
     private var player: ExoPlayer? = null
     private var volumePlayer: DirectVolumePlayer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -107,6 +136,14 @@ class PlaybackService : MediaSessionService() {
             probeNext()
         }
 
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            updateCustomLayout()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            updateCustomLayout()
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 finishStats(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
@@ -139,31 +176,25 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        session = MediaSession.Builder(this, sessionPlayerFor(p))
+        // The notification's small icon (a monochrome disc with a crescent) is res/drawable/media3_notification_small_icon.xml,
+        // which overrides Media3's default by resource name, so the default notification provider is kept as it is.
+
+        session = MediaLibrarySession.Builder(this, sessionPlayerFor(p), LibraryCallback())
             .setSessionActivity(openApp)
-            .setCallback(object : MediaSession.Callback {
-                override fun onAddMediaItems(
-                    mediaSession: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> {
-                    val resolved = mediaItems.map { item ->
-                        val uri = item.requestMetadata.mediaUri
-                        if (item.localConfiguration == null && uri != null) {
-                            item.buildUpon().setUri(uri).build()
-                        } else {
-                            item
-                        }
-                    }.toMutableList()
-                    return Futures.immediateFuture(resolved)
-                }
-            })
             .build()
+        // Session-wide Shuffle and Repeat buttons (MediaSession.setCustomLayout, present since Media3 1.0).
+        updateCustomLayout()
 
         scope.launch {
             combine(AudioBus.path, AudioBus.engine, AudioBus.studioFallback) { path, engine, fallback -> kindFor(path, engine, fallback) }
                 .distinctUntilChanged()
                 .collect { kind -> if (kind != builtKind) rebuild(kind) }
+        }
+        scope.launch {
+            // No Direct while Android Auto is connected: a DAC opened meanwhile is handed back to Android.
+            combine(AudioBus.path, AudioBus.carConnected) { path, car -> car && path == OutputPath.DIRECT }
+                .distinctUntilChanged()
+                .collect { blocked -> if (blocked) DirectEngine.chooseAndroid() }
         }
         scope.launch {
             AudioBus.path.collect { applyVolume() }
@@ -206,6 +237,263 @@ class PlaybackService : MediaSessionService() {
             }
         }
         onTrackChanged()
+    }
+
+    // ---------- Android Auto: library callback, custom buttons, car connection ----------
+
+    private fun resolveUris(items: List<MediaItem>): MutableList<MediaItem> = items.map { item ->
+        val uri = item.requestMetadata.mediaUri
+        if (item.localConfiguration == null && uri != null) item.buildUpon().setUri(uri).build() else item
+    }.toMutableList()
+
+    private fun isCar(controller: MediaSession.ControllerInfo): Boolean = controller.packageName == GEARHEAD
+
+    /** Shuffle (on/off) and Repeat (off, all, one): shown by Android Auto and in the notification. */
+    private fun customLayout(p: Player): ImmutableList<CommandButton> {
+        val shuffle = p.shuffleModeEnabled
+        val repeat = p.repeatMode
+        val shuffleButton = CommandButton.Builder()
+            .setDisplayName(if (shuffle) "Shuffle on" else "Shuffle off")
+            .setIconResId(if (shuffle) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle_off)
+            .setSessionCommand(CMD_SHUFFLE)
+            .build()
+        val repeatButton = CommandButton.Builder()
+            .setDisplayName(
+                when (repeat) {
+                    Player.REPEAT_MODE_ALL -> "Repeat all"
+                    Player.REPEAT_MODE_ONE -> "Repeat one"
+                    else -> "Repeat off"
+                },
+            )
+            .setIconResId(
+                when (repeat) {
+                    Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat_all
+                    Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one
+                    else -> R.drawable.ic_repeat_off
+                },
+            )
+            .setSessionCommand(CMD_REPEAT)
+            .build()
+        return ImmutableList.of(shuffleButton, repeatButton)
+    }
+
+    private fun updateCustomLayout() {
+        val s = session ?: return
+        s.setCustomLayout(customLayout(s.player))
+    }
+
+    /** Android Auto is connected: its browser is, or the phone is in car mode. */
+    private fun updateCar() {
+        val uiCar = runCatching { getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR }.getOrDefault(false)
+        val connected = carControllers.isNotEmpty() || uiCar
+        if (connected == AudioBus.carConnected.value) return
+        AudioBus.carConnected.value = connected
+        if (connected) {
+            // The car plays through Android (Studio); Direct and Classic come back afterwards. Nothing resumes by itself.
+            if (AudioBus.path.value == OutputPath.DIRECT || DirectEngine.isOpen) {
+                carHadDirect = true
+                DirectEngine.chooseAndroid()
+            }
+            if (AudioBus.engine.value == AndroidEngine.CLASSIC) {
+                carHadClassic = true
+                AudioBus.engine.value = AndroidEngine.STUDIO
+            }
+        } else {
+            if (carHadClassic) {
+                carHadClassic = false
+                if (Prefs.androidEngine == "classic") AudioBus.engine.value = AndroidEngine.CLASSIC
+            }
+            if (carHadDirect) {
+                carHadDirect = false
+                // Direct starts again at its safe level, as on every connect.
+                if (runCatching { DirectEngine.findAudioDevice() }.getOrNull() != null) DirectEngine.chooseDirect(null)
+            }
+        }
+    }
+
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            if (isCar(controller)) {
+                carControllers += controller
+                updateCar()
+            }
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(CMD_SHUFFLE)
+                .add(CMD_REPEAT)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .setCustomLayout(customLayout(session.player))
+                .build()
+        }
+
+        override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            if (carControllers.remove(controller)) updateCar()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val p = session.player
+            when (customCommand.customAction) {
+                ACTION_SHUFFLE -> p.shuffleModeEnabled = !p.shuffleModeEnabled
+                ACTION_REPEAT -> p.repeatMode = when (p.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
+            updateCustomLayout()
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val rootParams = LibraryParams.Builder().setExtras(CarLibrary.rootExtras()).build()
+            return Futures.immediateFuture(LibraryResult.ofItem(CarLibrary.rootItem(), rootParams))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val app = applicationContext
+            return worker.submit(
+                Callable {
+                    val items = runCatching { CarLibrary.children(app, parentId, page, pageSize) }.getOrDefault(emptyList())
+                    LibraryResult.ofItemList(items, params)
+                },
+            )
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val app = applicationContext
+            return worker.submit(
+                Callable {
+                    val item = runCatching { CarLibrary.item(app, mediaId) }.getOrNull()
+                    if (item != null) LibraryResult.ofItem(item, null) else LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                },
+            )
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            val app = applicationContext
+            return worker.submit(
+                Callable {
+                    val count = runCatching { CarLibrary.search(app, query).size }.getOrDefault(0)
+                    main.post { runCatching { session.notifySearchResultChanged(browser, query, count, params) } }
+                    LibraryResult.ofVoid()
+                },
+            )
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val app = applicationContext
+            return worker.submit(
+                Callable {
+                    val all = runCatching { CarLibrary.search(app, query) }.getOrDefault(emptyList())
+                    val from = (page.toLong() * pageSize.toLong()).coerceAtLeast(0L)
+                    val list = if (pageSize <= 0) all else if (from >= all.size) emptyList() else all.subList(from.toInt(), minOf(all.size.toLong(), from + pageSize).toInt())
+                    LibraryResult.ofItemList(list, params)
+                },
+            )
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+            if (mediaItems.none { CarLibrary.isBrowseId(it.mediaId) }) return Futures.immediateFuture(resolveUris(mediaItems))
+            val app = applicationContext
+            val requested = ArrayList(mediaItems)
+            return worker.submit(
+                Callable {
+                    val out = ArrayList<MediaItem>()
+                    for (item in requested) {
+                        if (CarLibrary.isBrowseId(item.mediaId)) {
+                            val q = runCatching { CarLibrary.resolve(app, item.mediaId) }.getOrNull()
+                            if (q != null) out += CarLibrary.mediaItems(q)
+                        } else {
+                            out += resolveUris(listOf(item))
+                        }
+                    }
+                    out.toMutableList()
+                },
+            )
+        }
+
+        /**
+         * The phone's own requests (track ids with their URIs) keep the v0.5 behaviour. A car request (a browse id
+         * or a voice search) becomes the right queue: an album from the tapped track, a playlist, a smart list,
+         * an artist, or the whole library shuffled; an empty search resumes the queue or shuffles everything.
+         */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val single = mediaItems.singleOrNull()
+            val query = single?.requestMetadata?.searchQuery
+            val id = single?.mediaId.orEmpty()
+            val browse = single != null && CarLibrary.isBrowseId(id)
+            val search = single != null && query != null && !browse
+            if (!browse && !search) {
+                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(resolveUris(mediaItems), startIndex, startPositionMs))
+            }
+            val p = mediaSession.player
+            var target = id
+            if (search && query.isNullOrBlank()) {
+                // "Play music on Ondelune": the queue that is loaded, where it was; else everything, shuffled.
+                if (p.mediaItemCount > 0) {
+                    val items = ArrayList<MediaItem>(p.mediaItemCount)
+                    for (i in 0 until p.mediaItemCount) items += p.getMediaItemAt(i)
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, p.currentMediaItemIndex, p.currentPosition))
+                }
+                target = CarLibrary.SHUFFLE
+            }
+            if (target == CarLibrary.SHUFFLE) p.shuffleModeEnabled = true
+            val app = applicationContext
+            val extras = single?.requestMetadata?.extras
+            val spoken = if (search && target != CarLibrary.SHUFFLE) query.orEmpty() else null
+            return worker.submit(
+                Callable {
+                    val q = if (spoken != null) CarLibrary.playFromSearch(app, spoken, extras) else CarLibrary.resolve(app, target)
+                    if (q == null) throw IllegalArgumentException("Nothing to play for this request")
+                    CarLibrary.remember(q)
+                    MediaSession.MediaItemsWithStartPosition(CarLibrary.mediaItems(q), q.start, 0L)
+                },
+            )
+        }
     }
 
     private fun sessionPlayerFor(p: ExoPlayer): Player {
@@ -313,6 +601,7 @@ class PlaybackService : MediaSessionService() {
         counted = keptCounted
         s.setPlayer(sessionPlayerFor(p))
         player = p
+        updateCustomLayout()
         old.release()
         applyVolume()
         p.playWhenReady = playWhenReady
@@ -431,6 +720,11 @@ class PlaybackService : MediaSessionService() {
 
     private fun tick() {
         val p = player ?: return
+        // Car mode can start or end without a browser connecting (every two seconds is plenty).
+        if (++carTicks >= 20) {
+            carTicks = 0
+            updateCar()
+        }
         val now = SystemClock.elapsedRealtime()
         val dt = if (lastTick == 0L) 0L else (now - lastTick).coerceAtMost(1000L)
         lastTick = now
@@ -517,7 +811,7 @@ class PlaybackService : MediaSessionService() {
         applyVolume()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
@@ -536,10 +830,18 @@ class PlaybackService : MediaSessionService() {
         session = null
         player = null
         volumePlayer = null
+        if (AudioBus.carConnected.value) AudioBus.carConnected.value = false
+        worker.shutdown()
         scope.cancel()
         super.onDestroy()
     }
 }
+
+private const val GEARHEAD = "com.google.android.projection.gearhead"
+private const val ACTION_SHUFFLE = "com.ondelune.player.SHUFFLE"
+private const val ACTION_REPEAT = "com.ondelune.player.REPEAT"
+private val CMD_SHUFFLE = SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY)
+private val CMD_REPEAT = SessionCommand(ACTION_REPEAT, Bundle.EMPTY)
 
 /**
  * Exposes the DAC's hardware volume as remote device volume, so the volume keys move the DAC even when

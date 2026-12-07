@@ -1,4 +1,7 @@
 <resources>
     <color name="vg_black">#FF0A0908</color>
     <color name="ic_launcher_background">#FF08122C</color>
+    <!-- v0.6 launcher icon (moonwave): a charcoal felt behind the disc. -->
+    <color name="ic_launcher_felt">#FF141414</color>
+    <color name="ondelune_gold">#FFC9A35B</color>
 </resources>

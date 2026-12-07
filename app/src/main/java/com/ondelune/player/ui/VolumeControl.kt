@@ -362,7 +362,8 @@ fun VolumeLayer(ctrl: VolumeController, motion: DeckMotion, drawBase: Boolean) {
                 val glow = skin.glow
                 val tickStroke = max(1f, 1.1f * density)
                 onDrawBehind {
-                    val vis = (1f - motion.lights.coerceIn(0f, 1f) * 0.97f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
+                    // Lights down darkens the control with the room (LampDimLayer is drawn above it).
+                    val vis = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
                     if (vis <= 0.01f) return@onDrawBehind
                     val f = ctrl.shown.value.coerceIn(0f, 1f)
                     val t = ctrl.touch.value

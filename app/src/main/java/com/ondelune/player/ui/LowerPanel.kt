@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -146,6 +147,9 @@ fun lowerGeo(
     val contentTop = seekHalf + if (tag) tagH else 0f
     val inlineSize = max(36f * dp, min(titleH, 44f * dp))
 
+    // On narrow (portrait) screens about three sleeves show, the side ones cut off by the screen edges.
+    fun sideGap(s: Float, base: Float): Float = if (w < 600f * dp && s > 0f) max(base, min(s, w * 0.44f - s)) else base
+
     // The transport in the region [a, b]: as large as fits (40-64 dp), centred, never below b.
     fun tSize(a: Float, b: Float, fill: Float): Float = ((b - a) * fill).coerceIn(minT, maxT)
     fun tTop(a: Float, b: Float, size: Float): Float = if (b - a >= size) a + (b - a - size) / 2f else b - size
@@ -190,7 +194,7 @@ fun lowerGeo(
             val rowTop = rail - knob - 2f * dp
             val rowBottom = sleeveBottom + s * 0.1f
             return LowerGeo(
-                style, w, h, fit, seekHalf, titleTop, minTop, inline, tTopPx, t, s, s * 0.35f,
+                style, w, h, fit, seekHalf, titleTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.35f),
                 rowTop, rowBottom - rowTop, rail + wire - rowTop, rail,
             )
         }
@@ -222,7 +226,7 @@ fun lowerGeo(
             val rowTop = min(ft, sb - 1.135f * s) - 2f * dp
             val rowBottom = max(fb, sb + 0.1f * s)
             return LowerGeo(
-                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, s * 0.3f,
+                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.3f),
                 rowTop, rowBottom - rowTop, sb - s - rowTop, sb,
                 floorTop = ft, floorBottom = fb, frontY = fy,
             )
@@ -281,7 +285,7 @@ fun lowerGeo(
             if (s < minRow) s = 0f
             val extra = if (style == "glass") s * 0.30f else s * 0.10f
             return LowerGeo(
-                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, s * 0.12f,
+                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.12f),
                 base - s, s + extra, 0f, base,
             )
         }
@@ -481,6 +485,7 @@ fun LowerPanel(
     lyricLine: String?,
     bottomInset: Dp,
     modifier: Modifier = Modifier,
+    lyricsDim: () -> Float = { 0f },
 ) {
     val motion = state.motion
     val ui = state.ui
@@ -517,7 +522,8 @@ fun LowerPanel(
                 },
         )
 
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.lights.coerceIn(0f, 1f) * 0.98f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+        val tDp = with(dens) { geo.transportSize.toDp() }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
             if (geo.showRow) {
                 SleeveRow(
                     state, geo,
@@ -526,18 +532,6 @@ fun LowerPanel(
                         .fillMaxWidth()
                         .height(with(dens) { geo.rowH.toDp() }),
                 ) { ui.openCrate() }
-            }
-
-            val tDp = with(dens) { geo.transportSize.toDp() }
-            Box(
-                Modifier
-                    .offset { IntOffset(0, geo.transportTop.roundToInt()) }
-                    .fillMaxWidth()
-                    .height(tDp)
-                    .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),
-                contentAlignment = if (geo.inlineTransport) Alignment.CenterEnd else Alignment.Center,
-            ) {
-                TransportRow(spec.buttons, state.now.isPlaying, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = tDp)
             }
 
             if (ctx != null) {
@@ -554,6 +548,27 @@ fun LowerPanel(
                 artistSize = 17.sp,
                 showHairline = false,
             ) { ui.outputOpen = true }
+        }
+        // Lights down dims the panel to about 45% (still readable); the lyrics dim it to about 25%, the transport to 50%.
+        Spacer(
+            Modifier.fillMaxSize().drawBehind {
+                val a = max(0.75f * lyricsDim().coerceIn(0f, 1f), 0.55f * motion.dim)
+                if (a > 0.002f) drawRect(Color.Black.copy(alpha = a))
+            },
+        )
+        Box(
+            Modifier
+                .offset { IntOffset(0, geo.transportTop.roundToInt()) }
+                .fillMaxWidth()
+                .height(tDp)
+                .graphicsLayer {
+                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), 0.55f * motion.dim)
+                    alpha = (1f - d - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
+                }
+                .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),
+            contentAlignment = if (geo.inlineTransport) Alignment.CenterEnd else Alignment.Center,
+        ) {
+            TransportRow(spec.buttons, state.now.isPlaying, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = tDp)
         }
     }
 }

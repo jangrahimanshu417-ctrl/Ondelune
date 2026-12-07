@@ -139,7 +139,7 @@ fun LookBackdrop(skinId: String, progress: () -> Float) {
 }
 
 /**
- * Look mode: swipe the shrunken live screen to try skins, tap a chip for the shelf or cover style,
+ * Look mode: swipe the shrunken live screen to try skins, tap a chip for the shelf or (portrait) the view,
  * tap the card to keep, tap outside (or Back) to return to what was there before.
  */
 @Composable
@@ -159,7 +159,7 @@ fun LookOverlay(
     val downloads by SkinStore.downloads.collectAsState()
     val current = remember(prefsVersion) { Prefs.skinId }
     val lower = remember(prefsVersion) { Prefs.lowerStyle }
-    val coverStyle = remember(prefsVersion) { Prefs.coverStyle }
+    val portraitView = remember(prefsVersion) { Prefs.portraitHero }
     var pending by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(installed, pending) {
@@ -286,25 +286,34 @@ fun LookOverlay(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (compact) {
+                // "View": the portrait layout (phones and the cover screen).
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SmallCaps("View", skin.textDim, size = 9.sp, spacing = 2.sp)
+                    Prefs.PORTRAIT_VIEWS.forEachIndexed { i, id ->
+                        Chip(Prefs.PORTRAIT_LABELS[i], id == portraitView) {
+                            view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                            Prefs.portraitHero = id
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (compact) {
-                    val labels = listOf("Record", "Sleeve", "Tonearm", "Liner notes")
-                    Prefs.COVER_STYLES.forEachIndexed { i, id ->
-                        Chip(labels[i], id == coverStyle) {
-                            view.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                            Prefs.coverStyle = id
-                        }
-                    }
-                } else {
-                    val labels = Prefs.LOWER_LABELS
-                    Prefs.LOWER_STYLES.forEachIndexed { i, id ->
-                        Chip(labels[i], id == lower) {
-                            view.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                            Prefs.lowerStyle = id
-                        }
+                if (compact) SmallCaps("Shelf", skin.textDim, size = 9.sp, spacing = 2.sp)
+                val labels = Prefs.LOWER_LABELS
+                Prefs.LOWER_STYLES.forEachIndexed { i, id ->
+                    Chip(labels[i], id == lower) {
+                        view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                        Prefs.lowerStyle = id
                     }
                 }
             }

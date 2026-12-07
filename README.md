@@ -2,6 +2,25 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.6
+- **A new portrait screen** for phones, the Fold's cover screen and split screen, in five views: **Close-up** (the default: a cinematic close-up of the deck), **Full deck**, **Table** (straight down onto the table, the sleeve lying beside the platter), **Minimal record** and **Minimal album**. The heroes keep the spinning record, the tonearm, the lamp, the record box and the skin's own volume control, with your chosen lower style below (about a third of the screen) and the seek line on the seam. The minimal views have a big record or album cover, the seek line, three buttons and a slim arc volume. Choose the view in the new setup step *Choose your view*, in Look (the *View* chips) or on the rear panel. The old cover-screen styles (Record, Sleeve, Tonearm, Liner notes) are retired; a saved one becomes Close-up. Skins without portrait art get a drawn scene in their colours.
+- **Lyrics from the wordmark.** Tap "Ondelune" (on every screen) and the room dims while the words fade in: the current line larger and glowing, synced lines scrolling by themselves (tap one to jump there), plain lyrics scrolling by hand. Tap again, or Back, to close. Lyrics embedded in the file (FLAC/Ogg "LYRICS", MP3 USLT/SYLT, M4A) now come first, then .lrc/.txt files beside it, then saved and online lyrics; *Search online* asks LRCLIB once more.
+- **A real lights-down.** Tap the lamp: the room darkens while a warm pool of light stays on the deck, the bulb breathes softly, dust drifts in the light and glints ride the grooves. The lower panel dims but stays usable. With *Remove animations* on, the dim is still. Double-tap still changes the light's colour; hold for the sleep timer.
+- **The jewel pilot light** on the plinth shows the sound path: green for pure Direct, amber for Android, soft blue for Android + Samsung sound, dimmer when paused. Tap it for a whisper such as "Pure Direct · 24-bit · 96 kHz → Dawn Pro 2"; hold it for the output panel.
+- **Android + Samsung sound:** a third choice on the DAC card and in the output panel. It is the Android path with Samsung's own effects (Dolby Atmos, Adapt Sound) welcome, and a button to open Samsung's sound settings. Ondelune cannot see whether those effects are on, so it never claims they are. The card remembers your last choice for each DAC.
+- **A new app icon**, with a themed (monochrome) version.
+- **Android Auto** (see below).
+
+### Android Auto
+Ondelune appears in Android Auto with four tabs: **Playlists** (your playlists and smart lists, as a grid with cover collages), **Recently played** (with *Shuffle all* first), **Albums** (A–Z, with covers) and **Artists**. Tap an album or list to see its songs, or play it whole; a song plays its album (or list) from there, and the phone shows the same "Playing from". Voice works too ("Play Clair de Lune on Ondelune"); "Play music on Ondelune" resumes the queue or shuffles everything. Shuffle and Repeat (off, all, one) sit beside the transport in the car and in the notification. While the car is connected, Ondelune plays through Android (Studio), never Direct, and the lamp stays up; Direct and your engine come back afterwards. Nothing starts playing by itself when the car connects.
+
+**Installed outside the Play Store?** Android Auto hides such apps until you allow them: open Android Auto's settings on the phone, tap *Version* ten times to unlock the developer settings, open them (⋮ menu) and turn on **Unknown sources**. Then, in Android Auto's settings, open **Customize launcher** and tick Ondelune.
+
+The car's highlights use Midnight's gold (Android Auto reads them from the app's fixed theme); the artwork, titles and buttons are the same in every room.
+
+### Skin art for the portrait screen
+Each pack can add `portrait_full.webp`, `portrait_close.webp`, `portrait_table.webp` (1080×1560, an empty scene), `portrait_minimal.webp` (1080×2340) and, for fader and crank skins, `vol_sprite_portrait.png`, described by a `"portrait"` object in `skin.json` (and `"unfolded.jewel"` for the jewel in the unfolded room). The `cover_backdrop.webp`, `cover_tonearm.webp` and `plate_cover.webp` files are no longer used.
+
 ## What's new in v0.5.2
 - **Fixed first-run setup:** you can now choose any room (not only Midnight). Tap a room's card to use it; one that isn't downloaded yet is fetched and put into use when ready, and the button reads "Continue with <room>". Setup also resumes at the step you reached.
 - Salon Deco, Kissa, The Study and Noir Marble are listed even before the online catalogue loads.
@@ -33,7 +52,7 @@
 - **A truthful signal path** in the output panel, e.g. "FLAC 24-bit · 96 kHz → Dawn Pro 2 · 24-bit · 96 kHz · untouched", built only from values the DAC read back, plus live counters (underruns, URB errors, feedback). A clean session shows 0 underruns and 0 errors.
 - **Sound report** (output panel and rear panel): the phone, the DAC's descriptors, rates, volume range, chosen alt setting, the file, the path, counters, errors and Android's mixer list, copied as text and ready to share.
 - **Android path:** float output when the EQ is flat, so hi-res files keep their bits; the 16-bit EQ chain when the EQ is on. (v0.5: replaced by the Studio path.)
-- **Seek hairline** above the transport (and on the Record and Sleeve cover styles): faint until touched, then a 2 dp line with a glowing thumb and live time; it seeks on release. (v0.5: moved to the seam as the seek line.)
+- **Seek hairline** above the transport (and on the Record and Sleeve cover styles, retired in v0.6): faint until touched, then a 2 dp line with a glowing thumb and live time; it seeks on release. (v0.5: moved to the seam as the seek line.)
 - **Playing from.** Start an album, a playlist or a smart list and the shelf shows just its tracks, in play order (shuffle included), under an engraved "Playing from · …" tag. Tap the tag to see the whole library again; it survives restarts.
 - **Record change, four ways.** (v0.5: only the quiet dissolve remains.)
 - **Opus** (`.opus` and Opus in `.ogg`) files are found and play.
@@ -62,9 +81,10 @@
 | You want to… | Do this |
 |---|---|
 | Open the crate | Tap the record box on the deck, or swipe up anywhere |
+| Show the lyrics | Tap the "Ondelune" wordmark (or swipe in from the right edge) |
 | Change the volume | Turn the dial, slide the fader or wind the crank on the deck (or use the volume keys) |
 | Try another look | Pinch the deck, swipe the card, tap a chip, tap the card to keep |
-| Pick the shelf or cover style without Look | Rear panel → Look → *Shelf* / *Cover style* |
+| Pick the shelf or the portrait view without Look | Rear panel → Look → *Shelf* / *View* |
 | Import playlists | Crate → Playlists → *Import*, or rear panel → Library → *Import playlists…* |
 | Export playlists | A playlist's page → *Export as M3U8*, or rear panel → Library → *Export all playlists…* |
 
@@ -102,7 +122,7 @@ Playlist matching tries, in order: the exact file path or content URI, the file 
 Sidecar `.lrc` or `.txt` files first, then [LRCLIB](https://lrclib.net) on Wi-Fi (can be turned off). Synced lines glow one by one on the back of the dust cover; tap a line to jump there.
 
 ### The rear panel
-Long-press the wordmark (unfolded), long-press the format readout (cover) or use the crate's *Rear panel* tile. The deck turns around to show its back: Library, Audio, Look, Lyrics & art and Backup. Backup exports everything (playlists, smart lists, statistics, favourites, moods, EQ and settings) to one `.ondelune.json` file and restores it.
+Long-press the wordmark (on every screen since v0.6) or use the crate's *Rear panel* tile. The deck turns around to show its back: Library, Audio, Look, Lyrics & art and Backup. Backup exports everything (playlists, smart lists, statistics, favourites, moods, EQ and settings) to one `.ondelune.json` file and restores it.
 
 ## Skins
 
@@ -116,10 +136,10 @@ Midnight is built in. More are downloaded on demand from this repository; any id
 
 The app fetches them from `https://raw.githubusercontent.com/jangrahimanshu417-ctrl/Ondelune/main/skins/`, so **the repository must stay public and the branch must be `main`**. The constant is `SkinStore.BASE_URL`.
 
-Each pack is a folder with `skin.json` (schema v2), `plate_unfolded.webp` (square room with an empty platter, only the arm's pivot tower, the lamp, the record box and the volume control), `lower_gallery.webp`, `lower_drawer.webp`, `lower_carousel.webp`, `lower_shelf.webp`, `lower_glass.webp` (1536×416 lower-panel art with no sleeves, wires or lamps; `skin.json` gives each style's lines as fractions of the strip height: `railY`; `floorTop`, `floorBottom`, `frontY`; `baseY` and `arcRise`), `cover_backdrop.webp` and `cover_tonearm.webp` (1024×1536), `vol_sprite.png` (only for fader and crank skins: the moving part on transparency) and `preview.webp` (512×512). `skins/index.json` lists the packs and their files (`sizeBytes` are recomputed after the art is merged). Only `skin.json` and `plate_unfolded.webp` are required; any other missing file is drawn in code. Old v1 packs still load.
+Each pack is a folder with `skin.json` (schema v2), `plate_unfolded.webp` (square room with an empty platter, only the arm's pivot tower, the lamp, the record box and the volume control), `lower_gallery.webp`, `lower_drawer.webp`, `lower_carousel.webp`, `lower_shelf.webp`, `lower_glass.webp` (1536×416 lower-panel art with no sleeves, wires or lamps; `skin.json` gives each style's lines as fractions of the strip height: `railY`; `floorTop`, `floorBottom`, `frontY`; `baseY` and `arcRise`), the v0.6 portrait art (`portrait_full.webp`, `portrait_close.webp`, `portrait_table.webp`, `portrait_minimal.webp`, optional `vol_sprite_portrait.png`), `vol_sprite.png` (only for fader and crank skins: the moving part on transparency) and `preview.webp` (512×512). `skins/index.json` lists the packs and their files (`sizeBytes` are recomputed after the art is merged). Only `skin.json` and `plate_unfolded.webp` are required; any other missing file is drawn in code. Old v1 packs still load.
 
 Art locations:
-- `app/src/main/assets/skins/midnight/` — Midnight's `plate_unfolded.webp`, `plate_cover.webp`, `preview.webp` and `skin.json`
+- `app/src/main/assets/skins/midnight/` — Midnight's `plate_unfolded.webp`, lower art, portrait art (v0.6), `preview.webp` and `skin.json`
 - `app/src/main/assets/common/vinyl_topdown.png` — the shared top-down record (1024 px, transparent outside the disc and in a label hole of 0.33 × the radius)
 - `app/src/main/assets/skins_preview/<id>.webp` — bundled previews of the downloadable skins, shown before they are downloaded
 - `skins/<id>/` — the downloadable packs
@@ -147,6 +167,6 @@ The mechanical sounds and the music box are generated by `tools/gen_sounds.py` (
 
 ## Building
 
-Push this folder to the `main` branch of the public GitHub repository. **GitHub Desktop is the easiest way:** *File → Add local repository…* (or clone the repository and copy this folder's contents into it), review the changes, write a short summary such as "v0.4", press *Commit to main*, then *Push origin*. Make sure deleted files (for v0.5: `app/src/main/java/com/ondelune/player/ui/SeekHairline.kt`) show up as deletions and are pushed too. The workflow in `.github/workflows/build.yml` installs NDK 27.2.12479018 and CMake 3.22.1, fetches the fonts and builds a debug APK (arm64-v8a only); download it from the run's Artifacts section.
+Push this folder to the `main` branch of the public GitHub repository. **GitHub Desktop is the easiest way:** *File → Add local repository…* (or clone the repository and copy this folder's contents into it), review the changes, write a short summary such as "v0.4", press *Commit to main*, then *Push origin*. Make sure deleted files (for v0.6: `app/src/main/java/com/ondelune/player/ui/CoverStyles.kt`, Midnight's `cover_backdrop.webp`, `cover_tonearm.webp` and `plate_cover.webp` in `app/src/main/assets/skins/midnight/`, and the same retired cover files in `skins/<id>/`) show up as deletions and are pushed too; `ondelune-delete.txt` lists them all, and the workflow removes them when it unpacks an update zip. CoverStyles.kt must be gone, or the build fails. The workflow in `.github/workflows/build.yml` installs NDK 27.2.12479018 and CMake 3.22.1, fetches the fonts and builds a debug APK (arm64-v8a only); download it from the run's Artifacts section.
 
 No signing keys or secrets are used. Each build is signed with a temporary debug key, so uninstall the previous build before installing a new one.

@@ -345,7 +345,8 @@ fun Track.toMediaItem(): MediaItem =
                 .setArtist(artist)
                 .setAlbumTitle(album)
                 .setAlbumArtist(albumArtist ?: artist)
-                .setArtworkUri(albumArtUri(albumId))
+                // Served by Ondelune's own artwork provider, so Android Auto and the notification can read it.
+                .setArtworkUri(com.ondelune.player.playback.CarArt.album(albumId))
                 .build(),
         )
         .build()
@@ -408,6 +409,20 @@ object ArtCache {
             if (image != null) cache.put(albumId, image) else missing += albumId
         }
         return image
+    }
+
+    /**
+     * A fresh, uncached bitmap of an album's art (MediaStore's album art, the file's embedded art, then folder
+     * art), for Android Auto's artwork provider. The caller owns (and may recycle) it.
+     */
+    fun loadBitmap(context: Context, albumId: Long, track: Track?, size: Int): Bitmap? {
+        val resolver = context.contentResolver
+        val dim = Size(size, size)
+        val albumUri = ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, albumId)
+        var bitmap: Bitmap? = runCatching { resolver.loadThumbnail(albumUri, dim, null) }.getOrNull()
+        if (bitmap == null && track != null) bitmap = runCatching { resolver.loadThumbnail(track.uri, dim, null) }.getOrNull()
+        if (bitmap == null && track != null) bitmap = runCatching { folderArt(context, track, size) }.getOrNull()
+        return bitmap
     }
 
     private fun folderArt(context: Context, track: Track, size: Int): Bitmap? {

@@ -44,6 +44,11 @@
       "r": 0.0263,
       "startDeg": -135,
       "sweepDeg": 270
+    },
+    "jewel": {
+      "x": 0.129,
+      "y": 0.502,
+      "r": 0.007
     }
   },
   "lower": {
@@ -70,10 +75,6 @@
       "baseY": 0.623,
       "arcRise": 0.072
     }
-  },
-  "cover": {
-    "backdrop": "cover_backdrop.webp",
-    "tonearm": "cover_tonearm.webp"
   },
   "palette": {
     "accent": "#C9A96A",
@@ -103,5 +104,152 @@
     "volume": 0.25
   },
   "recordTint": "#000000",
-  "tagline": "Ivory lacquer and gilded evenings"
+  "tagline": "Ivory lacquer and gilded evenings",
+  "portrait": {
+    "full": {
+      "plate": "portrait_full.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.4759,
+        "cy": 0.5064,
+        "rx": 0.2546,
+        "ry": 0.075
+      },
+      "spindle": {
+        "x": 0.4787,
+        "y": 0.4968
+      },
+      "armBase": {
+        "x": 0.788,
+        "y": 0.4904
+      },
+      "armTop": {
+        "x": 0.788,
+        "y": 0.4051
+      },
+      "lamp": {
+        "x": 0.1352,
+        "y": 0.2327,
+        "r": 0.13
+      },
+      "recordBox": {
+        "x": 0.6407,
+        "y": 0.2391,
+        "w": 0.3593,
+        "h": 0.2545
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.7907,
+        "cy": 0.6058,
+        "r": 0.0315,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.1389,
+        "y": 0.6282,
+        "r": 0.008
+      }
+    },
+    "close": {
+      "plate": "portrait_close.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.1222,
+        "cy": 0.5513,
+        "rx": 0.5759,
+        "ry": 0.1359
+      },
+      "spindle": {
+        "x": 0.1759,
+        "y": 0.5288
+      },
+      "armBase": {
+        "x": 0.713,
+        "y": 0.4808
+      },
+      "armTop": {
+        "x": 0.713,
+        "y": 0.3718
+      },
+      "lamp": {
+        "x": 0.0602,
+        "y": 0.2308,
+        "r": 0.2
+      },
+      "recordBox": {
+        "x": 0.7852,
+        "y": 0.3622,
+        "w": 0.2148,
+        "h": 0.2788
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.8731,
+        "cy": 0.6891,
+        "r": 0.0556,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.4352,
+        "y": 0.7949,
+        "r": 0.008
+      }
+    },
+    "table": {
+      "plate": "portrait_table.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.6824,
+        "cy": 0.5673,
+        "r": 0.2093
+      },
+      "sleeve": {
+        "cx": 0.3602,
+        "cy": 0.5551,
+        "size": 0.5,
+        "rotDeg": -8
+      },
+      "armBase": {
+        "x": 0.9509,
+        "y": 0.575
+      },
+      "armTop": {
+        "x": 0.9509,
+        "y": 0.5494
+      },
+      "lamp": {
+        "x": 0.5,
+        "y": 0.0545,
+        "r": 0.2
+      },
+      "recordBox": {
+        "x": 0.7037,
+        "y": 0.1077,
+        "w": 0.288,
+        "h": 0.2083
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.9083,
+        "cy": 0.8673,
+        "r": 0.0398,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.5741,
+        "y": 0.7692,
+        "r": 0.008
+      }
+    },
+    "minimal": {
+      "backdrop": "portrait_minimal.webp"
+    }
+  }
 }

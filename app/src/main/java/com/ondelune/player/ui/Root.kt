@@ -119,7 +119,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     // ---------- Deck ----------
     DeckDriver(motion, now.isPlaying, now.hasMedia, now.ended, now.durationMs) { state.positionMs() }
     TiltSensor(motion, remember(prefsVersion) { Prefs.tilt })
+    val reduceMotion = rememberReduceMotion()
     SideEffect {
+        motion.reduceMotion = reduceMotion
         motion.onEvent = { e ->
             when (e) {
                 DeckEvent.LIFT -> SoundFx.play(SoundFx.Kind.LIFT)
@@ -192,34 +194,52 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val dens = LocalDensity.current
     val screenW = with(dens) { config.screenWidthDp.dp.roundToPx() }
     val screenH = with(dens) { config.screenHeightDp.dp.roundToPx() }
-    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, spec.unfolded.plate) {
-        value = withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, spec.unfolded.plate, maxOf(screenW, screenH), maxOf(screenW, screenH)) }
-    }
-    val plateCover by produceState<ImageBitmap?>(null, spec.id, spec.coverPlate) {
-        value = withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, spec.coverPlate, screenW, screenH) }
+    // Portrait (phones, the cover screen, split screen) or the unfolded room; tabletop keeps its own layout.
+    val portrait = usesPortrait(config.screenWidthDp, config.screenHeightDp, tabletop)
+    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, spec.unfolded.plate, portrait) {
+        value = if (portrait) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, spec.unfolded.plate, maxOf(screenW, screenH), maxOf(screenW, screenH)) }
+        }
     }
     val lowerStyle = remember(prefsVersion) { Prefs.lowerStyle }
-    val coverStyle = remember(prefsVersion) { Prefs.coverStyle }
+    val portraitView = remember(prefsVersion) { Prefs.portraitHero }
     val lowerArt = rememberSkinImage(spec.id, spec.lower.forStyle(lowerStyle).image, maxOf(screenW, screenH), maxOf(screenW, screenH) / 3)
-    val volSprite = rememberSkinImage(spec.id, spec.unfolded.volume?.sprite, 512, 512)
-    val coverBackdrop = rememberSkinImage(spec.id, spec.cover.backdrop, screenW, screenH)
-    val coverTonearm = rememberSkinImage(spec.id, if (coverStyle == "tonearm") spec.cover.tonearm else null, screenW, screenH)
+    val volSprite = rememberSkinImage(spec.id, if (portrait) null else spec.unfolded.volume?.sprite, 512, 512)
+    val hero = remember(spec, portraitView) { portraitHero(spec, portraitView) }
+    val portraitPlateName = when {
+        !portrait -> null
+        isMinimalView(portraitView) -> spec.portrait.minimalBackdrop
+        else -> hero.plate
+    }
+    val portraitPlate = rememberSkinImage(spec.id, portraitPlateName, screenW, screenH)
+    val heroSprite = rememberSkinImage(spec.id, if (portrait && !isMinimalView(portraitView)) heroSpriteName(hero) else null, 512, 512)
     val vinyl by produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.IO) { SkinStore.vinyl(context, 1024) }
     }
 
     // ---------- Lyrics ----------
     var lyricsLoading by remember { mutableStateOf(false) }
-    val lyrics by produceState<Lyrics?>(null, track?.id, prefsVersion) {
+    // "Search online" asks once for this track, past the recent-miss marker and on any network.
+    var searchFor by remember { mutableStateOf<Long?>(null) }
+    val lyrics by produceState<Lyrics?>(null, track?.id, prefsVersion, searchFor) {
         val t = track
         if (t == null) {
             value = null
             return@produceState
         }
+        val force = searchFor == t.id
         lyricsLoading = true
-        value = runCatching { LyricsRepo.load(context, t) }.getOrNull()
+        val found = runCatching { LyricsRepo.load(context, t, force) }.getOrNull()
+        value = found
         lyricsLoading = false
+        if (force) {
+            if (found == null) state.toast("No lyrics found online")
+            searchFor = null
+        }
     }
+    val lyricsFeed = LyricsFeed(lyrics, lyricsLoading) { track?.id?.let { searchFor = it } }
     val lyricLine by remember(lyrics) {
         derivedStateOf {
             val l = lyrics
@@ -284,8 +304,14 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         LampActions(
             onTap = {
                 view.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                SoundFx.play(SoundFx.Kind.LAMP)
-                ui.lightsDown = !ui.lightsDown
+                if (AudioBus.carConnected.value) {
+                    // The phone stays plainly lit while Android Auto is connected.
+                    ui.lightsDown = false
+                    state.toast("Lights stay up while Android Auto is connected")
+                } else {
+                    SoundFx.play(SoundFx.Kind.LAMP)
+                    ui.lightsDown = !ui.lightsDown
+                }
             },
             onDoubleTap = {
                 view.haptic(HapticFeedbackConstants.CLOCK_TICK)
@@ -300,6 +326,10 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     }
 
     val status by AudioBus.status.collectAsState()
+    val carConnected by AudioBus.carConnected.collectAsState()
+    LaunchedEffect(carConnected) { if (carConnected) ui.lightsDown = false }
+    // A queue started from the car (or anywhere else) updates "Playing from" on the phone too.
+    LaunchedEffect(prefsVersion) { state.syncContextFromPrefs() }
     BackHandler(enabled = ui.anyOpen) { ui.back() }
     LaunchedEffect(ui.toast) {
         if (ui.toast != null) {
@@ -327,7 +357,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val cardShape = remember { RoundedCornerShape(38.dp) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(skin.background)) {
-        val compact = maxWidth < 600.dp && !tabletop
+        val compact = portrait
         if (lookShown) LookBackdrop(spec.id) { look.value }
         Box(
             Modifier
@@ -361,13 +391,13 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                 if (!showBack) {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
                         if (isCompact) {
-                            CoverScreen(
-                                state, spec, coverStyle, coverBackdrop ?: plateCover, coverTonearm, vinyl, art, status,
-                                deckActions, lampActions, prefsVersion,
+                            PortraitScreen(
+                                state, spec, portraitView, portraitPlate, heroSprite, vinyl, art, status, lyricLine, lyricsFeed,
+                                deckActions, lampActions, lowerStyle, lowerArt,
                             )
                         } else {
                             RoomScreen(
-                                state, spec, plateUnfolded, vinyl, art, status, lyricLine, tabletop, hingeFraction,
+                                state, spec, plateUnfolded, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,
                                 deckActions, lampActions, lowerStyle, lowerArt, volSprite,
                             )
                         }
@@ -385,10 +415,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
 
             CrateSheet(state)
             QueueDrawer(state)
-            LyricsDrawer(state, lyrics, lyricsLoading)
             SearchOverlay(state)
             EggOverlay(state)
-            SleepDial(state, if (compact) null else state.lampAnchor)
+            SleepDial(state, state.lampAnchor)
             OutputPanel(state)
             GalleryOverlay(state)
             GraphicEqScreen(state)

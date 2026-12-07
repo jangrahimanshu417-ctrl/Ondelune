@@ -24,6 +24,7 @@ class OndeluneApplication : Application() {
         Store.init(this)
         AudioBus.fadeSec.value = Prefs.fadeSec
         AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
+        AudioBus.samsungEffects.value = Prefs.samsungEffects
         AndroidOutput.init(this)
         DirectEngine.init(this)
         runCatching { SkinStore.migrate(this) }

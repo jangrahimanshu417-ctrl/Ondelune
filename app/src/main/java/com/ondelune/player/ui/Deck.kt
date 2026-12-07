@@ -65,6 +65,16 @@ class DeckMotion {
     var albumTotalMs = 0L
     var lights by mutableFloatStateOf(0f)
     var lightsTarget = 0f
+
+    /** "Remove animations" is on: lights down snaps instead of fading. */
+    var reduceMotion = false
+
+    /** Lights down, eased (0 = room lit, 1 = dimmed); it fades in over about 900 ms and out over about 600 ms. */
+    val dim: Float
+        get() {
+            val x = lights.coerceIn(0f, 1f)
+            return x * x * (3f - 2f * x)
+        }
     var lampOn by mutableFloatStateOf(1f)
     var lampTarget = 1f
     var sleepDim by mutableFloatStateOf(1f)
@@ -185,7 +195,15 @@ fun DeckDriver(
                 }
 
                 // Lamp and lights
-                motion.lights += (motion.lightsTarget - motion.lights) * (1f - exp(-dt * 2.2f))
+                val lt = motion.lightsTarget
+                val lv = motion.lights
+                if (motion.reduceMotion) {
+                    if (lv != lt) motion.lights = lt
+                } else if (lt > lv) {
+                    motion.lights = min(lt, lv + dt / 0.9f)
+                } else if (lt < lv) {
+                    motion.lights = max(lt, lv - dt / 0.6f)
+                }
                 val lampRate = if (motion.lampTarget < motion.lampOn) 14f else 3f
                 motion.lampOn += (motion.lampTarget - motion.lampOn) * (1f - exp(-dt * lampRate))
                 motion.eggAlpha += ((if (motion.eggActive) 1f else 0f) - motion.eggAlpha) * (1f - exp(-dt * 1.6f))

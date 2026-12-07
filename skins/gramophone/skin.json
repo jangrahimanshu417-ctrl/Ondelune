@@ -48,6 +48,11 @@
       "spriteW": 0.1123,
       "pivotX": 0.0557,
       "pivotY": 0.3003
+    },
+    "jewel": {
+      "x": 0.2831,
+      "y": 0.453,
+      "r": 0.008
     }
   },
   "lower": {
@@ -75,11 +80,6 @@
       "arcRise": 0.062
     }
   },
-  "cover": {
-    "plate": "plate_cover.webp",
-    "backdrop": "cover_backdrop.webp",
-    "tonearm": "cover_tonearm.webp"
-  },
   "palette": {
     "accent": "#D9A84E",
     "accentBright": "#FFE3A0",
@@ -104,5 +104,10 @@
     "set": "brass",
     "volume": 0.3
   },
-  "recordTint": "#120806"
+  "recordTint": "#120806",
+  "portrait": {
+    "minimal": {
+      "backdrop": "portrait_minimal.webp"
+    }
+  }
 }

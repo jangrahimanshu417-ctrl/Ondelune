@@ -315,7 +315,11 @@ private fun AudioPanel(state: AppState, prefsVersion: Int) {
     val eq = remember(prefsVersion, Store.version.collectAsState().value) { Store.eq() }
     PanelRow("Path", if (path == OutputPath.DIRECT) "Ondelune Direct: our own USB driver, untouched to the DAC. App EQ and fades are off." else "Android: through Android's mixer, with EQ and fades") {
         RotaryDial(listOf("Direct", "Android"), if (path == OutputPath.DIRECT) 0 else 1) {
-            if (it == 0) DirectEngine.chooseDirect(null) else DirectEngine.chooseAndroid()
+            if (it == 0) {
+                SoundPath.choose(state, SoundPath.DIRECT, null)
+            } else {
+                SoundPath.choose(state, if (Prefs.samsungEffects) SoundPath.SAMSUNG else SoundPath.ANDROID, null)
+            }
         }
     }
     PanelRow("Gapless", "Always on: albums flow without a breath between tracks") {
@@ -342,6 +346,15 @@ private fun AudioPanel(state: AppState, prefsVersion: Int) {
             state.toast("Sound report copied")
         }
     }
+    PanelDivider()
+    val car by AudioBus.carConnected.collectAsState()
+    PanelRow(
+        "Android Auto",
+        "Installed outside Play? In Android Auto's settings tap the version 10 times for developer settings, " +
+            "turn on Unknown sources, then add Ondelune under Customize launcher. In the car Ondelune plays through Android (never Direct).",
+    ) {
+        Text(if (car) "CONNECTED" else "READY", color = if (car) LampGreen else PanelDim, fontSize = 12.sp, letterSpacing = 2.sp)
+    }
 }
 
 @Composable
@@ -351,29 +364,33 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
     val p = remember(prefsVersion) {
         listOf(Prefs.tilt, Prefs.haptics, Prefs.sounds, Prefs.keepScreenOn)
     }
-    PanelRow("Look", "Try skins, shelves and cover styles on the live screen. Also: pinch the deck") {
+    PanelRow("Look", "Try skins, shelves and views on the live screen. Also: pinch the deck") {
         GoldButton("Look", filled = true) {
             ui.rearOpen = false
             ui.openLook()
         }
     }
     PanelRow("Skins", "Rooms and decks to download") { GoldButton("Gallery") { ui.galleryOpen = true } }
-    PanelRow("Shelf", "The lower panel on the unfolded screen") {
+    PanelRow("Shelf", "The lower panel, unfolded and on phones") {
         val cur = remember(prefsVersion) { Prefs.lowerStyle }
         RotaryDial(Prefs.LOWER_LABELS, Prefs.LOWER_STYLES.indexOf(cur).coerceAtLeast(0)) {
             Prefs.lowerStyle = Prefs.LOWER_STYLES[it]
         }
     }
-    PanelRow("Cover style", "The folded screen") {
-        val cur = remember(prefsVersion) { Prefs.coverStyle }
-        RotaryDial(listOf("Record", "Sleeve", "Tonearm", "Liner notes"), Prefs.COVER_STYLES.indexOf(cur).coerceAtLeast(0)) {
-            Prefs.coverStyle = Prefs.COVER_STYLES[it]
+    PanelRow("View", "Phones, the cover screen and split screen") {
+        val cur = remember(prefsVersion) { Prefs.portraitHero }
+        RotaryDial(Prefs.PORTRAIT_LABELS, Prefs.PORTRAIT_VIEWS.indexOf(cur).coerceAtLeast(0)) {
+            Prefs.portraitHero = Prefs.PORTRAIT_VIEWS[it]
         }
     }
-    PanelRow("Lights down", "Dim the room to the record and the lamp") {
+    PanelRow("Lights down", "The room dims; the lamp's pool keeps the deck lit") {
         MetalToggle(ui.lightsDown) {
-            ui.lightsDown = it
-            if (it) ui.rearOpen = false
+            if (it && com.ondelune.player.audio.AudioBus.carConnected.value) {
+                state.toast("Lights stay up while Android Auto is connected")
+            } else {
+                ui.lightsDown = it
+                if (it) ui.rearOpen = false
+            }
         }
     }
     PanelRow("Lamp warmth", "Also: double-tap the lamp") {
@@ -396,7 +413,7 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
         }
     }
     PanelRow("Keep screen on", "While music is playing") { MetalToggle(p[3]) { Prefs.keepScreenOn = it } }
-    PanelRow("Cover title size", "On the folded screen") {
+    PanelRow("Title size", "The minimal views") {
         val opts = listOf(0.85f, 1f, 1.2f)
         val cur = remember(prefsVersion) { Prefs.coverTitleScale }
         RotaryDial(listOf("Small", "Medium", "Large"), opts.indexOfFirst { kotlin.math.abs(it - cur) < 0.01f }.let { if (it < 0) 1 else it }) { Prefs.coverTitleScale = opts[it] }
@@ -415,7 +432,7 @@ private fun LyricsPanel(state: AppState, prefsVersion: Int) {
     val context = LocalContext.current
     val online = remember(prefsVersion) { Prefs.lyricsOnline }
     val lrc = remember(prefsVersion) { Prefs.preferLrc }
-    PanelRow("Online lyrics", "From LRCLIB, on Wi-Fi only") { MetalToggle(online) { Prefs.lyricsOnline = it } }
+    PanelRow("Online lyrics", "From LRCLIB on Wi-Fi, after lyrics in the file and beside it") { MetalToggle(online) { Prefs.lyricsOnline = it } }
     PanelRow("Prefer .lrc files", "Synced files beside the song come first") { MetalToggle(lrc) { Prefs.preferLrc = it } }
     PanelRow("Lyrics cache", "Search covers saved lyrics only") {
         GoldButton("Clear") {

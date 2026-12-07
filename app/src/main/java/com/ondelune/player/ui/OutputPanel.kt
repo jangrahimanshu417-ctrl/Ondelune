@@ -55,6 +55,7 @@ fun OutputPanel(state: AppState) {
     val fallback by AudioBus.studioFallback.collectAsState()
     val studio by StudioControl.info.collectAsState()
     val decoder by AudioBus.decoder.collectAsState()
+    val samsung by AudioBus.samsungEffects.collectAsState()
     var counters by remember { mutableStateOf(LongArray(13)) }
     LaunchedEffect(ui.outputOpen, direct.open) {
         while (ui.outputOpen && direct.open) {
@@ -66,7 +67,11 @@ fun OutputPanel(state: AppState) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(16.dp)) {
-                    val c = if (status.directActive) LampGreen else skin.accent
+                    val c = when {
+                        status.path == OutputPath.DIRECT -> if (status.directActive) JewelGreen else JewelGreen.copy(alpha = 0.55f)
+                        samsung -> JewelBlue
+                        else -> JewelAmber
+                    }
                     drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.6f), Color.Transparent)), size.minDimension)
                     drawCircle(c, size.minDimension / 3)
                 }
@@ -87,19 +92,29 @@ fun OutputPanel(state: AppState) {
             Spacer(Modifier.height(16.dp))
             SmallCaps("Path", skin.textDim)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Chip("Direct · purest", status.path == OutputPath.DIRECT) { DirectEngine.chooseDirect(null) }
-                Chip("Android", status.path == OutputPath.ANDROID) { DirectEngine.chooseAndroid() }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Chip("Direct · purest", status.path == OutputPath.DIRECT) { SoundPath.choose(state, SoundPath.DIRECT, null) }
+                Chip("Android", status.path == OutputPath.ANDROID && !samsung) { SoundPath.choose(state, SoundPath.ANDROID, null) }
+                Chip("Android + Samsung sound", status.path == OutputPath.ANDROID && samsung) { SoundPath.choose(state, SoundPath.SAMSUNG, null) }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                if (status.path == OutputPath.DIRECT) {
-                    "Our own USB driver, like an exclusive mode: no Android mixer, no resampling, no app EQ or fades. Volume is the DAC's own."
-                } else {
-                    "Android's mixer is always in the way here (and on Bluetooth the codec), so nothing can be bit-perfect. Ondelune gives it the best it can take; volume stays with the phone."
+                when {
+                    status.path == OutputPath.DIRECT ->
+                        "Our own USB driver, like an exclusive mode: no Android mixer, no resampling, no app EQ or fades. Volume is the DAC's own."
+                    samsung ->
+                        "The Android path, with Samsung's own effects welcome. Turn on Dolby Atmos or Adapt Sound in Samsung's Sound quality and effects; they apply to the Android path only. Ondelune cannot tell whether they are on."
+                    else ->
+                        "Android's mixer is always in the way here (and on Bluetooth the codec), so nothing can be bit-perfect. Ondelune gives it the best it can take; volume stays with the phone."
                 },
                 color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body,
             )
+            if (status.path == OutputPath.ANDROID && samsung) {
+                Spacer(Modifier.height(8.dp))
+                GoldButton("Open sound settings") {
+                    if (!SoundPath.openSoundSettings(context)) state.toast("Sound settings could not be opened")
+                }
+            }
             if (status.path == OutputPath.ANDROID) {
                 Spacer(Modifier.height(12.dp))
                 SmallCaps("Android engine", skin.textDim)
@@ -213,7 +228,7 @@ fun OutputPanel(state: AppState) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "The lamp turns green only while Direct streams and the DAC has read back the file's own rate. A clean session shows 0 underruns and 0 errors.",
+                "The jewel on the deck shows the path: green for pure Direct, amber for Android, blue for Android + Samsung sound. A clean Direct session shows 0 underruns and 0 errors.",
                 color = skin.textDim.copy(alpha = 0.8f), fontSize = 12.sp, fontFamily = skin.body,
             )
             Spacer(Modifier.height(12.dp))

@@ -13,6 +13,17 @@
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
+    <!-- "Open sound settings" for Android + Samsung sound: Samsung's Sound quality and effects, else Android's sound settings. -->
+    <queries>
+        <intent>
+            <action android:name="com.samsung.android.soundalive.SOUNDALIVE" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SOUND_SETTINGS" />
+        </intent>
+        <package android:name="com.sec.android.app.soundalive" />
+    </queries>
+
     <application
         android:name=".OndeluneApplication"
         android:allowBackup="true"
@@ -47,8 +58,21 @@
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Album and playlist artwork for Android Auto and the media notification: read-only JPEGs, nothing else. -->
+        <provider
+            android:name=".playback.CarArtProvider"
+            android:authorities="com.ondelune.player.art"
+            android:exported="true"
+            android:grantUriPermissions="false" />
+
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>

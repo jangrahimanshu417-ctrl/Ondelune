@@ -44,6 +44,11 @@
       "r": 0.0309,
       "startDeg": -135,
       "sweepDeg": 270
+    },
+    "jewel": {
+      "x": 0.1356,
+      "y": 0.5056,
+      "r": 0.008
     }
   },
   "lower": {
@@ -70,11 +75,6 @@
       "baseY": 0.618,
       "arcRise": 0.059
     }
-  },
-  "cover": {
-    "plate": "plate_cover.webp",
-    "backdrop": "cover_backdrop.webp",
-    "tonearm": "cover_tonearm.webp"
   },
   "palette": {
     "accent": "#7E8690",
@@ -103,5 +103,10 @@
     "set": "studio",
     "volume": 0.22
   },
-  "recordTint": "#000000"
+  "recordTint": "#000000",
+  "portrait": {
+    "minimal": {
+      "backdrop": "portrait_minimal.webp"
+    }
+  }
 }

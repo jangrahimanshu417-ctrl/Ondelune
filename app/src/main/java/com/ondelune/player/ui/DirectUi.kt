@@ -111,18 +111,39 @@ fun BoxScope.DirectOverlays(state: AppState) {
 
     ClassyCard(visible = c != null && s == null, onOutside = { DirectEngine.dismissCard() }) {
         if (c != null) {
+            // Asked every time; the last choice for this DAC is preselected (Direct when Android opened Ondelune for it).
+            val last = if (c.preselectDirect) SoundPath.DIRECT else SoundPath.lastChoice(c.device)
             CardTitle("${c.name} connected")
             Spacer(Modifier.height(8.dp))
-            CardText("Play direct sends every sample untouched through Ondelune's own USB driver. Android keeps the usual path.")
+            CardText(
+                "Play direct sends every sample untouched through Ondelune's own USB driver. Android keeps the usual path; " +
+                    "with Samsung sound, Samsung's own effects may shape it.",
+            )
             Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GoldButton("Play direct · purest", filled = true) { DirectEngine.chooseDirect(c.device) }
-                GoldButton("Use Android", filled = false) { DirectEngine.chooseAndroid() }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GoldButton("Play direct · purest", filled = last == SoundPath.DIRECT) { SoundPath.choose(state, SoundPath.DIRECT, c.device) }
+                GoldButton("Use Android", filled = last == SoundPath.ANDROID) { SoundPath.choose(state, SoundPath.ANDROID, c.device) }
+                GoldButton("Android + Samsung sound", filled = last == SoundPath.SAMSUNG) { SoundPath.choose(state, SoundPath.SAMSUNG, c.device) }
             }
             if (c.preselectDirect) {
                 Spacer(Modifier.height(8.dp))
                 Text("Suggested, since you opened Ondelune for this DAC.", color = LocalSkin.current.textDim, fontSize = 12.sp, fontFamily = LocalSkin.current.body)
             }
+        }
+    }
+
+    // "Android + Samsung sound": once, a word on where Samsung's effects live. Ondelune never claims they are on.
+    ClassyCard(visible = state.ui.samsungCard && c == null && s == null, onOutside = { closeSamsungCard(state) }) {
+        CardTitle("Samsung sound")
+        Spacer(Modifier.height(8.dp))
+        CardText("Turn on Dolby Atmos or Adapt Sound in Samsung's Sound quality and effects. They apply to the Android path only.")
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GoldButton("Open sound settings", filled = true) {
+                if (!SoundPath.openSoundSettings(context)) state.toast("Sound settings could not be opened")
+                closeSamsungCard(state)
+            }
+            GoldButton("Not now") { closeSamsungCard(state) }
         }
     }
 
@@ -162,6 +183,11 @@ fun BoxScope.DirectOverlays(state: AppState) {
         Spacer(Modifier.height(18.dp))
         GoldButton("Got it", filled = true) { Prefs.speakerTipSeen = true }
     }
+}
+
+private fun closeSamsungCard(state: AppState) {
+    state.ui.samsungCard = false
+    Prefs.samsungCardSeen = true
 }
 
 @Composable

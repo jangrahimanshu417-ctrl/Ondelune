@@ -45,6 +45,11 @@
       "y2": 0.3963,
       "sprite": "vol_sprite.png",
       "spriteW": 0.0159
+    },
+    "jewel": {
+      "x": 0.1037,
+      "y": 0.437,
+      "r": 0.008
     }
   },
   "lower": {
@@ -72,11 +77,6 @@
       "arcRise": 0.059
     }
   },
-  "cover": {
-    "plate": "plate_cover.webp",
-    "backdrop": "cover_backdrop.webp",
-    "tonearm": "cover_tonearm.webp"
-  },
   "palette": {
     "accent": "#E8A13A",
     "accentBright": "#FFC872",
@@ -102,5 +102,58 @@
     "volume": 0.25
   },
   "recordTint": "#000000",
-  "strobe": true
+  "strobe": true,
+  "portrait": {
+    "full": {
+      "plate": "portrait_full.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.4843,
+        "cy": 0.459,
+        "rx": 0.2731,
+        "ry": 0.0705
+      },
+      "spindle": {
+        "x": 0.4907,
+        "y": 0.4481
+      },
+      "armBase": {
+        "x": 0.7843,
+        "y": 0.3987
+      },
+      "armTop": {
+        "x": 0.7852,
+        "y": 0.375
+      },
+      "lamp": {
+        "x": 0.0759,
+        "y": 0.2321,
+        "r": 0.11
+      },
+      "recordBox": {
+        "x": 0.7343,
+        "y": 0.1923,
+        "w": 0.2657,
+        "h": 0.2321
+      },
+      "volume": {
+        "type": "fader",
+        "x1": 0.8491,
+        "y1": 0.4801,
+        "x2": 0.8639,
+        "y2": 0.5436,
+        "sprite": "vol_sprite_portrait.png",
+        "spriteW": 0.032
+      },
+      "jewel": {
+        "x": 0.0926,
+        "y": 0.5647,
+        "r": 0.008
+      }
+    },
+    "minimal": {
+      "backdrop": "portrait_minimal.webp"
+    }
+  }
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -121,7 +122,12 @@ fun Modifier.deckGestures(plane: State<(Offset) -> Offset>, actions: State<DeckA
         )
     }
 
-/** The deck on the unfolded plate: plate, record box, lamp glow, record, arm, inscription and darkness. */
+/**
+ * The deck on a plate (the unfolded room, or a portrait hero): plate, record box, lamp glow, record, arm,
+ * inscription and the inscription's darkness (lights down is [LampDimLayer], drawn above). [procedural]
+ * replaces the unfolded room's drawn fallback when there is no plate (it then draws its own record box);
+ * [overRecord] is drawn between the record and the arm (the "table" view's sleeve).
+ */
 @Composable
 fun RoomDeck(
     modifier: Modifier,
@@ -132,6 +138,8 @@ fun RoomDeck(
     motion: DeckMotion,
     skin: SkinUi,
     actions: DeckActions,
+    procedural: (DrawScope.() -> Unit)? = null,
+    overRecord: (DrawScope.() -> Unit)? = null,
 ) {
     val paints = remember { DeckPaints() }
     val planeFn: (Offset) -> Offset = { p -> geo.toRecordPlane(p) }
@@ -166,9 +174,13 @@ fun RoomDeck(
                 }
                 val label = skin.accent.shade(0.35f)
                 onDrawBehind {
-                    if (plate != null) drawPlate(plate, geo.fit) else drawProceduralRoom(geo, spec.palette, metal)
-                    if (plate == null || !geo.hasRecordBox) drawProceduralRecordBox(geo.recordBox, spec.palette)
-                    val dark = max(motion.lights, motion.eggAlpha * 0.92f)
+                    when {
+                        plate != null -> drawPlate(plate, geo.fit)
+                        procedural != null -> procedural.invoke(this)
+                        else -> drawProceduralRoom(geo, spec.palette, metal)
+                    }
+                    if ((plate == null && procedural == null) || (plate != null && !geo.hasRecordBox)) drawProceduralRecordBox(geo.recordBox, spec.palette)
+                    val dark = motion.eggAlpha * 0.92f
                     val lampI = motion.lampOn * motion.sleepDim * (0.62f + 0.2f * motion.breath()) * (1f - motion.eggAlpha * 0.85f)
                     if (glow != null && lamp != null) drawLampGlow(lamp, geo.lampR * 2.6f, glow, lampI)
                     if (spec.strobeDots) drawStrobe(geo.center, geo.platRx * 0.985f, ySquash, motion.rotation, motion.velocity)
@@ -194,6 +206,7 @@ fun RoomDeck(
                         val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
                         drawInscription(geo.center, geo.recRx * 0.36f, ySquash, motion.rotation, INSCRIPTION, chars, motion.eggAlpha, skin.accentBright, paints.etch, paints.circle, skin.canvasDisplayItalic)
                     }
+                    overRecord?.invoke(this)
                     drawRoomArm(geo, motion.armPos, motion.armLift, metal, spec.arm.thickness, spec.arm.shape == "s", paints.arm, motion.tiltX * 2f)
                     drawDarkness(dark, geo.center, geo.recRx, geo.recRy, lamp, geo.lampR, layerPaint, recordPool, lampPool)
                 }

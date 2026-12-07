@@ -14,11 +14,10 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
+        "portrait_minimal.webp",
         "preview.webp"
       ],
-      "sizeBytes": 793453
+      "sizeBytes": 684706
     },
     {
       "id": "studio",
@@ -32,12 +31,13 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
         "vol_sprite.png",
+        "portrait_full.webp",
+        "portrait_minimal.webp",
+        "vol_sprite_portrait.png",
         "preview.webp"
       ],
-      "sizeBytes": 893251
+      "sizeBytes": 971776
     },
     {
       "id": "gramophone",
@@ -51,12 +51,12 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
         "vol_sprite.png",
+        "portrait_minimal.webp",
+        "vol_sprite_portrait.png",
         "preview.webp"
       ],
-      "sizeBytes": 1102826
+      "sizeBytes": 871377
     },
     {
       "id": "salon",
@@ -70,11 +70,13 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
+        "portrait_minimal.webp",
         "preview.webp"
       ],
-      "sizeBytes": 723704
+      "sizeBytes": 1334664
     },
     {
       "id": "kissa",
@@ -88,11 +90,13 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
+        "portrait_minimal.webp",
         "preview.webp"
       ],
-      "sizeBytes": 729607
+      "sizeBytes": 1402659
     },
     {
       "id": "study",
@@ -106,11 +110,13 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
+        "portrait_minimal.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1009671
+      "sizeBytes": 1597827
     },
     {
       "id": "noir",
@@ -124,11 +130,13 @@
         "lower_gallery.webp",
         "lower_shelf.webp",
         "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
+        "portrait_minimal.webp",
         "preview.webp"
       ],
-      "sizeBytes": 812772
+      "sizeBytes": 1495303
     }
   ]
 }

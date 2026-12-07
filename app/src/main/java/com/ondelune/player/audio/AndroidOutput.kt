@@ -65,7 +65,7 @@ object AndroidOutput {
         am = app.getSystemService(AudioManager::class.java)
         runCatching { am?.registerAudioDeviceCallback(callback, main) }
         scope.launch {
-            merge<Any?>(AudioBus.path, DirectEngine.ui, AudioBus.track, StudioControl.info, AudioBus.engineInUse, AudioBus.studioFallback)
+            merge<Any?>(AudioBus.path, DirectEngine.ui, AudioBus.track, StudioControl.info, AudioBus.engineInUse, AudioBus.studioFallback, AudioBus.samsungEffects)
                 .collect { refresh() }
         }
     }
@@ -214,7 +214,9 @@ object AndroidOutput {
             info.resampling -> "Ondelune HQ resampler  →  ${khz(info.outRate)} float  →  Android mixer"
             else -> "no resampling  →  float  →  Android mixer"
         }
-        val line = (if (left != null) "$left  →  " else "") + middle + "  →  " + route.name
+        // Android + Samsung sound: Samsung's effects may act after the mixer; Ondelune cannot tell whether they are on.
+        val samsung = if (AudioBus.samsungEffects.value) "Samsung effects (if on)  →  " else ""
+        val line = (if (left != null) "$left  →  " else "") + middle + "  →  " + samsung + route.name
         val fallback = AudioBus.studioFallback.value
         AudioBus.edit {
             it.copy(
@@ -222,7 +224,7 @@ object AndroidOutput {
                 deviceName = route.name,
                 deviceIsUsb = usb,
                 directActive = false,
-                headline = if (classic) "Android path · Classic" else "Android path · Studio",
+                headline = (if (AudioBus.samsungEffects.value) "Android + Samsung sound" else "Android path") + if (classic) " · Classic" else " · Studio",
                 reason = d.note ?: fallback?.let { f -> "$f Ondelune switched to Classic 16-bit by itself." }
                     ?: if (usb) "Android's mixer drives ${route.name}. Choose Direct for the purest sound." else "Playing through ${route.name}.",
                 signalLine = line,

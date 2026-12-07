@@ -70,18 +70,23 @@ import kotlin.math.roundToInt
 /** Gestures shared by the lamp and the glow dot. */
 class LampActions(val onTap: () -> Unit, val onDoubleTap: () -> Unit, val onLongPress: () -> Unit)
 
-/** The brushed-gold wordmark with its crescent and tagline. Long-press opens the rear panel. */
+/**
+ * The brushed-gold wordmark with its crescent and tagline. A tap toggles the lyrics (a thin gold hairline
+ * appears under it while they show, [lyrics] 0..1); a long-press opens the rear panel.
+ */
 @Composable
-fun Wordmark(modifier: Modifier = Modifier, onLongPress: () -> Unit) {
+fun Wordmark(modifier: Modifier = Modifier, lyrics: () -> Float = { 0f }, onTap: () -> Unit = {}, onLongPress: () -> Unit) {
     val skin = LocalSkin.current
     val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val cb by rememberUpdatedState(onLongPress)
+    val tapCb by rememberUpdatedState(onTap)
     Canvas(
         modifier
             .size(width = 320.dp, height = 92.dp)
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { cb() }) },
+            .pointerInput(Unit) { detectTapGestures(onTap = { tapCb() }, onLongPress = { cb() }) },
     ) {
         val textSize = 48.sp.toPx()
+        val reveal = lyrics().coerceIn(0f, 1f)
         drawIntoCanvas { c ->
             val nc = c.nativeCanvas
             paint.typeface = skin.canvasDisplay
@@ -95,14 +100,22 @@ fun Wordmark(modifier: Modifier = Modifier, onLongPress: () -> Unit) {
                 Shader.TileMode.CLAMP,
             )
             nc.drawText("Ondelune", 0f, textSize, paint)
+            val wordW = paint.measureText("Ondelune")
             paint.shader = null
             paint.typeface = skin.canvasDisplayItalic
             paint.textSize = 13.sp.toPx()
             paint.letterSpacing = 0.42f
-            paint.color = skin.accent.toArgb()
+            paint.color = skin.accent.copy(alpha = 1f - 0.85f * reveal).toArgb()
             nc.drawText("music by moonlight", 26.dp.toPx(), textSize + 24.dp.toPx(), paint)
+            if (reveal > 0.01f) {
+                val y = textSize + 9.dp.toPx()
+                drawLine(
+                    Brush.horizontalGradient(listOf(skin.accentBright.copy(alpha = 0.9f * reveal), skin.accent.copy(alpha = 0.5f * reveal), Color.Transparent), 0f, wordW),
+                    Offset(0f, y), Offset(wordW * reveal, y), 1.dp.toPx(),
+                )
+            }
         }
-        drawPath(crescentPath(Offset(10.dp.toPx(), textSize + 19.dp.toPx()), 7.dp.toPx()), skin.accentBright)
+        drawPath(crescentPath(Offset(10.dp.toPx(), textSize + 19.dp.toPx()), 7.dp.toPx()), skin.accentBright.copy(alpha = 1f - 0.85f * reveal))
     }
 }
 
@@ -182,6 +195,7 @@ fun RoomScreen(
     art: ImageBitmap?,
     status: OutputStatus,
     lyricLine: String?,
+    lyrics: LyricsFeed,
     tabletop: Boolean,
     hingeFraction: Float,
     deckActions: DeckActions,
@@ -194,6 +208,8 @@ fun RoomScreen(
     val motion = state.motion
     val ui = state.ui
     val view = LocalView.current
+    val reduce = rememberReduceMotion()
+    val reveal = rememberLyricsReveal(ui.lyricsOpen)
     val deckFrac by animateFloatAsState(
         if (tabletop) hingeFraction else DECK_FRACTION,
         spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow),
@@ -243,6 +259,9 @@ fun RoomScreen(
             RoomDeck(Modifier.fillMaxSize(), geo, plate, vinyl, art, motion, skin, deckActions)
             RecordBoxHighlight(box, { pop.value }, skin)
             if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plate == null)
+            val dimScene = remember(geo) { DimScene.of(geo) }
+            LampDimLayer(motion, dimScene, reduce)
+            LyricsScrim { reveal.value }
             if (!ui.lightsDown) {
                 Box(
                     Modifier
@@ -261,13 +280,10 @@ fun RoomScreen(
                 )
             }
         }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.lights.coerceIn(0f, 1f) * 0.98f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
-            Wordmark(Modifier.padding(start = 28.dp, top = statusTop + 18.dp)) { ui.rearOpen = true }
-        }
-
         LowerPanel(
             state, spec, lowerStyle, lowerArt, status, lyricLine,
             bottomInset = navBottom,
+            lyricsDim = { reveal.value },
             modifier = Modifier
                 .offset { IntOffset(0, deckH.roundToInt()) }
                 .fillMaxWidth()
@@ -285,12 +301,11 @@ fun RoomScreen(
                 .offset { IntOffset(0, (deckH - above).roundToInt()) }
                 .fillMaxWidth()
                 .height(with(density) { (above + half).toDp() })
-                .graphicsLayer { alpha = (1f - motion.lights.coerceIn(0f, 1f) * 0.98f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
+                .graphicsLayer { alpha = (1f - max(0.5f * reveal.value, 0.5f * motion.dim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
         ) {
             SeekLine(
                 state,
                 Modifier.fillMaxSize(),
-                enabled = !ui.lightsDown,
                 lineFromTop = with(density) { above.toDp() },
             ) { up, startY ->
                 // Vertical swipes keep working here: up opens the crate (deck and lower panel), down on the deck opens search.
@@ -301,15 +316,38 @@ fun RoomScreen(
                 }
             }
         }
-        if (ui.lightsDown) {
-            // In lights-down mode the hidden controls must not react; the record and the lamp still do.
-            Box(
-                Modifier
-                    .offset { IntOffset(0, deckH.roundToInt()) }
-                    .fillMaxWidth()
-                    .height(with(density) { (hPx - deckH).coerceAtLeast(0f).toDp() })
-                    .pointerInput(Unit) { detectTapGestures { } },
+        // The jewel pilot light on the plinth's front face: the skin's spot, else one near the front-left corner.
+        val jw = u.jewel
+        val jewelC = if (jw != null) {
+            geo.fit.pt(jw.x, jw.y)
+        } else {
+            Offset(
+                max(geo.center.x - geo.platRx * 1.15f, with(density) { 28.dp.toPx() }),
+                geo.plinthFrontY + geo.fit.dstH * 0.012f,
             )
+        }
+        val jewelR = max((jw?.r ?: 0.007f) * geo.fit.dstW, with(density) { 3.dp.toPx() })
+        if (jewelC.y in 0f..(deckH - with(density) { 8.dp.toPx() }) && jewelC.x in 0f..wPx) {
+            JewelAt(state, jewelC, jewelR, metalFor(spec.arm.style), wPx, with(density) { statusTop.toPx() })
+        }
+        // The lyrics, in the upper-middle of the deck, over the dimmed scene.
+        val lyricsTop = statusTop + 118.dp
+        LyricsOverlay(
+            state, lyrics, reveal,
+            Modifier
+                .offset(y = lyricsTop)
+                .fillMaxWidth()
+                .height(with(density) { (deckH * 0.86f).toDp() - lyricsTop }.coerceAtLeast(120.dp)),
+        )
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+            Wordmark(
+                Modifier.padding(start = 28.dp, top = statusTop + 18.dp),
+                lyrics = { reveal.value },
+                onTap = {
+                    view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                    ui.lyricsOpen = !ui.lyricsOpen
+                },
+            ) { ui.rearOpen = true }
         }
         // Hotspots sit on top so they stay active in lights-down mode.
         if (lamp != null && lamp.y < deckH) {
@@ -329,7 +367,7 @@ val SEEK_HALF = 22.dp
 
 /** A thin warm glow along the record box's top edge and a soft highlight that pops, as if the lid lifted. */
 @Composable
-private fun RecordBoxHighlight(box: Rect, progress: () -> Float, skin: SkinUi) {
+fun RecordBoxHighlight(box: Rect, progress: () -> Float, skin: SkinUi) {
     val glow = skin.glow
     val bright = skin.accentBright
     Canvas(Modifier.fillMaxSize()) {

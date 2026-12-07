@@ -110,9 +110,9 @@ fun IntroOverlay(onDone: () -> Unit) {
     }
 }
 
-enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF }
+enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF, VIEW }
 
-/** Permission, music source, the skin gallery and the shelf, shown once. */
+/** Permission, music source, the skin gallery, the shelf and the portrait view, shown once. */
 @Composable
 fun Onboarding(state: AppState, granted: Boolean, onAskPermission: () -> Unit, onFinish: () -> Unit) {
     val skin = LocalSkin.current
@@ -167,7 +167,8 @@ fun Onboarding(state: AppState, granted: Boolean, onAskPermission: () -> Unit, o
                 OnboardStep.GALLERY -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     GalleryContent(state, onboarding = true) { step = OnboardStep.SHELF }
                 }
-                OnboardStep.SHELF -> ShelfStep(onFinish)
+                OnboardStep.SHELF -> ShelfStep { step = OnboardStep.VIEW }
+                OnboardStep.VIEW -> ViewStep(onFinish)
             }
         }
     }
@@ -195,13 +196,14 @@ fun BoxScope.CoachMarks(compact: Boolean, enabled: Boolean) {
     val skin = LocalSkin.current
     val marks = remember(compact) {
         listOf(
-            Coach("crate", if (compact) "Swipe up for your crate" else "Tap the record box, or swipe up, for your crate", Alignment.BottomCenter, Glyph.BACK),
+            Coach("crate", "Tap the record box, or swipe up, for your crate", Alignment.BottomCenter, Glyph.BACK),
             Coach("search", "Pull down to search", Alignment.TopCenter, Glyph.SEARCH),
             Coach("swipe", "Swipe the record for the next or previous song", Alignment.Center, Glyph.NEXT),
             Coach("queue", "Hold the record to see the queue", Alignment.Center, Glyph.QUEUE),
-            Coach("lyrics", "Swipe in from the right edge for lyrics", Alignment.CenterEnd, Glyph.BACK),
+            Coach("lyrics", "Tap Ondelune for the lyrics", Alignment.TopStart, Glyph.BACK),
+            Coach("jewel", "The little jewel shows the sound path; tap it, or hold it for the output panel", Alignment.Center, Glyph.MOON),
             Coach("look", "Pinch the deck to try other looks", Alignment.Center, Glyph.MOON),
-            Coach("lamp", if (compact) "Tap the glow for lights down, hold it to sleep" else "Tap the lamp for lights down, hold it to sleep", if (compact) Alignment.TopEnd else Alignment.TopStart, Glyph.MOON),
+            Coach("lamp", "Tap the lamp for lights down, hold it to sleep", Alignment.TopStart, Glyph.MOON),
         )
     }
     var current by remember { mutableStateOf<Coach?>(null) }
@@ -321,6 +323,87 @@ private fun ShelfStep(onFinish: () -> Unit) {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(labels[i], color = if (selected) skin.accentBright else skin.text, fontFamily = skin.display, fontSize = 18.sp)
+                }
+            }
+        }
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GoldButton("Continue", filled = true) { onFinish() }
+            }
+        }
+    }
+}
+
+/**
+ * "Choose your view": the portrait layouts (phones, the cover screen, split screen), each previewed small in
+ * the current skin with the shelf just chosen. Close-up is preselected. Shown on every device.
+ */
+@Composable
+private fun ViewStep(onFinish: () -> Unit) {
+    val skin = LocalSkin.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var chosen by remember { mutableStateOf(Prefs.portraitHero) }
+    val lower = remember { Prefs.lowerStyle }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(22.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.widthIn(max = 900.dp).fillMaxSize(),
+    ) {
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+            Column {
+                Text("Choose your view", color = skin.text, fontFamily = skin.display, fontSize = 32.sp)
+                Text(
+                    "How Ondelune looks on a phone and on the cover screen.",
+                    color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "You can change it anytime by pinching the deck, or on the rear panel.",
+                    color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp,
+                )
+            }
+        }
+        Prefs.PORTRAIT_VIEWS.forEachIndexed { i, id ->
+            item(key = id) {
+                val selected = chosen == id
+                val pop by androidx.compose.animation.core.animateFloatAsState(
+                    if (selected) 1.03f else 1f,
+                    androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 420f),
+                    label = "viewPop",
+                )
+                Column(
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = pop
+                            scaleY = pop
+                        }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.03f))
+                        .border(if (selected) 2.dp else 1.dp, if (selected) skin.accent else skin.accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                        .tap {
+                            view.haptic(android.view.HapticFeedbackConstants.CONFIRM)
+                            chosen = id
+                            Prefs.portraitHero = id
+                            scope.launch {
+                                delay(520)
+                                onFinish()
+                            }
+                        }
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PortraitViewPreview(
+                        skin.spec, id, lower,
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(9f / 18f)
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(Prefs.PORTRAIT_LABELS[i], color = if (selected) skin.accentBright else skin.text, fontFamily = skin.display, fontSize = 17.sp)
                 }
             }
         }

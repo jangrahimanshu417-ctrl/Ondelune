@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.SoundFx
-import com.ondelune.player.lyrics.Lyrics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -186,116 +185,6 @@ fun QueueDrawer(state: AppState) {
                                 Text(t?.artist ?: "", color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (current) GlyphIcon(Glyph.PLAY, skin.accent, 12.dp)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The lyrics, written on the back of the dust cover: smoked glass with faint engraved specifications. */
-@Composable
-fun LyricsDrawer(state: AppState, lyrics: Lyrics?, loading: Boolean) {
-    val ui = state.ui
-    val skin = LocalSkin.current
-    Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(ui.lyricsOpen, enter = fadeIn(tween(250)), exit = fadeOut(tween(300))) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).pointerInput(Unit) { detectTapGestures { ui.lyricsOpen = false } })
-        }
-        AnimatedVisibility(
-            ui.lyricsOpen,
-            enter = slideInHorizontally(tween(420)) { it } + fadeIn(tween(300)),
-            exit = slideOutHorizontally(tween(360)) { it } + fadeOut(tween(300)),
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            val listState = rememberLazyListState()
-            val motion = state.motion
-            val current by remember(lyrics) { derivedStateOf { lyrics?.indexAt(motion.positionMs) ?: -1 } }
-            LaunchedEffect(current) {
-                if (current >= 0 && !listState.isScrollInProgress) listState.animateScrollToItem(max(0, current - 3))
-            }
-            val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.9f)
-                    .widthIn(max = 480.dp)
-                    .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xE6181B22), Color(0xF00A0C10), Color(0xE61C1F26))))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-                    .pointerInput(Unit) {
-                        var total = 0f
-                        detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total > 80f * density) ui.lyricsOpen = false }) { _, dx -> total += dx }
-                    },
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    // Glass reflection and hinge marks
-                    drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.07f), Color.Transparent), Offset.Zero, Offset(size.width * 0.6f, size.height * 0.4f)))
-                    for (k in 0 until 2) {
-                        drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(size.width * (0.2f + 0.45f * k), 10f), Size(size.width * 0.15f, 6f), androidx.compose.ui.geometry.CornerRadius(3f))
-                    }
-                    drawIntoCanvas { c ->
-                        val nc = c.nativeCanvas
-                        paint.textSize = 9.sp.toPx()
-                        paint.letterSpacing = 0.3f
-                        paint.color = android.graphics.Color.argb(46, 255, 255, 255)
-                        paint.typeface = skin.canvasBody
-                        val lines = listOf(
-                            "ONDELUNE  ·  MODEL OL-2  ·  BELT DRIVE  ·  33⅓ / 45 RPM",
-                            "SMOKED ACRYLIC DUST COVER  ·  HANDLE WITH CARE",
-                            "100–240 V ~ 50/60 Hz  ·  MADE FOR MUSIC BY MOONLIGHT",
-                        )
-                        lines.forEachIndexed { i, l -> nc.drawText(l, 24.dp.toPx(), size.height - 24.dp.toPx() - i * 14.sp.toPx(), paint) }
-                    }
-                }
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 60.dp)) {
-                    val t = state.current
-                    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t?.title ?: "Lyrics", color = skin.text, fontFamily = skin.display, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                lyrics?.source?.let { "Lyrics · $it" } ?: (t?.artist ?: ""),
-                                color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
-                            )
-                        }
-                        GlyphIcon(Glyph.CLOSE, skin.textDim, 18.dp) { ui.lyricsOpen = false }
-                    }
-                    if (lyrics == null || lyrics.lines.isEmpty()) {
-                        Text(
-                            when {
-                                loading -> "Looking for the words…"
-                                !Prefs.lyricsOnline -> "No lyrics beside this file. Online lyrics are switched off on the rear panel."
-                                else -> "No lyrics for this one yet. Add a .lrc file next to the song, or connect to Wi-Fi."
-                            },
-                            color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 17.sp,
-                            modifier = Modifier.padding(24.dp),
-                        )
-                    } else {
-                        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp)) {
-                            itemsIndexed(lyrics.lines) { i, line ->
-                                val active = i == current
-                                val past = current >= 0 && i < current
-                                Text(
-                                    line.text.ifEmpty { "♪" },
-                                    color = when {
-                                        active -> skin.accentBright
-                                        past -> skin.text.copy(alpha = 0.35f)
-                                        lyrics.synced -> skin.text.copy(alpha = 0.6f)
-                                        else -> skin.text.copy(alpha = 0.85f)
-                                    },
-                                    fontFamily = skin.displayItalic,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = if (active) 24.sp else 20.sp,
-                                    lineHeight = if (active) 30.sp else 26.sp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 6.dp)
-                                        .tap {
-                                            if (lyrics.synced) state.seekTo(line.timeMs)
-                                        },
-                                )
-                            }
                         }
                     }
                 }

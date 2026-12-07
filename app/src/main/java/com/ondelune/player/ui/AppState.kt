@@ -114,7 +114,7 @@ class MenuTarget(val track: Track?, val album: Album?)
 class ChoiceRequest(val title: String, val options: List<String>, val selected: Int, val onPick: (Int) -> Unit)
 
 /** What was active when Look mode opened, so leaving without keeping restores it. */
-data class LookSnapshot(val skinId: String, val lowerStyle: String, val coverStyle: String)
+data class LookSnapshot(val skinId: String, val lowerStyle: String, val portraitHero: String)
 
 /**
  * What the queue was started from: an album, a playlist or a smart list. While it is set, the lower
@@ -160,6 +160,9 @@ class UiState {
     var toast by mutableStateOf<String?>(null)
     var eggOpen by mutableStateOf(false)
 
+    /** The one-time "Android + Samsung sound" card. */
+    var samsungCard by mutableStateOf(false)
+
     /** Screen point the crate grows from (the record box), or null for the usual slide-up. */
     var crateOrigin by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
 
@@ -170,7 +173,7 @@ class UiState {
     var importResults by mutableStateOf<List<com.ondelune.player.playlistio.ImportCandidate>?>(null)
 
     val anyOpen: Boolean
-        get() = choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
+        get() = samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
             eqScreen != null || mixtape != null || smartEdit != null || galleryOpen || outputOpen || searchOpen ||
             lyricsOpen || queueOpen || crateOpen || rearOpen || lightsDown || eggOpen || lookOpen || importResults != null
 
@@ -183,7 +186,7 @@ class UiState {
 
     fun openLook() {
         if (lookOpen) return
-        lookSnapshot = LookSnapshot(com.ondelune.player.Prefs.skinId, com.ondelune.player.Prefs.lowerStyle, com.ondelune.player.Prefs.coverStyle)
+        lookSnapshot = LookSnapshot(com.ondelune.player.Prefs.skinId, com.ondelune.player.Prefs.lowerStyle, com.ondelune.player.Prefs.portraitHero)
         crateOpen = false
         lookOpen = true
     }
@@ -201,7 +204,7 @@ class UiState {
             val p = com.ondelune.player.Prefs
             if (p.skinId != snap.skinId) p.skinId = snap.skinId
             if (p.lowerStyle != snap.lowerStyle) p.lowerStyle = snap.lowerStyle
-            if (p.coverStyle != snap.coverStyle) p.coverStyle = snap.coverStyle
+            if (p.portraitHero != snap.portraitHero) p.portraitHero = snap.portraitHero
         }
         lookSnapshot = null
         lookOpen = false
@@ -212,6 +215,10 @@ class UiState {
         when {
             lookOpen -> revertLook()
             importResults != null -> importResults = null
+            samsungCard -> {
+                samsungCard = false
+                com.ondelune.player.Prefs.samsungCardSeen = true
+            }
             choice != null -> choice = null
             menu != null -> menu = null
             trackInfo != null -> trackInfo = null
@@ -262,6 +269,12 @@ class AppState(val context: Context) {
     fun setContext(ctx: PlayContext?) {
         playContext = ctx
         com.ondelune.player.Prefs.playContext = ctx?.toJson() ?: ""
+    }
+
+    /** Picks up a context written elsewhere (Android Auto's queues are recorded by the playback service). */
+    fun syncContextFromPrefs() {
+        val saved = PlayContext.fromJson(com.ondelune.player.Prefs.playContext)
+        if (saved != playContext) playContext = saved
     }
 
     /** Returns the sleeve row to the full library without touching playback. */

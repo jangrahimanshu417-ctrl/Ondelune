@@ -1,6 +1,10 @@
 <resources>
     <style name="Theme.Ondelune" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ic_launcher_background</item>
+        <!-- Android Auto takes its highlights from these: Midnight's gold (the app cannot change them per room). -->
+        <item name="android:colorPrimary">@color/ondelune_gold</item>
+        <item name="android:colorPrimaryDark">@color/ic_launcher_background</item>
+        <item name="android:colorAccent">@color/ondelune_gold</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

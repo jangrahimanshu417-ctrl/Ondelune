@@ -54,6 +54,13 @@ object SoundReport {
             line("  fade lead: ${StudioControl.leadMs} ms")
         }
         line("  route now: ${st.deviceName}")
+        line(
+            "  Samsung sound: " + if (AudioBus.samsungEffects.value) {
+                "chosen (Samsung's Dolby Atmos or Adapt Sound may act on this path; an app cannot read whether they are on)"
+            } else {
+                "not chosen"
+            },
+        )
         line()
         line("DAC: ${u.deviceName ?: "none open"}")
         if (u.deviceName != null) {
