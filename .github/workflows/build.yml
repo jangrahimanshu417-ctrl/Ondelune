@@ -5,12 +5,64 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ondelune
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+
+      # Upload ONE update zip (for example Ondelune-v0.4-update.zip) to the repo root
+      # through "Add file > Upload files". This step unpacks it over the project, removes
+      # any paths listed in ondelune-delete.txt, deletes the zip, commits the result with
+      # the built-in token and then carries on to build. The .github folder is never
+      # touched by a zip; workflow changes are pasted by hand.
+      - name: Unpack an uploaded update zip
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          zips=( *.zip )
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No update zip at the repo root. Building as is."
+            exit 0
+          fi
+          for z in "${zips[@]}"; do
+            echo "Unpacking $z"
+            unzip -o -q "$z" -x '.github/*' '.git/*' -d .
+            git rm -q --cached --ignore-unmatch -- "$z"
+            rm -f -- "$z"
+          done
+          if [ -f ondelune-delete.txt ]; then
+            while IFS= read -r p || [ -n "$p" ]; do
+              p="${p%$'\r'}"
+              [ -z "$p" ] && continue
+              case "$p" in
+                \#*|/*|*..*|.github*|.git|.git/*) echo "Skipping $p"; continue ;;
+              esac
+              echo "Removing $p"
+              git rm -r -q --ignore-unmatch -- "$p"
+              rm -rf -- "$p"
+            done < ondelune-delete.txt
+            git rm -q --cached --ignore-unmatch -- ondelune-delete.txt
+            rm -f ondelune-delete.txt
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The zip changed nothing."
+          else
+            git commit -q -m "Unpack update zip"
+            git push
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -20,13 +72,33 @@ jobs:
 
       # The GitHub runner already ships with the Android SDK, so we use it
       # directly instead of a setup action (that action asked for the retired
-      # "tools" package and failed).
+      # "tools" package and failed). The NDK and CMake build Ondelune Direct.
       - name: Prepare Android SDK
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           echo "Using SDK at $ANDROID_HOME"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKM" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      # OFL fonts from the google/fonts repository. Fail-soft: the app falls back
+      # to the system serif and sans-serif when a font is missing.
+      - name: Fetch fonts (OFL)
+        run: |
+          mkdir -p app/src/main/assets/fonts/licenses
+          G="https://raw.githubusercontent.com/google/fonts/main/ofl"
+          curl -fsSL --retry 3 "$G/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf" -o app/src/main/assets/fonts/CormorantGaramond.ttf || echo "skipped CormorantGaramond"
+          curl -fsSL --retry 3 "$G/cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf" -o app/src/main/assets/fonts/CormorantGaramond-Italic.ttf || echo "skipped CormorantGaramond-Italic"
+          curl -fsSL --retry 3 "$G/jost/Jost%5Bwght%5D.ttf" -o app/src/main/assets/fonts/Jost.ttf || echo "skipped Jost"
+          curl -fsSL --retry 3 "$G/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf" -o app/src/main/assets/fonts/PlayfairDisplay.ttf || echo "skipped PlayfairDisplay"
+          curl -fsSL --retry 3 "$G/playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf" -o app/src/main/assets/fonts/PlayfairDisplay-Italic.ttf || echo "skipped PlayfairDisplay-Italic"
+          curl -fsSL --retry 3 "$G/oswald/Oswald%5Bwght%5D.ttf" -o app/src/main/assets/fonts/Oswald.ttf || echo "skipped Oswald"
+          curl -fsSL --retry 3 "$G/imfellenglish/IMFeENrm28P.ttf" -o app/src/main/assets/fonts/IMFellEnglish.ttf || echo "skipped IMFellEnglish"
+          curl -fsSL --retry 3 "$G/imfellenglish/IMFeENit28P.ttf" -o app/src/main/assets/fonts/IMFellEnglish-Italic.ttf || echo "skipped IMFellEnglish-Italic"
+          curl -fsSL --retry 3 "$G/caveat/Caveat%5Bwght%5D.ttf" -o app/src/main/assets/fonts/Caveat.ttf || echo "skipped Caveat"
+          for f in cormorantgaramond jost playfairdisplay oswald imfellenglish caveat; do
+            curl -fsSL --retry 3 "$G/$f/OFL.txt" -o "app/src/main/assets/fonts/licenses/$f-OFL.txt" || echo "skipped $f licence"
+          done
+          ls -la app/src/main/assets/fonts app/src/main/assets/fonts/licenses || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
