@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.ondelune.player.audio.AudioBus
+import com.ondelune.player.audio.DirectEngine
+import com.ondelune.player.audio.OutputPath
 import com.ondelune.player.skin.VolumeSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,17 +70,36 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The system media volume (STREAM_MUSIC). The deck's volume controls only ever move this; the player's
- * own gain is never touched, so bit-perfect output stays bit-perfect.
+ * The level the deck's volume control moves. On the Android path that is the system media volume
+ * (STREAM_MUSIC); in Ondelune Direct it is the DAC's own hardware volume (its Feature Unit). The
+ * samples are never scaled on either path.
  */
 class SystemVolume(private val am: AudioManager?) {
-    val maxStep: Int = runCatching { am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull()?.coerceAtLeast(1) ?: 15
-    val minStep: Int = runCatching { am?.getStreamMinVolume(AudioManager.STREAM_MUSIC) }.getOrNull()?.coerceIn(0, maxStep) ?: 0
-    val fixed: Boolean = runCatching { am?.isVolumeFixed }.getOrNull() ?: false
-    var step by mutableIntStateOf(read())
+    private val sysMax: Int = runCatching { am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull()?.coerceAtLeast(1) ?: 15
+    private val sysMin: Int = runCatching { am?.getStreamMinVolume(AudioManager.STREAM_MUSIC) }.getOrNull()?.coerceIn(0, sysMax) ?: 0
+    private val sysFixed: Boolean = runCatching { am?.isVolumeFixed }.getOrNull() ?: false
+
+    private val direct: Boolean get() = AudioBus.path.value == OutputPath.DIRECT && DirectEngine.isOpen
+
+    val maxStep: Int get() = if (direct) DAC_STEPS else sysMax
+    val minStep: Int get() = if (direct) 0 else sysMin
+
+    /** In Direct without a DAC volume control there is nothing to move: "Use the DAC's own buttons". */
+    val fixed: Boolean get() = if (direct) !DirectEngine.hasVolume else sysFixed
+
+    var step by mutableIntStateOf(0)
         private set
 
-    private fun read(): Int = runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
+    init {
+        step = read()
+    }
+
+    private fun read(): Int =
+        if (direct) {
+            (DirectEngine.ui.value.volume * DAC_STEPS).roundToInt()
+        } else {
+            runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
+        }
 
     val fraction: Float get() = (step.toFloat() / maxStep).coerceIn(0f, 1f)
 
@@ -87,19 +110,37 @@ class SystemVolume(private val am: AudioManager?) {
 
     /** Sets the volume to the step nearest [f]; returns true when the step changed. */
     fun setFraction(f: Float): Boolean {
-        val target = (f.coerceIn(0f, 1f) * maxStep).roundToInt().coerceIn(minStep, maxStep)
+        if (direct) {
+            if (!DirectEngine.hasVolume) {
+                DirectEngine.notice.value = "Use the DAC's own buttons"
+                return false
+            }
+            val target = (f.coerceIn(0f, 1f) * DAC_STEPS).roundToInt()
+            if (target == step) return false
+            DirectEngine.setVolumeFraction(target / DAC_STEPS.toFloat())
+            step = target
+            return true
+        }
+        val target = (f.coerceIn(0f, 1f) * sysMax).roundToInt().coerceIn(sysMin, sysMax)
         if (target == step) return false
         runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
         step = target
         return true
     }
+
+    companion object {
+        const val DAC_STEPS = 30
+    }
 }
 
-/** Remembers the system volume and keeps it in sync with the volume keys and other apps. */
+/** Remembers the volume and keeps it in sync with the volume keys, other apps and the DAC. */
 @Composable
 fun rememberSystemVolume(): SystemVolume {
     val context = LocalContext.current
     val vol = remember { SystemVolume(context.getSystemService(AudioManager::class.java)) }
+    val dac by DirectEngine.ui.collectAsState()
+    val path by AudioBus.path.collectAsState()
+    LaunchedEffect(dac.volume, dac.open, path) { vol.refresh() }
     DisposableEffect(vol) {
         val handler = Handler(Looper.getMainLooper())
         val observer = object : ContentObserver(handler) {

@@ -310,7 +310,8 @@ fun MixtapeBuilder(state: AppState) {
                         }
                         if (lib != null && ids.isNotEmpty()) {
                             GoldButton("Play it") {
-                                state.play(ids.mapNotNull { lib.byId[it] })
+                                val ctx = existing?.let { PlayContext(PlayContext.PLAYLIST, it.id, name.trim().ifBlank { it.name }) }
+                                state.play(ids.mapNotNull { lib.byId[it] }, 0, ctx)
                             }
                         }
                         GoldButton("Cancel") { ui.mixtape = null }

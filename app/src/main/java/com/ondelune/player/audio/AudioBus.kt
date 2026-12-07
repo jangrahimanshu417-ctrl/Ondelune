@@ -4,7 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class OutputMode { BIT_PERFECT, ENHANCED }
+/** Where the music goes: our own USB driver (Direct) or Android's audio mixer. */
+enum class OutputPath { ANDROID, DIRECT }
 
 /** What we know about the file that is playing. */
 data class TrackFormat(
@@ -41,6 +42,12 @@ data class TrackFormat(
         return parts.joinToString(" · ")
     }
 
+    /** For the signal-path line: "FLAC 24-bit · 96 kHz", or "Opus · 48 kHz" for lossy files. */
+    fun pathLabel(): String {
+        val rest = listOfNotNull(bitsPerSample?.takeIf { isLossless }?.let { "$it-bit" }, sampleRate?.let { khz(it) })
+        return if (rest.isEmpty()) codecName else codecName + (if (isLossless && bitsPerSample != null) " " else " · ") + rest.joinToString(" · ")
+    }
+
     /** Compact readout such as "24/96" or "16/44.1". */
     fun readout(): String {
         val rate = sampleRate ?: return codecName
@@ -56,13 +63,15 @@ fun khz(rate: Int): String {
 }
 
 data class OutputStatus(
-    val mode: OutputMode = OutputMode.ENHANCED,
+    val path: OutputPath = OutputPath.ANDROID,
     val deviceName: String = "Phone speaker",
     val deviceIsUsb: Boolean = false,
-    val bitPerfectActive: Boolean = false,
-    val floatPath: Boolean = false,
-    val headline: String = "Standard output",
+    /** True only while Direct streams and the DAC confirmed the file's own rate and a lossless slot. */
+    val directActive: Boolean = false,
+    val headline: String = "Android path",
     val reason: String = "Nothing is playing yet.",
+    /** One truthful line, e.g. "FLAC 24-bit · 96 kHz  →  Dawn Pro 2 · 24-bit · 96 kHz · untouched". */
+    val signalLine: String = "Android mixer · may resample",
     val track: TrackFormat? = null,
     val dacFormats: List<String> = emptyList(),
 )
@@ -82,16 +91,17 @@ object AudioBus {
     private val _status = MutableStateFlow(OutputStatus())
     val status: StateFlow<OutputStatus> = _status.asStateFlow()
 
-    private val _mode = MutableStateFlow(OutputMode.ENHANCED)
-    val mode: StateFlow<OutputMode> = _mode.asStateFlow()
+    /** The path the playback service builds its player for. Set by [DirectEngine] and the output panel. */
+    val path = MutableStateFlow(OutputPath.ANDROID)
 
-    /** User preference for the experimental float path. */
-    val hiResFloat = MutableStateFlow(false)
+    /** The format of the file that is playing, from [FormatProbe]. Set by the service. */
+    val track = MutableStateFlow<TrackFormat?>(null)
 
-    /** True when the running player was built with float output. Set by the service. */
-    val floatEngine = MutableStateFlow(false)
+    /** Set before a forced switch to Android (a detached DAC): the rebuilt player must start paused. */
+    @Volatile
+    var pauseOnNextRebuild: Boolean = false
 
-    /** Seconds of fade between tracks (Enhanced only). */
+    /** Seconds of fade between tracks (Android path only). */
     val fadeSec = MutableStateFlow(0)
 
     /** Requested sleep timer; the service watches it. */
@@ -99,10 +109,6 @@ object AudioBus {
 
     /** Incremented by the service every time a sleep timer ends playback. */
     val sleepFired = MutableStateFlow(0)
-
-    fun setMode(mode: OutputMode) {
-        _mode.value = mode
-    }
 
     fun edit(transform: (OutputStatus) -> OutputStatus) {
         _status.value = transform(_status.value)

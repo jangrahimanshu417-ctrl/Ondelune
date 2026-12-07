@@ -1,0 +1,99 @@
+{
+  "id": "kissa",
+  "name": "Kissa",
+  "version": 2,
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4378,
+      "cy": 0.3529,
+      "rx": 0.2775,
+      "ry": 0.0642
+    },
+    "spindle": {
+      "x": 0.4378,
+      "y": 0.3529
+    },
+    "armBase": {
+      "x": 0.7464,
+      "y": 0.3604
+    },
+    "armTop": {
+      "x": 0.7464,
+      "y": 0.2967
+    },
+    "lamp": {
+      "x": 0.0829,
+      "y": 0.2496,
+      "r": 0.1196
+    },
+    "plinthFrontY": 0.4825,
+    "tabletopTopY": 0.5534,
+    "recordBox": {
+      "x": 0.827,
+      "y": 0.2679,
+      "w": 0.173,
+      "h": 0.1722
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.823,
+      "cy": 0.4354,
+      "r": 0.0223,
+      "startDeg": -135,
+      "sweepDeg": 270
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6202
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6611
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
+  },
+  "cover": {
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
+  },
+  "palette": {
+    "accent": "#C8894A",
+    "accentBright": "#E6AD6C",
+    "text": "#EADBC4",
+    "textDim": "#B09A80",
+    "background": "#120C08",
+    "glow": "#FFB46A",
+    "shadow": "#000000",
+    "panelText": "#EADBC4",
+    "panelTextDim": "#A8927A",
+    "panelAccent": "#D49A5C"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond-Italic.ttf",
+    "body": "Jost.ttf"
+  },
+  "arm": {
+    "style": "steel",
+    "shape": "s",
+    "thickness": 1.0
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "wood",
+    "volume": 0.26
+  },
+  "recordTint": "#000000"
+}

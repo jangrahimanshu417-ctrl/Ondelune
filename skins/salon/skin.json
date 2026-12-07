@@ -1,0 +1,100 @@
+{
+  "id": "salon",
+  "name": "Salon Deco",
+  "version": 2,
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4418,
+      "cy": 0.3565,
+      "rx": 0.2735,
+      "ry": 0.0598
+    },
+    "spindle": {
+      "x": 0.4418,
+      "y": 0.3565
+    },
+    "armBase": {
+      "x": 0.7448,
+      "y": 0.3604
+    },
+    "armTop": {
+      "x": 0.7448,
+      "y": 0.2919
+    },
+    "lamp": {
+      "x": 0.0622,
+      "y": 0.2033,
+      "r": 0.1316
+    },
+    "plinthFrontY": 0.4785,
+    "tabletopTopY": 0.5526,
+    "recordBox": {
+      "x": 0.8262,
+      "y": 0.2616,
+      "w": 0.1738,
+      "h": 0.1818
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.823,
+      "cy": 0.4386,
+      "r": 0.0263,
+      "startDeg": -135,
+      "sweepDeg": 270
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.63
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6611
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
+  },
+  "cover": {
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
+  },
+  "palette": {
+    "accent": "#C9A96A",
+    "accentBright": "#E6CC92",
+    "text": "#F1E8D6",
+    "textDim": "#B8AC96",
+    "background": "#0E0C0A",
+    "glow": "#FFD9A0",
+    "shadow": "#000000",
+    "panelText": "#F1E8D6",
+    "panelTextDim": "#A89F8E",
+    "panelAccent": "#D8BC80"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond-Italic.ttf",
+    "body": "Jost.ttf"
+  },
+  "arm": {
+    "style": "gold",
+    "shape": "straight",
+    "thickness": 1.0
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "glass",
+    "volume": 0.25
+  },
+  "recordTint": "#000000",
+  "tagline": "Ivory lacquer and gilded evenings"
+}

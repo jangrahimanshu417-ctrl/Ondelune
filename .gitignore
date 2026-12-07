@@ -5,3 +5,7 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Fonts are fetched from google/fonts during the CI build
+app/src/main/assets/fonts/*.ttf
+app/src/main/assets/fonts/licenses/

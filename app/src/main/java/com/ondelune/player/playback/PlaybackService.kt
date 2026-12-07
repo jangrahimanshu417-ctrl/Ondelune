@@ -2,10 +2,13 @@ package com.ondelune.player.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
@@ -13,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -21,35 +25,53 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.ondelune.player.MainActivity
+import com.ondelune.player.audio.AndroidOutput
 import com.ondelune.player.audio.AudioBus
-import com.ondelune.player.audio.BitPerfectController
+import com.ondelune.player.audio.DirectEngine
+import com.ondelune.player.audio.EqEngine
 import com.ondelune.player.audio.EqProcessor
-import com.ondelune.player.audio.OutputMode
+import com.ondelune.player.audio.FormatProbe
+import com.ondelune.player.audio.OutputPath
+import com.ondelune.player.audio.TrackFormat
+import com.ondelune.player.audio.UsbDirectAudioSink
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.roundToInt
 
 /**
  * Background playback with lock screen and notification controls.
- * Audio-only renderer chain with 16-bit integer output by default. The only processor is the EQ,
- * which copies bytes unchanged in bit-perfect mode; nothing reads or measures the audio. An experimental float sink can be swapped in,
- * which rebuilds the player and hands it to the same media session.
+ *
+ * Two player builds, swapped with the same queue whenever the path changes:
+ * - Ondelune Direct: [UsbDirectAudioSink] feeds our own USB driver. No EQ, no fades, no ReplayGain,
+ *   sample-exact; the media session exposes the DAC's hardware volume as remote volume.
+ * - Android: Android's mixer. Float output when the EQ is flat (hi-res keeps its bits), the 16-bit EQ chain
+ *   when the EQ is on.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
     private var player: ExoPlayer? = null
-    private lateinit var bitPerfect: BitPerfectController
+    private var volumePlayer: DirectVolumePlayer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var floatBuilt = false
+    private var builtKey = ""
+    private var builtPath = OutputPath.ANDROID
+    private var probeJob: Job? = null
+    private var resumeAfterGate = false
+    private var handledDecline = 0
+    private var rebuildTarget: Pair<Int, Long>? = null
 
     // Play statistics for the current item.
     private var statId = -1L
@@ -57,7 +79,7 @@ class PlaybackService : MediaSessionService() {
     private var counted = false
     private var lastTick = 0L
 
-    // Fade and sleep state.
+    // Fade and sleep state (Android path only).
     private var fadeGain = 1f
     private var sleepGain = 1f
     private var fadingOut = false
@@ -67,8 +89,12 @@ class PlaybackService : MediaSessionService() {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            bitPerfect.onTrackChanged(mediaItem?.localConfiguration?.uri)
+            onTrackChanged()
             onTransition(mediaItem, reason)
+        }
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            probeNext()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -81,11 +107,15 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun keyFor(path: OutputPath, flat: Boolean): String = if (path == OutputPath.DIRECT) "direct" else "android:$flat"
+
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
-        bitPerfect = BitPerfectController(this, scope)
-        val p = buildPlayer(AudioBus.mode.value == OutputMode.BIT_PERFECT && AudioBus.hiResFloat.value)
+        // Hearing safety: a mixer preference left by v0.3 must not linger.
+        AndroidOutput.clearAllMixerPreferences()
+        val startPath = if (AudioBus.path.value == OutputPath.DIRECT && DirectEngine.isOpen) OutputPath.DIRECT else OutputPath.ANDROID
+        val p = buildPlayer(startPath, EqEngine.flat.value)
         player = p
 
         val openApp = PendingIntent.getActivity(
@@ -95,7 +125,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        session = MediaSession.Builder(this, p)
+        session = MediaSession.Builder(this, sessionPlayerFor(p))
             .setSessionActivity(openApp)
             .setCallback(object : MediaSession.Callback {
                 override fun onAddMediaItems(
@@ -116,15 +146,47 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
-        bitPerfect.start()
-
         scope.launch {
-            combine(AudioBus.mode, AudioBus.hiResFloat) { mode, hiRes -> mode == OutputMode.BIT_PERFECT && hiRes }
+            combine(AudioBus.path, EqEngine.flat) { path, flat ->
+                val direct = path == OutputPath.DIRECT && DirectEngine.isOpen
+                Pair(if (direct) OutputPath.DIRECT else OutputPath.ANDROID, flat)
+            }
                 .distinctUntilChanged()
-                .collect { wantFloat -> if (wantFloat != floatBuilt) rebuild(wantFloat) }
+                .collect { (path, flat) -> if (keyFor(path, flat) != builtKey) rebuild(path, flat) }
         }
         scope.launch {
-            AudioBus.mode.collect { applyVolume() }
+            AudioBus.path.collect { applyVolume() }
+        }
+        scope.launch {
+            var first = true
+            DirectEngine.pauseRequests.collect {
+                if (first) {
+                    first = false
+                } else {
+                    val pl = player
+                    if (pl != null) {
+                        if (DirectEngine.gated) resumeAfterGate = resumeAfterGate || pl.playWhenReady
+                        pl.pause()
+                    }
+                }
+            }
+        }
+        scope.launch {
+            var first = true
+            DirectEngine.resumeRequests.collect {
+                if (first) {
+                    first = false
+                } else if (resumeAfterGate) {
+                    resumeAfterGate = false
+                    player?.play()
+                }
+            }
+        }
+        scope.launch {
+            DirectEngine.declines.collect { d -> if (d != null && d.id != handledDecline) onDecline(d) }
+        }
+        scope.launch {
+            DirectEngine.ui.map { it.volume }.distinctUntilChanged().collect { volumePlayer?.notifyVolume() }
         }
         scope.launch {
             while (isActive) {
@@ -132,13 +194,26 @@ class PlaybackService : MediaSessionService() {
                 tick()
             }
         }
+        onTrackChanged()
     }
 
-    private fun buildPlayer(useFloat: Boolean): ExoPlayer {
-        val sink = DefaultAudioSink.Builder(this)
-            .setAudioProcessors(arrayOf<AudioProcessor>(EqProcessor()))
-            .setEnableFloatOutput(useFloat)
-            .build()
+    private fun sessionPlayerFor(p: ExoPlayer): Player {
+        val direct = builtPath == OutputPath.DIRECT && DirectEngine.ui.value.hasVolume
+        val wrapper = if (direct) DirectVolumePlayer(p) else null
+        volumePlayer = wrapper
+        return wrapper ?: p
+    }
+
+    private fun buildPlayer(path: OutputPath, eqFlat: Boolean): ExoPlayer {
+        val direct = path == OutputPath.DIRECT
+        val sink: AudioSink = when {
+            direct -> UsbDirectAudioSink(DefaultAudioSink.Builder(this).setEnableFloatOutput(true).build())
+            eqFlat -> DefaultAudioSink.Builder(this).setEnableFloatOutput(true).build()
+            else -> DefaultAudioSink.Builder(this)
+                .setAudioProcessors(arrayOf<AudioProcessor>(EqProcessor()))
+                .setEnableFloatOutput(false)
+                .build()
+        }
 
         val service = this
         val renderersFactory = RenderersFactory { handler, _, audioListener, _, _ ->
@@ -155,24 +230,32 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 true,
             )
-            .setHandleAudioBecomingNoisy(true)
+            // Direct claims the DAC from Android, which Android reports as "audio becoming noisy";
+            // Direct handles a real unplug itself (pause, release, fall back).
+            .setHandleAudioBecomingNoisy(!direct)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         p.addListener(listener)
-        floatBuilt = useFloat
-        AudioBus.floatEngine.value = useFloat
+        builtPath = path
+        builtKey = keyFor(path, eqFlat)
         return p
     }
 
     /** The sink is fixed when a player is built, so switching it means a new player with the same queue. */
-    private fun rebuild(useFloat: Boolean) {
+    private fun rebuild(path: OutputPath, eqFlat: Boolean) {
         val old = player ?: return
         val s = session ?: return
         val items = ArrayList<MediaItem>(old.mediaItemCount)
         for (i in 0 until old.mediaItemCount) items += old.getMediaItemAt(i)
-        val index = old.currentMediaItemIndex
-        val position = old.currentPosition
-        val playWhenReady = old.playWhenReady
+        val target = rebuildTarget
+        rebuildTarget = null
+        val index = target?.first ?: old.currentMediaItemIndex
+        val position = target?.second ?: old.currentPosition
+        var playWhenReady = old.playWhenReady
+        if (AudioBus.pauseOnNextRebuild) {
+            AudioBus.pauseOnNextRebuild = false
+            playWhenReady = false
+        }
         val repeat = old.repeatMode
         val shuffle = old.shuffleModeEnabled
         old.removeListener(listener)
@@ -182,7 +265,7 @@ class PlaybackService : MediaSessionService() {
         val keptCounted = counted
         statId = -1L
 
-        val p = buildPlayer(useFloat)
+        val p = buildPlayer(path, eqFlat)
         p.repeatMode = repeat
         p.shuffleModeEnabled = shuffle
         if (items.isNotEmpty()) {
@@ -192,17 +275,73 @@ class PlaybackService : MediaSessionService() {
         statId = keptId
         listenedMs = keptListened
         counted = keptCounted
-        s.setPlayer(p)
+        s.setPlayer(sessionPlayerFor(p))
         player = p
         old.release()
         applyVolume()
         p.playWhenReady = playWhenReady
-        bitPerfect.onTrackChanged(p.currentMediaItem?.localConfiguration?.uri)
+        onTrackChanged()
+    }
+
+    // ---------- Formats, declined tracks ----------
+
+    private fun uriAt(p: Player, index: Int): Uri? =
+        if (index in 0 until p.mediaItemCount) p.getMediaItemAt(index).localConfiguration?.uri else null
+
+    private fun onTrackChanged() {
+        val p = player ?: return
+        val uri = p.currentMediaItem?.localConfiguration?.uri
+        probeJob?.cancel()
+        if (uri == null) {
+            AudioBus.track.value = null
+            DirectEngine.currentSourceBits = null
+            return
+        }
+        probeJob = scope.launch {
+            val f: TrackFormat = withContext(Dispatchers.IO) { FormatProbe.probe(this@PlaybackService, uri) }
+            AudioBus.track.value = f
+            DirectEngine.currentSourceBits = f.bitsPerSample?.takeIf { f.isLossless }
+            // A Direct session lent to Android for one track comes back as soon as a track fits again.
+            if (builtPath == OutputPath.ANDROID && DirectEngine.canResumeFor(f.sampleRate)) DirectEngine.resumeDirect()
+            probeNext()
+        }
+    }
+
+    private fun probeNext() {
+        val p = player ?: return
+        val next = p.nextMediaItemIndex
+        val uri = if (next != C.INDEX_UNSET) uriAt(p, next) else null
+        if (uri == null) {
+            DirectEngine.nextSourceBits = null
+            return
+        }
+        scope.launch {
+            val f = withContext(Dispatchers.IO) { FormatProbe.probe(this@PlaybackService, uri) }
+            DirectEngine.nextSourceBits = f.bitsPerSample?.takeIf { f.isLossless }
+        }
+    }
+
+    /** Direct declined a track (a rate or format the DAC cannot take untouched): play it through Android. */
+    private fun onDecline(d: DirectEngine.Decline) {
+        handledDecline = d.id
+        val p = player ?: return
+        val index = if (d.next && p.nextMediaItemIndex != C.INDEX_UNSET) p.nextMediaItemIndex else p.currentMediaItemIndex
+        val position = if (d.next) 0L else p.currentPosition
+        scope.launch {
+            var waited = 0
+            while (DirectEngine.pendingFrames() > 0L && waited < 2000) {
+                delay(50)
+                waited += 50
+            }
+            rebuildTarget = Pair(index, position)
+            DirectEngine.suspendForDecline()
+        }
     }
 
     private fun applyVolume() {
         val p = player ?: return
-        p.volume = if (AudioBus.mode.value == OutputMode.BIT_PERFECT) 1f else (fadeGain * sleepGain).coerceIn(0f, 1f)
+        // Direct is sample-exact: the player's gain stays at 1 (the sink ignores it anyway).
+        p.volume = if (builtPath == OutputPath.DIRECT) 1f else (fadeGain * sleepGain).coerceIn(0f, 1f)
     }
 
     // ---------- Statistics ----------
@@ -267,7 +406,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        val enhanced = AudioBus.mode.value == OutputMode.ENHANCED
+        val enhanced = builtPath == OutputPath.ANDROID
         val fadeMs = AudioBus.fadeSec.value * 1000L
         if (enhanced && fadeMs > 0) {
             if (fadeInStart > 0L) {
@@ -339,7 +478,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        bitPerfect.stop()
         Store.flush()
         val s = session
         if (s != null) {
@@ -348,8 +486,71 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         player = null
-        AudioBus.floatEngine.value = false
+        volumePlayer = null
         scope.cancel()
         super.onDestroy()
+    }
+}
+
+/**
+ * Exposes the DAC's hardware volume as remote device volume, so the volume keys move the DAC even when
+ * Ondelune is in the background. Only used in Direct when the DAC has a Feature Unit volume.
+ */
+@OptIn(UnstableApi::class)
+private class DirectVolumePlayer(player: Player) : ForwardingPlayer(player) {
+    private val listeners = CopyOnWriteArrayList<Player.Listener>()
+    private val info: DeviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(STEPS).build()
+
+    override fun addListener(listener: Player.Listener) {
+        listeners.add(listener)
+        super.addListener(listener)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        listeners.remove(listener)
+        super.removeListener(listener)
+    }
+
+    override fun getDeviceInfo(): DeviceInfo = info
+
+    override fun getDeviceVolume(): Int = (DirectEngine.ui.value.volume * STEPS).roundToInt().coerceIn(0, STEPS)
+
+    override fun isDeviceMuted(): Boolean = false
+
+    // Only the non-deprecated "with flags" variants (Media3 1.1+) are overridden and advertised; the media
+    // session calls these for the remote volume provider. The deprecated no-flag overloads are left to
+    // ForwardingPlayer so this class cannot break on their signatures.
+    override fun setDeviceVolume(volume: Int, flags: Int) {
+        DirectEngine.setVolumeFraction(volume.coerceIn(0, STEPS) / STEPS.toFloat())
+    }
+
+    override fun increaseDeviceVolume(flags: Int) {
+        DirectEngine.stepVolume(1)
+    }
+
+    override fun decreaseDeviceVolume(flags: Int) {
+        DirectEngine.stepVolume(-1)
+    }
+
+    override fun setDeviceMuted(muted: Boolean, flags: Int) = Unit
+
+    override fun getAvailableCommands(): Player.Commands =
+        super.getAvailableCommands().buildUpon().addAll(*EXTRA_COMMANDS).build()
+
+    override fun isCommandAvailable(command: Int): Boolean = command in EXTRA_COMMANDS || super.isCommandAvailable(command)
+
+    fun notifyVolume() {
+        val v = getDeviceVolume()
+        for (l in listeners) l.onDeviceVolumeChanged(v, false)
+    }
+
+    companion object {
+        const val STEPS = 30
+
+        val EXTRA_COMMANDS: IntArray = intArrayOf(
+            Player.COMMAND_GET_DEVICE_VOLUME,
+            Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
+            Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
+        )
     }
 }

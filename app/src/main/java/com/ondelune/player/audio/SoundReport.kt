@@ -1,0 +1,96 @@
+package com.ondelune.player.audio
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import java.util.Locale
+
+/** A plain-text report of the whole signal path, for the clipboard or sharing. */
+object SoundReport {
+
+    fun build(context: Context): String {
+        val sb = StringBuilder()
+        fun line(s: String = "") = sb.append(s).append('\n')
+        val version = runCatching {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${pi.versionName} (${pi.longVersionCode})"
+        }.getOrDefault("?")
+        val u = DirectEngine.ui.value
+        val st = AudioBus.status.value
+        val c = DirectEngine.counters()
+
+        line("Ondelune Sound report")
+        line("App: Ondelune $version")
+        line("Phone: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+        line("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        line("Packing self-check: ${DirectEngine.selfCheckError ?: "passed"}")
+        line("Native engine: ${if (UsbNative.loaded) "loaded" else "NOT loaded"}")
+        line()
+        line("Path in use: ${if (st.path == OutputPath.DIRECT) "Ondelune Direct" else "Android"}")
+        line("Signal: ${st.signalLine}")
+        line()
+        line("DAC: ${u.deviceName ?: "none open"}")
+        if (u.deviceName != null) {
+            line("VID:PID: ${u.vidPid}")
+            line("USB speed: ${u.speed}")
+            line("UAC version: ${u.uac}")
+            line("Alt settings:")
+            u.altLines.forEach { line("  $it") }
+            line("Supported rates: ${u.supportedRates.joinToString(", ") { khz(it) }}")
+            val ranges = DirectEngine.rateRanges()
+            if (ranges.isNotBlank()) line("Rate ranges: $ranges")
+            line("Volume: " + if (u.hasVolume) "range ${u.volumeRange}; now ${u.volumeDb?.let { String.format(Locale.US, "%.1f dB", it) } ?: "?"} (${(u.volume * 100).toInt()}%)" else "no feature-unit volume (use the DAC's own buttons)")
+            val f = u.format
+            if (f != null) {
+                line("Chosen alt: ${f.alt.describe()}")
+                line("Source bits used for packing: ${f.srcBits}")
+            } else {
+                line("Chosen alt: none yet")
+            }
+            line("Verified rate: ${u.verifiedRate?.let { khz(it) } ?: "none"}" + if (u.verifiedRate != null && !u.rateVerified) " (DAC has no read-back; set only)" else "")
+            line("Streaming: ${u.streaming}")
+        }
+        line()
+        val t = st.track
+        if (t != null) {
+            line("Current file: ${t.codecName}, ${t.bitsPerSample?.let { "$it-bit" } ?: "bit depth unknown"}, ${t.sampleRate?.let { khz(it) } ?: "rate unknown"}, ${t.channels ?: "?"} ch")
+        } else {
+            line("Current file: none")
+        }
+        line()
+        line("Counters (this stream):")
+        line("  underruns: ${c[0]}")
+        line("  URB errors: ${c[1]}")
+        line("  packet errors: ${c[2]}")
+        line("  feedback min/max/last: ${fb(c[3])} / ${fb(c[4])} / ${fb(c[5])} frames per (micro)frame (nominal ${fb(c[11])})")
+        line("  feedback accepted/rejected: ${c[6]} / ${c[7]}, shift ${c[12]}")
+        line("  frames sent: ${c[10]}")
+        line("  last stream error: ${if (c[8] == 0L) "none" else DirectEngine.errnoName(c[8].toInt())}")
+        line()
+        line("Last errors:")
+        val errs = synchronized(DirectEngine.lastErrors) { DirectEngine.lastErrors.toList() }
+        if (errs.isEmpty()) line("  none") else errs.forEach { line("  $it") }
+        line()
+        line("Android getSupportedMixerAttributes (read-only, never set):")
+        AndroidOutput.mixerReport().forEach { line("  $it") }
+        return sb.toString()
+    }
+
+    private fun fb(q16: Long): String = if (q16 <= 0L) "-" else String.format(Locale.US, "%.4f", q16 / 65536.0)
+
+    /** Copies the report and opens the share sheet. */
+    fun copyAndShare(context: Context) {
+        val text = build(context)
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        runCatching { cm?.setPrimaryClip(ClipData.newPlainText("Ondelune Sound report", text)) }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Ondelune Sound report")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(send, "Share the Sound report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(chooser) }
+    }
+}

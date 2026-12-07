@@ -1,0 +1,100 @@
+{
+  "id": "study",
+  "name": "The Study",
+  "tagline": "Leather, mahogany and a green lamp",
+  "version": 2,
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4414,
+      "cy": 0.3493,
+      "rx": 0.2743,
+      "ry": 0.0662
+    },
+    "spindle": {
+      "x": 0.4414,
+      "y": 0.3493
+    },
+    "armBase": {
+      "x": 0.7444,
+      "y": 0.3676
+    },
+    "armTop": {
+      "x": 0.7444,
+      "y": 0.2911
+    },
+    "lamp": {
+      "x": 0.0638,
+      "y": 0.2033,
+      "r": 0.14
+    },
+    "plinthFrontY": 0.4785,
+    "tabletopTopY": 0.5542,
+    "recordBox": {
+      "x": 0.8214,
+      "y": 0.2536,
+      "w": 0.1786,
+      "h": 0.1866
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.8226,
+      "cy": 0.4362,
+      "r": 0.0239,
+      "startDeg": -135,
+      "sweepDeg": 270
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6206
+    },
+    "crate": {
+      "image": "lower_crate.webp",
+      "rimY": 0.6611
+    },
+    "tabletop": {
+      "image": "lower_tabletop.webp",
+      "baseY": 0.62
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.62
+    }
+  },
+  "cover": {
+    "backdrop": "cover_backdrop.webp",
+    "tonearm": "cover_tonearm.webp"
+  },
+  "palette": {
+    "accent": "#C49A52",
+    "accentBright": "#E2BE7A",
+    "text": "#EEDFC8",
+    "textDim": "#B49C82",
+    "background": "#140A08",
+    "glow": "#FFC879",
+    "shadow": "#000000",
+    "panelText": "#EEDFC8",
+    "panelTextDim": "#AA947C",
+    "panelAccent": "#CFA65E"
+  },
+  "fonts": {
+    "display": "PlayfairDisplay.ttf",
+    "displayItalic": "PlayfairDisplay-Italic.ttf",
+    "body": "Jost.ttf"
+  },
+  "arm": {
+    "style": "brass",
+    "shape": "straight",
+    "thickness": 1.0
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "wood",
+    "volume": 0.26
+  },
+  "recordTint": "#000000"
+}

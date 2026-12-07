@@ -162,10 +162,37 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         val prev = lastMedia[0]
         val id = now.mediaId
         if (prev != null && id != null && prev != id) {
-            motion.startSwap(art)
-            SoundFx.play(SoundFx.Kind.SLIDE, 1.1f)
+            // The music has already started; the record change only plays over it.
+            val before = state.track(prev)
+            val after = state.track(id)
+            val sameAlbum = before != null && after != null && before.albumId == after.albumId
+            val reduceMotion = runCatching {
+                android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f) == 0f
+            motion.startChange(Prefs.recordChange, art, sameAlbum, reduceMotion)
+            if (!sameAlbum) SoundFx.play(SoundFx.Kind.SLIDE, 1.1f)
         }
         lastMedia[0] = id
+    }
+    // The arm's band: where this track sits within its album.
+    LaunchedEffect(track?.id, state.library) {
+        val t = track
+        val album = t?.let { state.library?.albumOf(it) }
+        if (t == null || album == null || album.tracks.size < 2) {
+            motion.albumStartMs = 0L
+            motion.albumTotalMs = 0L
+        } else {
+            var start = 0L
+            var total = 0L
+            var found = false
+            for (x in album.tracks) {
+                if (x.id == t.id) found = true
+                if (!found) start += x.durationMs.coerceAtLeast(0L)
+                total += x.durationMs.coerceAtLeast(0L)
+            }
+            motion.albumStartMs = if (found) start else 0L
+            motion.albumTotalMs = if (found && total > 0L) total else 0L
+        }
     }
 
     // ---------- Skin art ----------
@@ -382,6 +409,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             ChoiceSheet(state)
             ImportResultSheet(state)
             if (lookShown) LookOverlay(state, compact, look, lookSwipe, prefsVersion)
+            DirectOverlays(state)
             Toast(ui.toast)
 
             if (onboarding && !showIntro) {

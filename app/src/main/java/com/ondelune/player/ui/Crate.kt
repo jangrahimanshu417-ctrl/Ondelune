@@ -260,13 +260,17 @@ private fun EmptyCrate(loading: Boolean) {
     }
 }
 
+fun albumContext(album: Album): PlayContext = PlayContext(PlayContext.ALBUM, album.id.toString(), album.title)
+
+private fun smartContext(list: SmartList): PlayContext = PlayContext(PlayContext.SMART, list.id, list.name.ifBlank { "Smart list" })
+
 private fun push(state: AppState, dest: CrateDest) {
     state.ui.crateStack = state.ui.crateStack + dest
 }
 
-private fun playAndClose(state: AppState, tracks: List<Track>, start: Int = 0) {
+private fun playAndClose(state: AppState, tracks: List<Track>, start: Int = 0, context: PlayContext? = null) {
     SoundFx.play(SoundFx.Kind.SLIDE)
-    state.play(tracks, start)
+    state.play(tracks, start, context)
     state.ui.crateOpen = false
 }
 
@@ -299,7 +303,7 @@ private fun AlbumsGrid(state: AppState, albums: List<Album>, header: (@Composabl
                 album,
                 onTap = {
                     view.haptic(HapticFeedbackConstants.CONFIRM)
-                    playAndClose(state, album.tracks)
+                    playAndClose(state, album.tracks, 0, albumContext(album))
                 },
                 onLongPress = {
                     view.haptic(HapticFeedbackConstants.LONG_PRESS)
@@ -493,7 +497,7 @@ private fun RecentShelves(state: AppState, lib: Library) {
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(lib.recentlyAdded, key = { it.id }) { a ->
-                    AlbumTile(a, Modifier.width(132.dp), onTap = { playAndClose(state, a.tracks) }, onLongPress = { state.ui.menu = MenuTarget(null, a) })
+                    AlbumTile(a, Modifier.width(132.dp), onTap = { playAndClose(state, a.tracks, 0, albumContext(a)) }, onLongPress = { state.ui.menu = MenuTarget(null, a) })
                 }
             }
         }
@@ -705,15 +709,22 @@ private fun CrateDetail(state: AppState, lib: Library, dest: CrateDest) {
 }
 
 @Composable
-private fun DetailHeader(title: String, subtitle: String, tracks: List<Track>, state: AppState, extra: (@Composable () -> Unit)? = null) {
+private fun DetailHeader(
+    title: String,
+    subtitle: String,
+    tracks: List<Track>,
+    state: AppState,
+    context: PlayContext? = null,
+    extra: (@Composable () -> Unit)? = null,
+) {
     val skin = LocalSkin.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(title, color = skin.text, fontFamily = skin.display, fontSize = 28.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(subtitle, color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            GoldButton("Play", filled = true, enabled = tracks.isNotEmpty()) { playAndClose(state, tracks) }
-            GoldButton("Shuffle", enabled = tracks.isNotEmpty()) { playAndClose(state, tracks.shuffled()) }
+            GoldButton("Play", filled = true, enabled = tracks.isNotEmpty()) { playAndClose(state, tracks, 0, context) }
+            GoldButton("Shuffle", enabled = tracks.isNotEmpty()) { playAndClose(state, tracks.shuffled(), 0, context) }
             extra?.invoke()
         }
     }
@@ -733,13 +744,14 @@ private fun AlbumDetail(state: AppState, album: Album) {
                         album.artist + if (album.year > 0) " · ${album.year}" else "",
                         album.tracks,
                         state,
+                        albumContext(album),
                     )
                 }
             }
             Text(album.tracks.firstOrNull()?.formatTag() ?: "", color = skin.textDim, fontSize = 11.sp, letterSpacing = 1.4.sp, fontFamily = skin.body)
         }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { i, t ->
-            TrackRow(t, showArt = false, tag = if (t.number > 0) "%02d".format(t.number) else null, onClick = { playAndClose(state, album.tracks, i) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
+            TrackRow(t, showArt = false, tag = if (t.number > 0) "%02d".format(t.number) else null, onClick = { playAndClose(state, album.tracks, i, albumContext(album)) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
         }
     }
 }
@@ -754,7 +766,7 @@ private fun ArtistDetail(state: AppState, name: String, albums: List<Album>, tra
                     AlbumTile(
                         a,
                         Modifier.width(140.dp).graphicsLayer { rotationZ = if (i % 2 == 0) -2f else 2f },
-                        onTap = { playAndClose(state, a.tracks) },
+                        onTap = { playAndClose(state, a.tracks, 0, albumContext(a)) },
                         onLongPress = { state.ui.menu = MenuTarget(null, a) },
                     )
                 }
@@ -794,7 +806,7 @@ private fun PlaylistDetail(state: AppState, lib: Library, id: String) {
                 PlaylistCover(playlist, lib, Modifier.size(120.dp))
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
-                    DetailHeader(playlist.name, "${tracks.size} songs · ${formatTime(tracks.sumOf { it.durationMs })}", tracks, state)
+                    DetailHeader(playlist.name, "${tracks.size} songs · ${formatTime(tracks.sumOf { it.durationMs })}", tracks, state, PlayContext(PlayContext.PLAYLIST, playlist.id, playlist.name))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -813,7 +825,7 @@ private fun PlaylistDetail(state: AppState, lib: Library, id: String) {
             Spacer(Modifier.height(8.dp))
         }
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-            TrackRow(t, onClick = { playAndClose(state, tracks, i) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
+            TrackRow(t, onClick = { playAndClose(state, tracks, i, PlayContext(PlayContext.PLAYLIST, playlist.id, playlist.name)) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
         }
     }
 }
@@ -834,6 +846,7 @@ private fun SmartDetail(state: AppState, lib: Library, list: SmartList) {
                 if (t == null) "Listening…" else "${t.size} songs",
                 t ?: emptyList(),
                 state,
+                smartContext(current),
             ) {
                 if (current.preset) {
                     GoldButton("Edit a copy") { state.ui.smartEdit = current.copy(id = java.util.UUID.randomUUID().toString(), name = current.name + " (mine)", preset = false) }
@@ -851,7 +864,7 @@ private fun SmartDetail(state: AppState, lib: Library, list: SmartList) {
         }
         if (t != null) {
             itemsIndexed(t, key = { _, tr -> tr.id }) { i, tr ->
-                TrackRow(tr, onClick = { playAndClose(state, t, i) }, onLongPress = { state.ui.menu = MenuTarget(tr, null) })
+                TrackRow(tr, onClick = { playAndClose(state, t, i, smartContext(current)) }, onLongPress = { state.ui.menu = MenuTarget(tr, null) })
             }
         }
     }

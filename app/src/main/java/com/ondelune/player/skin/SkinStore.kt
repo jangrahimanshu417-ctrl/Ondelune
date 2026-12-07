@@ -50,13 +50,25 @@ object SkinStore {
     )
     private val REQUIRED_FILES = setOf("skin.json", "plate_unfolded.webp")
 
-    val catalog: List<SkinInfo> = listOf(
+    /** Skins that were retired; never listed, downloaded or loaded again (v0.4: Walnut). */
+    val RETIRED: Set<String> = setOf("walnut", "dj")
+
+    private val builtInCatalog: List<SkinInfo> = listOf(
         SkinInfo("midnight", "Midnight", "Glass, gold and navy velvet", listOf(Color(0xFF08122C), Color(0xFFC9A35B), Color(0xFFFFB35C))),
         SkinInfo("modern", "Modern Audiophile", "Acrylic, chrome and calm", listOf(Color(0xFF1B1D22), Color(0xFFC9CED6), Color(0xFF8FB8FF))),
-        SkinInfo("walnut", "70s Walnut", "Walnut grain and amber warmth", listOf(Color(0xFF2A170C), Color(0xFFE0A14A), Color(0xFFFFB35C))),
         SkinInfo("studio", "Studio", "Brushed steel, faders and quiet focus", listOf(Color(0xFF0E0F11), Color(0xFFD9B27A), Color(0xFF8C9099))),
         SkinInfo("gramophone", "Vintage Gramophone", "Brass, mahogany and shellac", listOf(Color(0xFF26120A), Color(0xFFD9A84E), Color(0xFFFF9E4A))),
     )
+
+    /** The known skins plus any other id listed in the repository's index.json (cached in app storage). */
+    @Volatile
+    private var remoteCatalog: List<SkinInfo> = emptyList()
+
+    val catalog: List<SkinInfo>
+        get() {
+            val known = builtInCatalog.map { it.id }.toSet()
+            return builtInCatalog + remoteCatalog.filter { it.id !in known && it.id !in RETIRED }
+        }
 
     val downloadable: List<SkinInfo> get() = catalog.filter { it.id != BUILT_IN }
 
@@ -71,7 +83,10 @@ object SkinStore {
 
     fun dir(context: Context, id: String): File = File(File(context.filesDir, "skins"), id)
 
-    /** v0.3: the DJ skin became Studio. Old DJ files are removed and Studio is fetched for those who used DJ. */
+    /**
+     * v0.3: the DJ skin became Studio. Old DJ files are removed and Studio is fetched for those who used DJ.
+     * v0.4: Walnut was retired; its downloaded files are deleted and a saved choice falls back to Midnight.
+     */
     fun migrate(context: Context) {
         val old = dir(context, "dj")
         if (old.exists()) {
@@ -79,17 +94,68 @@ object SkinStore {
             if (isOnline(context)) download(context, "studio")
         }
         File(File(context.filesDir, "skins"), "dj.part").deleteRecursively()
+        dir(context, "walnut").deleteRecursively()
+        File(File(context.filesDir, "skins"), "walnut.part").deleteRecursively()
+        loadCachedIndex(context)
+        refreshIndex(context)
     }
 
     fun refresh(context: Context) {
         val set = HashSet<String>()
         set += BUILT_IN
         for (s in downloadable) if (File(dir(context, s.id), "skin.json").exists()) set += s.id
+        // Any other downloaded pack (a skin added to index.json later) counts as installed too.
+        val root = File(context.filesDir, "skins")
+        root.listFiles()?.forEach { f ->
+            if (f.isDirectory && !f.name.endsWith(".part") && f.name !in RETIRED && File(f, "skin.json").exists()) set += f.name
+        }
         _installed.value = set
     }
 
+    private fun indexFile(context: Context): File = File(File(context.filesDir, "skins"), "index.json")
+
+    private fun parseIndex(text: String): List<SkinInfo> = runCatching {
+        val arr = JSONObject(text).optJSONArray("skins") ?: return emptyList()
+        val out = ArrayList<SkinInfo>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim()
+            if (id.isEmpty() || id in RETIRED || id.contains('/') || id.contains("..")) continue
+            val sw = o.optJSONArray("swatch")
+            val swatch = if (sw != null && sw.length() > 0) {
+                (0 until sw.length()).mapNotNull { k -> runCatching { Color(android.graphics.Color.parseColor(sw.optString(k))) }.getOrNull() }
+            } else {
+                listOf(Color(0xFF14161C), Color(0xFFC9A35B), Color(0xFFFFB35C))
+            }
+            out += SkinInfo(id, o.optString("name").ifBlank { id.replaceFirstChar { it.uppercase() } }, o.optString("tagline"), swatch)
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    private fun loadCachedIndex(context: Context) {
+        val f = indexFile(context)
+        if (f.exists()) remoteCatalog = parseIndex(runCatching { f.readText() }.getOrDefault(""))
+    }
+
+    /** Fetches index.json in the background so skins added to the repository appear without an app update. */
+    fun refreshIndex(context: Context) {
+        val app = context.applicationContext
+        if (!isOnline(app)) return
+        scope.launch {
+            val text = runCatching { String(httpGet(BASE_URL + "index.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull() ?: return@launch
+            val list = parseIndex(text)
+            if (list.isEmpty()) return@launch
+            runCatching {
+                indexFile(app).parentFile?.mkdirs()
+                indexFile(app).writeText(text)
+            }
+            remoteCatalog = list
+            refresh(app)
+        }
+    }
+
     fun isInstalled(context: Context, id: String): Boolean =
-        id == BUILT_IN || File(dir(context, id), "skin.json").exists()
+        id == BUILT_IN || (id !in RETIRED && File(dir(context, id), "skin.json").exists())
 
     /** Reads a pack file: built-in from assets, downloaded from filesDir. */
     fun readFile(context: Context, id: String, name: String): ByteArray? = runCatching {
@@ -120,13 +186,6 @@ object SkinStore {
             arm = ArmSpec("chrome", "straight", 0.9f), buttons = "chrome-round",
             sounds = SoundSpec("studio", 0.25f),
         )
-        "walnut" -> SkinSpec(
-            id = "walnut", name = "70s Walnut",
-            palette = Palette(Color(0xFFE0A14A), Color(0xFFFFCF86), Color(0xFFFFF1DE), Color(0xFFC4A98C), Color(0xFF1E120A), Color(0xFFFFB35C), Color.Black),
-            fonts = FontSpec("PlayfairDisplay.ttf", "PlayfairDisplay-Italic.ttf", "Jost.ttf"),
-            arm = ArmSpec("chrome", "s", 1f), buttons = "chrome-round",
-            sounds = SoundSpec("wood", 0.25f),
-        )
         "studio" -> SkinSpec(
             id = "studio", name = "Studio",
             palette = Palette(Color(0xFFD9B27A), Color(0xFFF3D9AE), Color(0xFFEDEDEF), Color(0xFF9A9DA3), Color(0xFF0B0C0E), Color(0xFFFFB35C), Color.Black),
@@ -141,7 +200,9 @@ object SkinStore {
             arm = ArmSpec("brass", "s", 1.2f), buttons = "brass-ornate",
             sounds = SoundSpec("brass", 0.25f),
         )
-        else -> SkinSpec.MIDNIGHT
+        BUILT_IN -> SkinSpec.MIDNIGHT
+        // A skin listed only in index.json: Midnight's defaults under its own id until its skin.json loads.
+        else -> SkinSpec.MIDNIGHT.copy(id = id, name = catalog.firstOrNull { it.id == id }?.name ?: id)
     }
 
     // ---------- Bitmaps ----------
@@ -347,7 +408,7 @@ object SkinStore {
             conn.connectTimeout = 10_000
             conn.readTimeout = 20_000
             conn.instanceFollowRedirects = false
-            conn.setRequestProperty("User-Agent", "Ondelune/0.3")
+            conn.setRequestProperty("User-Agent", "Ondelune/0.4")
             try {
                 val code = conn.responseCode
                 if (code in 300..399) {

@@ -254,8 +254,12 @@ object EqEngine {
     var snapshot: Snapshot = Snapshot(EqSettings(), 0)
         private set
 
+    /** True while the EQ changes nothing; the Android path then plays float so hi-res keeps its bits. */
+    val flat = kotlinx.coroutines.flow.MutableStateFlow(true)
+
     @Synchronized
     fun update(settings: EqSettings) {
         snapshot = Snapshot(settings, snapshot.version + 1)
+        flat.value = settings.isFlat()
     }
 }

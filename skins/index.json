@@ -20,24 +20,6 @@
       "sizeBytes": 876392
     },
     {
-      "id": "walnut",
-      "name": "70s Walnut",
-      "tagline": "Walnut grain and amber warmth",
-      "files": [
-        "skin.json",
-        "plate_unfolded.webp",
-        "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
-        "lower_glass.webp",
-        "cover_backdrop.webp",
-        "cover_tonearm.webp",
-        "plate_cover.webp",
-        "preview.webp"
-      ],
-      "sizeBytes": 1103114
-    },
-    {
       "id": "studio",
       "name": "Studio",
       "tagline": "Brushed steel, faders and quiet focus",
@@ -72,6 +54,74 @@
         "preview.webp"
       ],
       "sizeBytes": 1155508
+    },
+    {
+      "id": "salon",
+      "name": "Salon Deco",
+      "tagline": "Ivory lacquer and gilded evenings",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 782658
+    },
+    {
+      "id": "kissa",
+      "name": "Kissa",
+      "tagline": "A Tokyo listening bar after rain",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 821174
+    },
+    {
+      "id": "study",
+      "name": "The Study",
+      "tagline": "Leather, mahogany and a green lamp",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 1103451
+    },
+    {
+      "id": "noir",
+      "name": "Noir Marble",
+      "tagline": "Black marble, brushed steel, silence",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "lower_shelf.webp",
+        "lower_crate.webp",
+        "lower_tabletop.webp",
+        "lower_glass.webp",
+        "cover_backdrop.webp",
+        "cover_tonearm.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 875807
     }
   ]
 }

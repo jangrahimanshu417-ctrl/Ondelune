@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -185,7 +186,9 @@ fun LowerPanel(
                 },
         )
 
-        val titleTopPx = with(dens) { 6.dp.toPx() }
+        val ctx = state.playContext
+        val tagPx = if (ctx != null) with(dens) { 18.dp.toPx() } else 0f
+        val titleTopPx = with(dens) { 6.dp.toPx() } + tagPx
         val titleHPx = with(dens) { 42.dp.toPx() }
         val rowTopPx = titleTopPx + titleHPx
         val minSleeve = with(dens) { 44.dp.toPx() }
@@ -237,8 +240,21 @@ fun LowerPanel(
                 ) { ui.openCrate() }
             }
 
-            // Transport below the base line (on the crate front for the crate style).
-            val regionTop = baseY + h * 0.03f
+            // The seek hairline just above the transport, then the transport below it.
+            val hairHpx = with(dens) { 44.dp.toPx() }
+            val hairCenter = baseY + maxOf(h * 0.045f, with(dens) { 14.dp.toPx() })
+            Box(
+                Modifier
+                    .offset { IntOffset(0, (hairCenter - hairHpx / 2f).roundToInt()) }
+                    .fillMaxWidth()
+                    .height(44.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SeekHairline(state, Modifier.fillMaxWidth(0.80f).height(44.dp))
+            }
+
+            // Transport below the hairline (on the crate front for the crate style).
+            val regionTop = hairCenter + with(dens) { 10.dp.toPx() }
             val insetPx = with(dens) { bottomInset.toPx() }
             val regionH = (h - insetPx - regionTop).coerceAtLeast(with(dens) { 40.dp.toPx() })
             val mainPx = (regionH * 0.80f).coerceIn(with(dens) { 40.dp.toPx() }, with(dens) { 68.dp.toPx() })
@@ -253,6 +269,8 @@ fun LowerPanel(
             ) {
                 TransportRow(spec.buttons, state.now.isPlaying, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = mainDp)
             }
+
+            if (ctx != null) PlayingFromTag(ctx.name, Modifier.padding(start = 22.dp, top = 6.dp)) { state.clearContext() }
 
             NowPlayingStrip(
                 state, status, lyricLine,
@@ -298,4 +316,31 @@ fun LowerStylePreview(spec: SkinSpec, style: String, art: ImageBitmap?, modifier
                 }
             },
     )
+}
+
+/** "Playing from · <name>", engraved in the skin's panel colours; a tap (or its ×) returns to the full library. */
+@Composable
+fun PlayingFromTag(name: String, modifier: Modifier = Modifier, onClear: () -> Unit) {
+    val skin = LocalSkin.current
+    val pal = skin.spec.palette
+    androidx.compose.foundation.layout.Row(
+        modifier.tap(onClear).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Text(
+            "PLAYING FROM · " + name.uppercase(),
+            color = pal.sheetTextDim.copy(alpha = 0.85f),
+            fontFamily = skin.display,
+            fontSize = 10.sp,
+            letterSpacing = 2.2.sp,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            style = androidx.compose.ui.text.TextStyle(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1.2f), 1.5f),
+            ),
+            modifier = Modifier.widthIn(max = 420.dp),
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+        androidx.compose.material3.Text("×", color = pal.sheetAccent.copy(alpha = 0.9f), fontSize = 13.sp, fontFamily = skin.display)
+    }
 }

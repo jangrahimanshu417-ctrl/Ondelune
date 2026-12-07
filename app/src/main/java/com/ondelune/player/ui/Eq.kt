@@ -64,7 +64,7 @@ import com.ondelune.player.audio.EqMath
 import com.ondelune.player.audio.EqPresets
 import com.ondelune.player.audio.EqSettings
 import com.ondelune.player.audio.FilterType
-import com.ondelune.player.audio.OutputMode
+import com.ondelune.player.audio.OutputPath
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,7 +76,7 @@ import kotlin.math.roundToInt
 @Composable
 private fun EqFrame(title: String, subtitle: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     val skin = LocalSkin.current
-    val mode by AudioBus.mode.collectAsState()
+    val path by AudioBus.path.collectAsState()
     Box(
         Modifier
             .fillMaxSize()
@@ -95,10 +95,10 @@ private fun EqFrame(title: String, subtitle: String, onClose: () -> Unit, conten
                 }
                 GlyphIcon(Glyph.CLOSE, skin.textDim, 18.dp, onClick = onClose)
             }
-            if (mode == OutputMode.BIT_PERFECT) {
+            if (path == OutputPath.DIRECT) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Bit-perfect is on, so every sound tool is bypassed and the signal reaches your DAC untouched. Switch to Enhanced on the rear panel to hear these settings.",
+                    "Ondelune Direct is on: the app EQ is bypassed and the DAC receives the file untouched. Use your DAC's own EQ, or switch to the Android path to hear these settings.",
                     color = LampGreen.copy(alpha = 0.85f), fontSize = 13.sp, fontFamily = skin.body,
                 )
             }

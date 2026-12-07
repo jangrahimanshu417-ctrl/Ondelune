@@ -51,8 +51,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ondelune.player.audio.SoundFx
-import com.ondelune.player.library.Album
+import com.ondelune.player.library.Track
 import com.ondelune.player.library.rememberAlbumArt
+import com.ondelune.player.store.Store
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -98,6 +99,35 @@ fun DrawScope.drawMiniRecord(center: Offset, r: Float, art: ImageBitmap?, label:
  * baseline, where a soft contact shadow and (when [reflect]) a faint mirrored reflection are drawn.
  * Crate style: sleeves sink by their distance from the centre; the caller clips the row at the rim.
  */
+/** One sleeve in the row: an album from the library, or a queued track of the playing-from context. */
+private class RowItem(
+    val key: String,
+    val artId: Long,
+    val artTrack: Track?,
+    val title: String,
+    val playing: Boolean,
+    val onTap: () -> Unit,
+    val onLongPress: () -> Unit,
+)
+
+/** The tracks of a playing-from context when the queue is empty (after a restart): albums and playlists. */
+private fun contextTracks(state: AppState, ctx: PlayContext): List<Track> {
+    val lib = state.library ?: return emptyList()
+    return when (ctx.kind) {
+        PlayContext.ALBUM -> ctx.id.toLongOrNull()?.let { lib.albumById[it]?.tracks } ?: emptyList()
+        PlayContext.PLAYLIST -> Store.playlist(ctx.id)?.trackIds?.mapNotNull { lib.byId[it] } ?: emptyList()
+        else -> emptyList()
+    }
+}
+
+/**
+ * The row of sleeves in the lower panel; the centred one is larger with its record peeking out.
+ * With a playing-from context it shows only that context's tracks, in queue (play) order.
+ *
+ * Standing styles ("shelf", "tabletop", "glass"): every item is [sleeve] tall plus [extra] below the
+ * baseline, where a soft contact shadow and (when [reflect]) a faint mirrored reflection are drawn.
+ * Crate style: sleeves sink by their distance from the centre; the caller clips the row at the rim.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SleeveRow(
@@ -116,13 +146,65 @@ fun SleeveRow(
     val view = LocalView.current
     val crate = style == "crate"
     val currentAlbumId = state.current?.albumId
-    val startIndex = remember(albums) { albums.indexOfFirst { it.id == currentAlbumId }.coerceAtLeast(0) }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+    val ctx = state.playContext
+    val now = state.now
+    val items: List<RowItem> = remember(ctx, albums, now.queueIds, now.playOrder, now.index, currentAlbumId) {
+        val queued = if (ctx != null) now.playOrder.mapNotNull { qi -> now.queueIds.getOrNull(qi)?.let { id -> state.track(id)?.let { qi to it } } } else emptyList()
+        when {
+            ctx != null && queued.isNotEmpty() -> queued.map { (qi, t) ->
+                RowItem(
+                    key = "q$qi:${t.id}", artId = t.albumId, artTrack = t, title = t.album, playing = qi == now.index,
+                    onTap = {
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        SoundFx.play(SoundFx.Kind.SLIDE)
+                        state.controller?.let { c -> if (qi < c.mediaItemCount) c.seekTo(qi, 0L) }
+                    },
+                    onLongPress = {
+                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        state.ui.menu = MenuTarget(t, null)
+                    },
+                )
+            }
+            ctx != null && contextTracks(state, ctx).isNotEmpty() -> {
+                val list = contextTracks(state, ctx)
+                list.mapIndexed { i, t ->
+                    RowItem(
+                        key = "c$i:${t.id}", artId = t.albumId, artTrack = t, title = t.album, playing = state.current?.id == t.id,
+                        onTap = {
+                            view.haptic(HapticFeedbackConstants.CONFIRM)
+                            SoundFx.play(SoundFx.Kind.SLIDE)
+                            state.play(list, i, ctx)
+                        },
+                        onLongPress = {
+                            view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                            state.ui.menu = MenuTarget(t, null)
+                        },
+                    )
+                }
+            }
+            else -> albums.map { album ->
+                RowItem(
+                    key = "a${album.id}", artId = album.id, artTrack = album.tracks.firstOrNull(), title = album.title, playing = album.id == currentAlbumId,
+                    onTap = {
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        SoundFx.play(SoundFx.Kind.SLIDE)
+                        // Playing from the full library clears any playing-from context.
+                        state.play(album.tracks)
+                    },
+                    onLongPress = {
+                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        state.ui.menu = MenuTarget(null, album)
+                    },
+                )
+            }
+        }
+    }
+    val currentIndex = items.indexOfFirst { it.playing }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
     val swipeUp by rememberUpdatedState(onSwipeUp)
 
-    LaunchedEffect(currentAlbumId, albums) {
-        val i = albums.indexOfFirst { it.id == currentAlbumId }
-        if (i >= 0) listState.animateScrollToItem(i)
+    LaunchedEffect(currentIndex, items.size, ctx) {
+        if (currentIndex >= 0) listState.animateScrollToItem(currentIndex)
     }
 
     BoxWithConstraints(
@@ -148,25 +230,21 @@ fun SleeveRow(
             verticalAlignment = Alignment.Top,
             modifier = Modifier.fillMaxWidth().height(itemH),
         ) {
-            itemsIndexed(albums, key = { _, a -> a.id }) { index, album ->
+            itemsIndexed(items, key = { _, row -> row.key }) { index, item ->
                 RowSleeve(
-                    album = album,
+                    artId = item.artId,
+                    artTrack = item.artTrack,
+                    title = item.title,
                     sleeve = sleeve,
                     extra = if (crate) 0.dp else extra,
                     crate = crate,
                     reflect = reflect && !crate,
                     listState = listState,
                     index = index,
-                    playing = album.id == currentAlbumId,
-                    onTap = {
-                        view.haptic(HapticFeedbackConstants.CONFIRM)
-                        SoundFx.play(SoundFx.Kind.SLIDE)
-                        state.play(album.tracks)
-                    },
-                    onLongPress = {
-                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
-                        state.ui.menu = MenuTarget(null, album)
-                    },
+                    playing = item.playing,
+                    motion = state.motion,
+                    onTap = item.onTap,
+                    onLongPress = item.onLongPress,
                     label = skin.accent.shade(0.35f),
                 )
             }
@@ -176,7 +254,9 @@ fun SleeveRow(
 
 @Composable
 private fun RowSleeve(
-    album: Album,
+    artId: Long,
+    artTrack: Track?,
+    title: String,
     sleeve: Dp,
     extra: Dp,
     crate: Boolean,
@@ -184,12 +264,13 @@ private fun RowSleeve(
     listState: LazyListState,
     index: Int,
     playing: Boolean,
+    motion: DeckMotion,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     label: Color,
 ) {
-    val first = album.tracks.firstOrNull()
-    val art = rememberAlbumArt(album.id, first)
+    val first = artTrack
+    val art = rememberAlbumArt(artId, first)
     val density = LocalDensity.current
     val px = with(density) { sleeve.toPx() }
     val total = sleeve + extra
@@ -201,17 +282,20 @@ private fun RowSleeve(
             .graphicsLayer {
                 val d = centerDistance(listState, index)
                 transformOrigin = TransformOrigin(0.5f, pivotY)
+                // Sleeve swap: the next sleeve lifts slightly while its record slides out.
+                val lift = if (playing) motion.change.pose.sleeveLift * motion.change.t.let { if (it < 1f) 1f else 0f } else 0f
                 if (crate) {
                     // Seen slightly from above: the centre sleeve is lifted above the rim, the others sink behind it.
                     val s = 1f - 0.12f * d
                     scaleX = s
                     scaleY = s * 0.94f
-                    translationY = px * 0.56f * d
+                    translationY = px * 0.56f * d - px * 0.08f * lift
                     alpha = 1f - 0.15f * d
                 } else {
                     val s = 1f - 0.3f * d
                     scaleX = s
                     scaleY = s
+                    translationY = -px * 0.08f * lift
                     alpha = 1f - 0.25f * d
                 }
             }
@@ -244,7 +328,7 @@ private fun RowSleeve(
                 drawMiniRecord(Offset(this.size.width / 2f, this.size.height / 2f), this.size.minDimension * 0.47f, art, label)
             }
         }
-        ArtSleeve(album.id, first, album.title, Modifier.size(sleeve))
+        ArtSleeve(artId, first, title, Modifier.size(sleeve))
         if (crate) {
             // The card-stock edge seen from above.
             Canvas(Modifier.size(sleeve)) {
@@ -257,7 +341,7 @@ private fun RowSleeve(
             }
         }
         if (reflect && extra > 0.dp) {
-            val seed = album.title
+            val seed = title
             Canvas(
                 Modifier
                     .offset(y = sleeve)

@@ -58,7 +58,7 @@ data class Track(
                 "wav" in m || ext == "wav" -> "WAV"
                 "aiff" in m || ext == "aiff" || ext == "aif" -> "AIFF"
                 "opus" in m || ext == "opus" -> "Opus"
-                "ogg" in m || "vorbis" in m || ext == "ogg" -> "OGG"
+                "ogg" in m || "vorbis" in m || ext == "ogg" || ext == "oga" -> "OGG"
                 "mpeg" in m || ext == "mp3" -> "MP3"
                 "mp4" in m || "aac" in m || ext == "m4a" || ext == "aac" -> "AAC"
                 else -> ext.uppercase().ifEmpty { "AUDIO" }
@@ -223,7 +223,13 @@ object LibraryRepository {
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.GENRE,
         )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        // Opus (.opus, and Opus in .ogg) is often not flagged IS_MUSIC by the media scanner, so match it by name too.
+        val m = MediaStore.Audio.Media.DISPLAY_NAME
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR (" +
+            "(LOWER($m) LIKE '%.opus' OR LOWER($m) LIKE '%.ogg' OR LOWER($m) LIKE '%.oga' OR " +
+            "${MediaStore.Audio.Media.MIME_TYPE} IN ('audio/opus', 'audio/ogg', 'application/ogg')) AND " +
+            "${MediaStore.Audio.Media.IS_RINGTONE} = 0 AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 AND " +
+            "${MediaStore.Audio.Media.IS_ALARM} = 0)"
         var cursor: Cursor? = try {
             context.contentResolver.query(collection, base + arrayOf(COL_RATE, COL_BITS), selection, null, null)
         } catch (e: Exception) {

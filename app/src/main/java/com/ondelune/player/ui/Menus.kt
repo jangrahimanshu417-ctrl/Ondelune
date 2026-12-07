@@ -111,7 +111,7 @@ fun TrackMenuSheet(state: AppState) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (t == null && a != null) {
                 MenuItem("Play", Glyph.PLAY) {
-                    state.play(a.tracks)
+                    state.play(a.tracks, 0, albumContext(a))
                     ui.menu = null
                     ui.crateOpen = false
                 }

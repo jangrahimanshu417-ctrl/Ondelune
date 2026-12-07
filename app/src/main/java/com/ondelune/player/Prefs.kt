@@ -2,7 +2,6 @@ package com.ondelune.player
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.ondelune.player.audio.OutputMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +14,10 @@ object Prefs {
 
     val LOWER_STYLES = listOf("shelf", "crate", "tabletop", "glass")
     val COVER_STYLES = listOf("record", "sleeve", "tonearm", "liner")
+    val RECORD_CHANGES = listOf("butler", "sleeve", "changer", "dissolve")
+
+    /** Skins that no longer exist; a saved choice falls back to Midnight. */
+    val RETIRED_SKINS = setOf("walnut")
 
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
@@ -58,14 +61,25 @@ object Prefs {
     var skinId: String
         get() {
             val v = sp.getString("skin_id", "midnight") ?: "midnight"
-            // v0.3: the DJ skin was replaced by Studio.
+            // v0.3: the DJ skin was replaced by Studio. v0.4: Walnut was retired; it falls back to Midnight.
             if (v == "dj") {
                 sp.edit().putString("skin_id", "studio").apply()
                 return "studio"
             }
+            if (v in RETIRED_SKINS) {
+                sp.edit().putString("skin_id", "midnight").apply()
+                return "midnight"
+            }
             return v
         }
-        set(value) = putString("skin_id", if (value == "dj") "studio" else value)
+        set(value) = putString(
+            "skin_id",
+            when {
+                value == "dj" -> "studio"
+                value in RETIRED_SKINS -> "midnight"
+                else -> value
+            },
+        )
 
     /** Lower panel on the unfolded screen: "shelf", "crate", "tabletop" or "glass". */
     var lowerStyle: String
@@ -82,13 +96,25 @@ object Prefs {
         get() = sp.getBoolean("find_playlists", true)
         set(value) = putBoolean("find_playlists", value)
 
-    var outputMode: OutputMode
-        get() = if (sp.getString("mode", OutputMode.ENHANCED.name) == OutputMode.BIT_PERFECT.name) {
-            OutputMode.BIT_PERFECT
-        } else {
-            OutputMode.ENHANCED
-        }
-        set(value) = putString("mode", value.name)
+    /** How the record changes on the unfolded deck: "butler", "sleeve", "changer" or "dissolve". */
+    var recordChange: String
+        get() = (sp.getString("record_change", "butler") ?: "butler").takeIf { it in RECORD_CHANGES } ?: "butler"
+        set(value) = putString("record_change", if (value in RECORD_CHANGES) value else "butler")
+
+    /** DAC formats that passed the safe-start chime: "VID:PID:alt:bits/subslot". */
+    var directTrusted: Set<String>
+        get() = getSet("direct_trusted")
+        set(value) = putSet("direct_trusted", value)
+
+    /** DAC formats the user reported as noise or silence; never tried again. */
+    var directBad: Set<String>
+        get() = getSet("direct_bad")
+        set(value) = putSet("direct_bad", value)
+
+    /** The playlist, smart list or album the queue came from, as JSON; empty when playing from the library. */
+    var playContext: String
+        get() = sp.getString("play_context", "") ?: ""
+        set(value) = putString("play_context", value)
 
     var introSeen: Boolean
         get() = sp.getBoolean("intro_seen", false)
@@ -119,10 +145,6 @@ object Prefs {
     var minTrackSec: Int
         get() = sp.getInt("min_track_sec", 10)
         set(value) = putInt("min_track_sec", value)
-
-    var hiResFloat: Boolean
-        get() = sp.getBoolean("hires_float", false)
-        set(value) = putBoolean("hires_float", value)
 
     var fadeSec: Int
         get() = sp.getInt("fade_sec", 0)

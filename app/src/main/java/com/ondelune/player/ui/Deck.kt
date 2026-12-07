@@ -54,8 +54,12 @@ class DeckMotion {
     var tiltX by mutableFloatStateOf(0f)
     var tiltY by mutableFloatStateOf(0f)
     var time by mutableFloatStateOf(0f)
-    var swapT by mutableFloatStateOf(1f)
-    var swapOutArt: ImageBitmap? = null
+    /** The record-change animation (four styles); see [RecordChange]. */
+    val change = RecordChange()
+
+    /** Where the current track starts within its album, and the album's length, for the arm's band. */
+    var albumStartMs = 0L
+    var albumTotalMs = 0L
     var lights by mutableFloatStateOf(0f)
     var lightsTarget = 0f
     var lampOn by mutableFloatStateOf(1f)
@@ -68,10 +72,10 @@ class DeckMotion {
     var restForced = false
     var onEvent: ((DeckEvent) -> Unit)? = null
 
-    /** Starts the record-swap animation on a track change. */
-    fun startSwap(outgoing: ImageBitmap?) {
-        swapOutArt = outgoing
-        swapT = 0f
+    /** Starts the record change on a track change; the music has already moved on and never waits. */
+    fun startChange(style: String, outgoing: ImageBitmap?, sameAlbum: Boolean, reduceMotion: Boolean) {
+        change.start(style, outgoing, sameAlbum, reduceMotion)
+        change.computePose()
     }
 }
 
@@ -106,26 +110,39 @@ fun DeckDriver(
                 val dur = duration
                 motion.progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
 
+                // Record change timeline (it never touches playback).
+                val change = motion.change
+                change.advance(dt)
+                val pose = change.pose
+
                 // Platter
                 if (!motion.scrubbing) {
                     val target = when {
+                        pose.platterStop -> 0f
                         playing -> PLAY_SPEED
                         motion.eggActive -> 26f
                         else -> 0f
                     }
-                    val rate = if (target > motion.velocity) 4.5f else 1.6f
+                    val rate = when {
+                        target > motion.velocity -> if (change.active) 2.4f else 4.5f
+                        pose.platterStop -> 3.6f
+                        else -> 1.6f
+                    }
                     motion.velocity += (target - motion.velocity) * (1f - exp(-dt * rate))
                     if (abs(motion.velocity) < 0.4f && target == 0f) motion.velocity = 0f
                     motion.rotation = (motion.rotation + motion.velocity * dt) % 360f
                 }
 
-                // Swap timeline
-                if (motion.swapT < 1f) motion.swapT = min(1f, motion.swapT + dt / 1.6f)
-                val swapping = motion.swapT < 0.62f
-
-                // Tonearm
-                val wantRest = !media || finished || motion.restForced || swapping
-                val live = if (dur > 0) ((pos + motion.scrubOffsetMs).toFloat() / dur).coerceIn(0f, 1f) else 0f
+                // Tonearm: across the whole album, so the next track on the same record is further in.
+                val wantRest = !media || finished || motion.restForced || pose.armRest
+                val albumTotal = motion.albumTotalMs
+                val live = if (albumTotal > 0L && dur > 0) {
+                    ((motion.albumStartMs + pos + motion.scrubOffsetMs).toFloat() / albumTotal).coerceIn(0f, 1f)
+                } else if (dur > 0) {
+                    ((pos + motion.scrubOffsetMs).toFloat() / dur).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
                 val target = when {
                     wantRest -> -1f
                     playing -> live
@@ -136,6 +153,7 @@ fun DeckDriver(
                 val atRest = motion.armPos < -0.9f && target < -0.9f
                 val liftTarget = when {
                     travel -> 1f
+                    pose.armLift > 0f && !wantRest -> pose.armLift
                     atRest || wantRest -> 0f
                     playing -> 0f
                     else -> 1f

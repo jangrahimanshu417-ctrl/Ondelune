@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.AudioBus
-import com.ondelune.player.audio.OutputMode
+import com.ondelune.player.audio.DirectEngine
+import com.ondelune.player.audio.OutputPath
+import com.ondelune.player.audio.SoundReport
 import com.ondelune.player.library.ArtCache
 import com.ondelune.player.library.LibrarySync
 import com.ondelune.player.library.Saf
@@ -306,19 +308,19 @@ private fun LibraryPanel(state: AppState, prefsVersion: Int) {
 @Composable
 private fun AudioPanel(state: AppState, prefsVersion: Int) {
     val ui = state.ui
-    val mode by AudioBus.mode.collectAsState()
-    val hiRes by AudioBus.hiResFloat.collectAsState()
+    val context = LocalContext.current
+    val path by AudioBus.path.collectAsState()
     val fade = remember(prefsVersion) { Prefs.fadeSec }
     val eq = remember(prefsVersion, Store.version.collectAsState().value) { Store.eq() }
-    PanelRow("Output", if (mode == OutputMode.BIT_PERFECT) "Untouched to a USB DAC. Sound tools are bypassed." else "Through Android's mixer, with EQ and fades") {
-        RotaryDial(listOf("Bit-perfect", "Enhanced"), if (mode == OutputMode.BIT_PERFECT) 0 else 1) {
-            setOutputMode(if (it == 0) OutputMode.BIT_PERFECT else OutputMode.ENHANCED)
+    PanelRow("Path", if (path == OutputPath.DIRECT) "Ondelune Direct: our own USB driver, untouched to the DAC. App EQ and fades are off." else "Android: through Android's mixer, with EQ and fades") {
+        RotaryDial(listOf("Direct", "Android"), if (path == OutputPath.DIRECT) 0 else 1) {
+            if (it == 0) DirectEngine.chooseDirect(null) else DirectEngine.chooseAndroid()
         }
     }
     PanelRow("Gapless", "Always on: albums flow without a breath between tracks") {
         Text("ON", color = LampGreen, fontSize = 12.sp, letterSpacing = 2.sp)
     }
-    PanelRow("Fade between tracks", "Enhanced only. A gentle fade out and in, not an overlapping crossfade. Skipped within the same album.") {
+    PanelRow("Fade between tracks", "Android path only. A gentle fade out and in, not an overlapping crossfade. Skipped within the same album.") {
         val opts = listOf(0, 2, 4, 6, 8, 10, 12)
         RotaryDial(opts.map { if (it == 0) "Off" else "$it s" }, opts.indexOf(fade).coerceAtLeast(0)) {
             Prefs.fadeSec = opts[it]
@@ -332,13 +334,13 @@ private fun AudioPanel(state: AppState, prefsVersion: Int) {
     }
     PanelRow("AutoEQ", "Import a ParametricEQ.txt for your earphones") { GoldButton("Import") { ui.eqScreen = EqScreen.PARAMETRIC } }
     PanelDivider()
-    PanelRow(
-        "Hi-res float path",
-        "Experimental. In bit-perfect mode, sends 32-bit float at the file's rate when the DAC offers it. Switching rebuilds the player and keeps your place.",
-    ) {
-        MetalToggle(hiRes) { setHiResFloat(it) }
-    }
     PanelRow("DAC", "Formats, status and the signal path") { GoldButton("Output panel") { ui.outputOpen = true } }
+    PanelRow("Sound report", "Everything about the signal path, copied as text to share") {
+        GoldButton("Report") {
+            SoundReport.copyAndShare(context)
+            state.toast("Sound report copied")
+        }
+    }
 }
 
 @Composable
@@ -367,6 +369,16 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
             Prefs.coverStyle = Prefs.COVER_STYLES[it]
         }
     }
+    PanelRow("Record change", "How one record makes way for the next. The music never waits for it") {
+        val cur = remember(prefsVersion) { Prefs.recordChange }
+        Column(horizontalAlignment = Alignment.End) {
+            RecordChangePreview(cur, Modifier.size(width = 150.dp, height = 72.dp))
+            Spacer(Modifier.height(6.dp))
+            RotaryDial(listOf("Butler's hand", "Sleeve swap", "Changer drop", "Quiet dissolve"), Prefs.RECORD_CHANGES.indexOf(cur).coerceAtLeast(0)) {
+                Prefs.recordChange = Prefs.RECORD_CHANGES[it]
+            }
+        }
+    }
     PanelRow("Lights down", "Dim the room to the record and the lamp") {
         MetalToggle(ui.lightsDown) {
             ui.lightsDown = it
@@ -383,7 +395,7 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
             if (it) view.haptic(HapticFeedbackConstants.CONFIRM)
         }
     }
-    PanelRow("Mechanical sounds", "Never while bit-perfect output is active") { MetalToggle(p[2]) { Prefs.sounds = it } }
+    PanelRow("Mechanical sounds", "Never while Ondelune Direct is active") { MetalToggle(p[2]) { Prefs.sounds = it } }
     PanelRow("Sound level", null) {
         val opts = listOf(0.1f, 0.25f, 0.4f, 0.6f)
         val cur = remember(prefsVersion) { Prefs.soundVolume }
@@ -457,8 +469,6 @@ private fun BackupPanel(state: AppState) {
                     }.getOrDefault(false)
                 }
                 if (ok) {
-                    AudioBus.setMode(Prefs.outputMode)
-                    AudioBus.hiResFloat.value = Prefs.hiResFloat
                     AudioBus.fadeSec.value = Prefs.fadeSec
                     state.libraryVersion++
                 }

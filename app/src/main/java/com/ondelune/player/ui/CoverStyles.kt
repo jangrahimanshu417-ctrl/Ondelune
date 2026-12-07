@@ -141,7 +141,7 @@ fun CoverScreen(
             } ?: ""
             Text(
                 readout,
-                color = if (status.bitPerfectActive) LampGreen.copy(alpha = 0.9f) else skin.accent,
+                color = if (status.directActive) LampGreen.copy(alpha = 0.9f) else skin.accent,
                 fontFamily = skin.display,
                 fontSize = 14.sp,
                 letterSpacing = 1.4.sp,
@@ -237,12 +237,12 @@ private fun BoxWithConstraintsScope.RecordCover(
                 val pool = Brush.radialGradient(0f to Color.Black, 0.6f to Color.Black, 1f to Color.Transparent, center = c, radius = r * 1.5f)
                 val slide = size.height * 0.6f
                 onDrawBehind {
-                    pose.update(motion.swapT)
+                    pose.update(motion.change)
                     drawRecord(
                         cache = rec,
                         rotation = motion.rotation,
                         vinyl = vinyl?.takeIf { it.isAlive() },
-                        art = if (pose.old) motion.swapOutArt else art,
+                        art = if (pose.old) motion.change.outArt else art,
                         tint = tint,
                         labelColor = label,
                         ySquash = 1f,
@@ -251,6 +251,8 @@ private fun BoxWithConstraintsScope.RecordCover(
                         lampStrength = 0.4f * motion.lampOn * motion.sleepDim,
                         offset = Offset(0f, pose.offset * slide),
                         zoom = pose.zoom,
+                        overArt = if (!pose.old) motion.change.outArt else null,
+                        overAlpha = pose.fade,
                     )
                     if (motion.egg >= 0f) {
                         val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
@@ -271,6 +273,8 @@ private fun BoxWithConstraintsScope.RecordCover(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CoverCaption(coverTitle(state), coverArtist(state), scale, spaced = true)
+        Spacer(Modifier.height(6.dp))
+        SeekHairline(state, Modifier.fillMaxWidth(0.84f).height(44.dp), slim = true)
     }
     CrescentMark(12.dp, Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + 18.dp).graphicsLayer { alpha = chromeAlpha(motion) })
 }
@@ -356,8 +360,8 @@ private fun BoxWithConstraintsScope.SleeveCover(
                 val corner = CornerRadius(s * 0.008f)
                 val rec = RecordCache(Offset(w / 2f, sleeveTop + recR), recR, skin.accent, motion.warmth)
                 onDrawBehind {
-                    pose.update(motion.swapT)
-                    val out = peek.value * (1f - pose.offset)
+                    pose.update(motion.change)
+                    val out = peek.value * (1f - kotlin.math.abs(pose.offset))
                     // Sleeve shadow on the backdrop.
                     for (i in 1..4) {
                         val g = s * 0.012f * i
@@ -367,7 +371,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         cache = rec,
                         rotation = motion.rotation,
                         vinyl = vinyl?.takeIf { it.isAlive() },
-                        art = if (pose.old) motion.swapOutArt else bigArt,
+                        art = if (pose.old) motion.change.outArt else bigArt,
                         tint = tint,
                         labelColor = label,
                         ySquash = 1f,
@@ -375,6 +379,8 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         lampAngle = 150f + motion.tiltY * 8f,
                         lampStrength = 0.35f * motion.lampOn * motion.sleepDim,
                         offset = Offset(0f, -out * recR * 2f),
+                        overArt = if (!pose.old) motion.change.outArt else null,
+                        overAlpha = pose.fade,
                     )
                     // The sleeve's mouth shades the record just above its edge.
                     drawRect(
@@ -382,7 +388,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         Offset(sleeve.left, sleeve.top - s * 0.03f),
                         Size(s, s * 0.03f),
                     )
-                    val cover = if (pose.old) motion.swapOutArt else bigArt
+                    val cover = if (pose.old) motion.change.outArt else bigArt
                     if (cover != null && cover.isAlive()) {
                         val side = min(cover.width, cover.height)
                         drawImage(
@@ -396,6 +402,20 @@ private fun BoxWithConstraintsScope.SleeveCover(
                     } else {
                         drawRect(placeholderBrush(track?.album ?: "Ondelune"), sleeve.topLeft, sleeve.size)
                         drawCircle(skin.accent.copy(alpha = 0.35f), s * 0.18f, sleeve.center, style = Stroke(1.2f * density))
+                    }
+                    val fading = motion.change.outArt
+                    if (!pose.old && pose.fade > 0.01f && fading != null && fading.isAlive()) {
+                        // The old cover dissolves away over the new one.
+                        val fs = min(fading.width, fading.height)
+                        drawImage(
+                            fading,
+                            srcOffset = IntOffset((fading.width - fs) / 2, (fading.height - fs) / 2),
+                            srcSize = IntSize(fs, fs),
+                            dstOffset = IntOffset(sleeve.left.roundToInt(), sleeve.top.roundToInt()),
+                            dstSize = IntSize(s.roundToInt(), s.roundToInt()),
+                            alpha = pose.fade.coerceIn(0f, 1f),
+                            filterQuality = FilterQuality.High,
+                        )
                     }
                     drawRect(sheet, sleeve.topLeft, sleeve.size)
                     drawLine(Color.White.copy(alpha = 0.28f), sleeve.topLeft, Offset(sleeve.right, sleeve.top), 1f * density)
@@ -424,6 +444,8 @@ private fun BoxWithConstraintsScope.SleeveCover(
             Spacer(Modifier.height(6.dp))
             SmallCaps(album, skin.textDim, Modifier.padding(horizontal = 30.dp), size = 9.sp, spacing = 2.4.sp)
         }
+        Spacer(Modifier.height(4.dp))
+        SeekHairline(state, Modifier.fillMaxWidth(0.84f).height(44.dp), slim = true)
     }
     CrescentMark(12.dp, Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + 16.dp).graphicsLayer { alpha = chromeAlpha(motion) })
 }
@@ -592,12 +614,12 @@ private fun BoxWithConstraintsScope.LinerCover(
                 val layer = Paint()
                 val pool = Brush.radialGradient(0f to Color.Black, 0.6f to Color.Black, 1f to Color.Transparent, center = c, radius = r * 1.6f)
                 onDrawBehind {
-                    pose.update(motion.swapT)
+                    pose.update(motion.change)
                     drawRecord(
                         cache = rec,
                         rotation = motion.rotation,
                         vinyl = vinyl?.takeIf { it.isAlive() },
-                        art = if (pose.old) motion.swapOutArt else art,
+                        art = if (pose.old) motion.change.outArt else art,
                         tint = tint,
                         labelColor = label,
                         ySquash = 1f,
@@ -606,6 +628,8 @@ private fun BoxWithConstraintsScope.LinerCover(
                         lampStrength = 0.3f * motion.lampOn * motion.sleepDim,
                         offset = Offset(0f, -pose.offset * (c.y + r * 1.2f)),
                         zoom = pose.zoom,
+                        overArt = if (!pose.old) motion.change.outArt else null,
+                        overAlpha = pose.fade,
                     )
                     if (motion.egg >= 0f) {
                         val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
@@ -674,7 +698,7 @@ private fun BoxWithConstraintsScope.LinerCover(
         if (fmt.isNotEmpty()) {
             Text(
                 fmt.uppercase(),
-                color = if (status.bitPerfectActive) LampGreen.copy(alpha = 0.85f) else skin.textDim,
+                color = if (status.directActive) LampGreen.copy(alpha = 0.85f) else skin.textDim,
                 fontFamily = skin.body,
                 fontSize = 9.sp,
                 letterSpacing = 2.6.sp,

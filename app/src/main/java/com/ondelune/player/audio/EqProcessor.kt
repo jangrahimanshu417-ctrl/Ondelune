@@ -13,7 +13,7 @@ import kotlin.math.tanh
 
 /**
  * Graphic and parametric EQ for 16-bit PCM with float biquads inside.
- * When the EQ is flat, bypassed or the output is bit-perfect, every byte is copied unchanged.
+ * When the EQ is flat or bypassed, every byte is copied unchanged. It is never used in Ondelune Direct.
  */
 @OptIn(UnstableApi::class)
 class EqProcessor : BaseAudioProcessor() {
@@ -40,7 +40,7 @@ class EqProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
         val snap = EqEngine.snapshot
         val out = replaceOutputBuffer(remaining)
-        if (AudioBus.mode.value == OutputMode.BIT_PERFECT || snap.settings.isFlat()) {
+        if (snap.settings.isFlat()) {
             out.put(inputBuffer)
             out.flip()
             return

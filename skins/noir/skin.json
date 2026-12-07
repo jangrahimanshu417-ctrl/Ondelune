@@ -1,47 +1,47 @@
 {
-  "id": "walnut",
-  "name": "Walnut",
+  "id": "noir",
+  "name": "Noir Marble",
   "version": 2,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
     "imageH": 1254,
     "platter": {
-      "cx": 0.4418,
-      "cy": 0.3656,
-      "rx": 0.2711,
-      "ry": 0.0618
+      "cx": 0.4406,
+      "cy": 0.3505,
+      "rx": 0.2723,
+      "ry": 0.0642
     },
     "spindle": {
-      "x": 0.4418,
-      "y": 0.3656
+      "x": 0.4406,
+      "y": 0.3505
     },
     "armBase": {
-      "x": 0.7468,
-      "y": 0.37
+      "x": 0.74,
+      "y": 0.3628
     },
     "armTop": {
-      "x": 0.7468,
-      "y": 0.3126
+      "x": 0.74,
+      "y": 0.2919
     },
     "lamp": {
-      "x": 0.0686,
-      "y": 0.1962,
+      "x": 0.0837,
+      "y": 0.2297,
       "r": 0.13
     },
-    "plinthFrontY": 0.4785,
-    "tabletopTopY": 0.5542,
+    "plinthFrontY": 0.4833,
+    "tabletopTopY": 0.5534,
     "recordBox": {
-      "x": 0.8158,
+      "x": 0.8254,
       "y": 0.2616,
-      "w": 0.1826,
-      "h": 0.177
+      "w": 0.1746,
+      "h": 0.1802
     },
     "volume": {
       "type": "dial",
       "cx": 0.8238,
-      "cy": 0.4358,
-      "r": 0.0247,
+      "cy": 0.4366,
+      "r": 0.0243,
       "startDeg": -135,
       "sweepDeg": 270
     }
@@ -49,11 +49,11 @@
   "lower": {
     "shelf": {
       "image": "lower_shelf.webp",
-      "baseY": 0.6322
+      "baseY": 0.6202
     },
     "crate": {
       "image": "lower_crate.webp",
-      "rimY": 0.6562
+      "rimY": 0.6611
     },
     "tabletop": {
       "image": "lower_tabletop.webp",
@@ -65,33 +65,35 @@
     }
   },
   "cover": {
-    "plate": "plate_cover.webp",
     "backdrop": "cover_backdrop.webp",
     "tonearm": "cover_tonearm.webp"
   },
   "palette": {
-    "accent": "#E0A14A",
-    "accentBright": "#FFCF86",
-    "text": "#FFF1DE",
-    "textDim": "#C4A98C",
-    "background": "#1E120A",
-    "glow": "#FFB35C",
-    "shadow": "#000000"
+    "accent": "#B9BDC2",
+    "accentBright": "#E6E8EA",
+    "text": "#ECECEA",
+    "textDim": "#A3A3A0",
+    "background": "#0B0B0C",
+    "glow": "#FFF1DC",
+    "shadow": "#000000",
+    "panelText": "#ECECEA",
+    "panelTextDim": "#9C9C99",
+    "panelAccent": "#C9CDD2"
   },
   "fonts": {
-    "display": "PlayfairDisplay.ttf",
-    "displayItalic": "PlayfairDisplay-Italic.ttf",
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond-Italic.ttf",
     "body": "Jost.ttf"
   },
   "arm": {
-    "style": "chrome",
-    "shape": "s",
-    "thickness": 1.0
+    "style": "steel",
+    "shape": "straight",
+    "thickness": 0.9
   },
   "buttons": "chrome-round",
   "sounds": {
-    "set": "wood",
-    "volume": 0.28
+    "set": "glass",
+    "volume": 0.22
   },
   "recordTint": "#000000"
 }

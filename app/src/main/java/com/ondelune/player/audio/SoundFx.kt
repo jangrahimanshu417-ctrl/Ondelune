@@ -6,7 +6,7 @@ import android.media.AudioAttributes
 import android.media.SoundPool
 import com.ondelune.player.Prefs
 
-/** Small mechanical sounds, played through SoundPool and never while bit-perfect output is active. */
+/** Small mechanical sounds, played through SoundPool and never while Ondelune Direct is active. */
 object SoundFx {
     enum class Kind(val file: String) {
         DROP("drop"),
@@ -53,8 +53,7 @@ object SoundFx {
 
     fun play(kind: Kind, rate: Float = 1f) {
         if (!Prefs.sounds) return
-        val st = AudioBus.status.value
-        if (st.bitPerfectActive || (st.mode == OutputMode.BIT_PERFECT && st.deviceIsUsb)) return
+        if (directActive()) return
         val p = pool ?: return
         val id = ids["sfx_${set}_${kind.file}"] ?: ids["sfx_glass_${kind.file}"] ?: return
         val v = (Prefs.soundVolume * (skinVolume / 0.25f)).coerceIn(0f, 1f)
@@ -62,8 +61,12 @@ object SoundFx {
         p.play(id, v, v, 1, 0, rate.coerceIn(0.5f, 2f))
     }
 
-    /** The music-box signature; plays even in bit-perfect mode because playback is paused. */
+    /** While Direct owns (or is about to own) the DAC, UI sounds never play anywhere. */
+    private fun directActive(): Boolean = AudioBus.path.value == OutputPath.DIRECT || DirectEngine.isOpen
+
+    /** The music-box signature (the easter egg). Silent while Direct is active, like every UI sound. */
     fun playSignature() {
+        if (directActive()) return
         val p = pool ?: return
         if (signatureId != 0) p.play(signatureId, 0.7f, 0.7f, 2, 0, 1f)
     }

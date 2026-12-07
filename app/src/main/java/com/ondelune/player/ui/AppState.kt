@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -38,6 +39,9 @@ class NowPlaying {
     var queueIds by mutableStateOf<List<String>>(emptyList())
     var index by mutableIntStateOf(0)
 
+    /** Queue positions in play order: the shuffle order when shuffle is on, else 0, 1, 2… */
+    var playOrder by mutableStateOf<List<Int>>(emptyList())
+
     val hasMedia: Boolean get() = mediaId != null
     val ended: Boolean get() = state == Player.STATE_ENDED
 
@@ -57,6 +61,25 @@ class NowPlaying {
             val ids = ArrayList<String>(n)
             for (i in 0 until n) ids += p.getMediaItemAt(i).mediaId
             if (ids != queueIds) queueIds = ids
+        }
+        if (events == null || events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED) ||
+            events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+        ) {
+            val n = p.mediaItemCount
+            val order = ArrayList<Int>(n)
+            val tl = p.currentTimeline
+            if (p.shuffleModeEnabled && n > 0 && tl.windowCount == n) {
+                var i = tl.getFirstWindowIndex(true)
+                while (i != C.INDEX_UNSET && order.size < n) {
+                    order += i
+                    i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+                }
+            }
+            if (order.size != n) {
+                order.clear()
+                for (i in 0 until n) order += i
+            }
+            if (order != playOrder) playOrder = order
         }
         index = p.currentMediaItemIndex
     }
@@ -92,6 +115,26 @@ class ChoiceRequest(val title: String, val options: List<String>, val selected: 
 
 /** What was active when Look mode opened, so leaving without keeping restores it. */
 data class LookSnapshot(val skinId: String, val lowerStyle: String, val coverStyle: String)
+
+/**
+ * What the queue was started from: an album, a playlist or a smart list. While it is set, the lower
+ * panel's sleeve row shows only these tracks, in queue order. Kept across restarts.
+ */
+data class PlayContext(val kind: String, val id: String, val name: String) {
+    fun toJson(): String = org.json.JSONObject().put("kind", kind).put("id", id).put("name", name).toString()
+
+    companion object {
+        const val ALBUM = "album"
+        const val PLAYLIST = "playlist"
+        const val SMART = "smart"
+
+        fun fromJson(text: String): PlayContext? = runCatching {
+            if (text.isBlank()) return null
+            val o = org.json.JSONObject(text)
+            PlayContext(o.getString("kind"), o.getString("id"), o.getString("name"))
+        }.getOrNull()
+    }
+}
 
 /** Which overlays are open. Back closes them in a fixed order, topmost first. */
 class UiState {
@@ -212,9 +255,23 @@ class AppState(val context: Context) {
         ui.toast = msg
     }
 
-    fun play(tracks: List<Track>, start: Int = 0) {
+    /** Where the queue came from; null when playing from the full library. */
+    var playContext by mutableStateOf(PlayContext.fromJson(com.ondelune.player.Prefs.playContext))
+        private set
+
+    fun setContext(ctx: PlayContext?) {
+        playContext = ctx
+        com.ondelune.player.Prefs.playContext = ctx?.toJson() ?: ""
+    }
+
+    /** Returns the sleeve row to the full library without touching playback. */
+    fun clearContext() = setContext(null)
+
+    /** Plays [tracks]; [context] names the album or list it came from (null = the full library). */
+    fun play(tracks: List<Track>, start: Int = 0, context: PlayContext? = null) {
         val c = controller ?: return
         if (tracks.isEmpty()) return
+        setContext(context)
         c.setMediaItems(tracks.map { it.toMediaItem() }, start.coerceIn(0, tracks.size - 1), 0L)
         c.prepare()
         c.play()

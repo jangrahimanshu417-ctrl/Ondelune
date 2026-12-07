@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ondelune.player.audio.OutputMode
+import com.ondelune.player.audio.OutputPath
 import com.ondelune.player.audio.OutputStatus
 import com.ondelune.player.library.Track
 import com.ondelune.player.store.Store
@@ -63,9 +63,9 @@ fun formatBadge(track: Track?, status: OutputStatus): String {
     }
     if (readout != null && readout != parts.first()) parts += readout
     parts += when {
-        status.bitPerfectActive -> "BIT-PERFECT"
-        status.mode == OutputMode.BIT_PERFECT -> "BIT-PERFECT READY"
-        else -> "ENHANCED"
+        status.directActive -> "DIRECT · UNTOUCHED"
+        status.path == OutputPath.DIRECT -> "DIRECT"
+        else -> "ANDROID"
     }
     return parts.joinToString(" · ")
 }
@@ -183,7 +183,7 @@ fun NowPlayingStrip(
                             Spacer(Modifier.width(14.dp))
                             Text(
                                 formatBadge(track, status),
-                                color = if (status.bitPerfectActive) LampGreen else skin.accent,
+                                color = if (status.directActive) LampGreen else skin.accent,
                                 fontFamily = skin.body,
                                 fontSize = 11.sp,
                                 letterSpacing = 1.6.sp,

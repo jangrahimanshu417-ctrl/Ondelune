@@ -1,7 +1,9 @@
 package com.ondelune.player
 
 import android.app.Application
+import com.ondelune.player.audio.AndroidOutput
 import com.ondelune.player.audio.AudioBus
+import com.ondelune.player.audio.DirectEngine
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.mood.MoodScheduler
 import com.ondelune.player.skin.SkinStore
@@ -12,9 +14,9 @@ class OndeluneApplication : Application() {
         super.onCreate()
         Prefs.init(this)
         Store.init(this)
-        AudioBus.setMode(Prefs.outputMode)
-        AudioBus.hiResFloat.value = Prefs.hiResFloat
         AudioBus.fadeSec.value = Prefs.fadeSec
+        AndroidOutput.init(this)
+        DirectEngine.init(this)
         runCatching { SkinStore.migrate(this) }
         SkinStore.refresh(this)
         SoundFx.init(this)
