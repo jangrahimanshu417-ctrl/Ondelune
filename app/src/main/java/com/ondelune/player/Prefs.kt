@@ -129,6 +129,11 @@ object Prefs {
         get() = sp.getFloat("direct_ceiling", 0.6f)
         set(value) = putFloat("direct_ceiling", value)
 
+    /** The first-run setup step the listener reached (resumes there). */
+    var onboardStep: String
+        get() = sp.getString("onboard_step", "") ?: ""
+        set(value) = putString("onboard_step", value)
+
     /** One-time reset of the chime answers for the v0.4.1 decoder change. */
     var directReset041: Boolean
         get() = sp.getBoolean("direct_reset_041", false)

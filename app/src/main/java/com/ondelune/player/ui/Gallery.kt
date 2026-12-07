@@ -33,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -86,7 +89,17 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
     val prefsVersion by com.ondelune.player.Prefs.version.collectAsState()
     val current = remember(prefsVersion) { Prefs.skinId }
     val metered = remember { SkinStore.isMetered(context) }
-    val skins = if (onboarding) SkinStore.downloadable else SkinStore.catalog
+    // Onboarding shows every room, Midnight included, so the choice can always be changed back.
+    val skins = SkinStore.catalog
+    // A room tapped before it was downloaded is put into use as soon as its download finishes.
+    var pendingUse by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(installed, pendingUse) {
+        val p = pendingUse
+        if (p != null && p in installed) {
+            Prefs.skinId = p
+            pendingUse = null
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(170.dp),
         contentPadding = PaddingValues(20.dp),
@@ -112,7 +125,8 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                         SkinStore.downloadAll(context)
                     }
                     if (onboarding) {
-                        GoldButton("Continue with Midnight", filled = true) { onDone() }
+                        val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Midnight"
+                        GoldButton("Continue with $chosen", filled = true) { onDone() }
                     } else {
                         GoldButton("Close", filled = true) { onDone() }
                     }
@@ -125,6 +139,16 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
             Column(
                 Modifier
                     .clip(RoundedCornerShape(16.dp))
+                    .tap {
+                        // Tapping the whole card chooses the room; one not yet downloaded is fetched first.
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        if (has || info.id == SkinStore.BUILT_IN) {
+                            Prefs.skinId = info.id
+                        } else {
+                            pendingUse = info.id
+                            if (d?.running != true) SkinStore.download(context, info.id)
+                        }
+                    }
                     .background(Color.White.copy(alpha = 0.03f))
                     .border(if (current == info.id) 2.dp else 1.dp, if (current == info.id) skin.accent else skin.accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
                     .padding(12.dp),
@@ -162,8 +186,14 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                                 }
                             }
                         }
-                        else -> Chip(if (d?.error != null) "Try again" else "Download", false) { SkinStore.download(context, info.id) }
+                        else -> Chip(if (d?.error != null) "Try again" else "Download", false) {
+                            if (onboarding) pendingUse = info.id
+                            SkinStore.download(context, info.id)
+                        }
                     }
+                }
+                if (pendingUse == info.id && d?.running == true) {
+                    Text("Will be used when ready", color = skin.textDim, fontSize = 11.sp, fontFamily = skin.body)
                 }
                 val err = d?.error
                 if (err != null && d?.running != true) {

@@ -2,6 +2,10 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.5.2
+- **Fixed first-run setup:** you can now choose any room (not only Midnight). Tap a room's card to use it; one that isn't downloaded yet is fetched and put into use when ready, and the button reads "Continue with <room>". Setup also resumes at the step you reached.
+- Salon Deco, Kissa, The Study and Noir Marble are listed even before the online catalogue loads.
+
 ## What's new in v0.5.1
 - **Hearing safety for the DAC volume (Direct).** The volume keys and any system volume request now move the DAC one small step (about 2 dB) at a time, measured from the DAC's real current level, so the DAC's own buttons are respected. A system request can never jump the level. Upward steps are rate-limited.
 - **Volume ceiling,** default 60% (about 24 dB below the DAC's maximum), adjustable in the output panel: 50, 60, 75, 90 or 100%.

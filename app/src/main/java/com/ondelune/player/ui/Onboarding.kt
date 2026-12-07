@@ -117,7 +117,13 @@ enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF }
 fun Onboarding(state: AppState, granted: Boolean, onAskPermission: () -> Unit, onFinish: () -> Unit) {
     val skin = LocalSkin.current
     val context = LocalContext.current
-    var step by remember { mutableStateOf(if (granted) OnboardStep.SOURCE else OnboardStep.PERMISSION) }
+    var step by remember {
+        val saved = runCatching { OnboardStep.valueOf(Prefs.onboardStep) }.getOrNull()
+        mutableStateOf(saved ?: if (granted) OnboardStep.SOURCE else OnboardStep.PERMISSION)
+    }
+    // Remember the step, so changing the room (which reloads the theme) or leaving the app never sends
+    // the listener back to the start of setup.
+    LaunchedEffect(step) { Prefs.onboardStep = step.name }
     LaunchedEffect(granted) { if (granted && step == OnboardStep.PERMISSION) step = OnboardStep.SOURCE }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
