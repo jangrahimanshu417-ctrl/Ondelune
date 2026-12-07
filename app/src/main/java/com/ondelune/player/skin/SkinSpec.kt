@@ -56,20 +56,39 @@ data class UnfoldedSpec(
     val volume: VolumeSpec? = null,
 )
 
-/** One lower-panel art: the image and the line where sleeves stand ([baseY]) or the crate rim ([rimY]). */
-data class LowerArt(val image: String, val baseY: Float = 0.62f, val rimY: Float = 0.66f)
+/**
+ * One lower-panel art (1536x416, no sleeves, wires or lamps; the app draws those). Every value is a
+ * fraction of the strip height; only the ones of its style are meaningful:
+ * - shelf, glass: [baseY], the line the sleeves stand on;
+ * - gallery: [railY], the picture rail the sleeves hang from;
+ * - drawer: [floorTop] and [floorBottom], the velvet floor, and [frontY], where the drawer front begins;
+ * - carousel: [baseY], the gold arc's lowest point (at the centre), and [arcRise], how much higher it
+ *   is at the art's left and right edges: y(x) = baseY - arcRise * (2x/w - 1)^2.
+ */
+data class LowerArt(
+    val image: String,
+    val baseY: Float = 0.62f,
+    val railY: Float = 0.20f,
+    val floorTop: Float = 0.16f,
+    val floorBottom: Float = 0.718f,
+    val frontY: Float = 0.72f,
+    val arcRise: Float = 0.06f,
+)
 
 data class LowerSpec(
+    val gallery: LowerArt = LowerArt("lower_gallery.webp", railY = 0.20f),
+    val drawer: LowerArt = LowerArt("lower_drawer.webp", floorTop = 0.16f, floorBottom = 0.718f, frontY = 0.72f),
+    val carousel: LowerArt = LowerArt("lower_carousel.webp", baseY = 0.62f, arcRise = 0.06f),
     val shelf: LowerArt = LowerArt("lower_shelf.webp", baseY = 0.62f),
-    val crate: LowerArt = LowerArt("lower_crate.webp", rimY = 0.66f),
-    val tabletop: LowerArt = LowerArt("lower_tabletop.webp", baseY = 0.62f),
     val glass: LowerArt = LowerArt("lower_glass.webp", baseY = 0.62f),
 ) {
+    /** The art of a lower style; an unknown style gets the Gallery Rail. */
     fun forStyle(style: String): LowerArt = when (style) {
-        "crate" -> crate
-        "tabletop" -> tabletop
+        "drawer" -> drawer
+        "carousel" -> carousel
+        "shelf" -> shelf
         "glass" -> glass
-        else -> shelf
+        else -> gallery
     }
 }
 
@@ -169,10 +188,12 @@ data class SkinSpec(
             }
             val lo = o.optJSONObject("lower")
             val fl = fb.lower
+            // The retired "crate" and "tabletop" entries of older packs are ignored.
             val lower = if (lo == null) fl else LowerSpec(
+                gallery = lowerArt(lo.optJSONObject("gallery"), fl.gallery),
+                drawer = lowerArt(lo.optJSONObject("drawer"), fl.drawer),
+                carousel = lowerArt(lo.optJSONObject("carousel"), fl.carousel),
                 shelf = lowerArt(lo.optJSONObject("shelf"), fl.shelf),
-                crate = lowerArt(lo.optJSONObject("crate"), fl.crate),
-                tabletop = lowerArt(lo.optJSONObject("tabletop"), fl.tabletop),
                 glass = lowerArt(lo.optJSONObject("glass"), fl.glass),
             )
             val co = o.optJSONObject("cover")
@@ -283,10 +304,18 @@ data class SkinSpec(
 
         private fun lowerArt(o: JSONObject?, def: LowerArt): LowerArt {
             if (o == null) return def
+            val image = o.optString("image", def.image).trim()
+                .takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: def.image
+            val floorTop = f(o, "floorTop", def.floorTop).coerceIn(0.02f, 0.7f)
+            val floorBottom = f(o, "floorBottom", def.floorBottom).coerceIn(floorTop + 0.15f, 0.95f)
             return LowerArt(
-                image = o.optString("image", def.image).trim().ifBlank { def.image },
+                image = image,
                 baseY = f(o, "baseY", def.baseY).coerceIn(0.2f, 0.95f),
-                rimY = f(o, "rimY", def.rimY).coerceIn(0.2f, 0.95f),
+                railY = f(o, "railY", def.railY).coerceIn(0.03f, 0.6f),
+                floorTop = floorTop,
+                floorBottom = floorBottom,
+                frontY = f(o, "frontY", def.frontY).coerceIn(floorBottom - 0.05f, 0.97f),
+                arcRise = f(o, "arcRise", def.arcRise).coerceIn(0f, 0.25f),
             )
         }
 

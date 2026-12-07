@@ -9,15 +9,16 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "preview.webp"
       ],
-      "sizeBytes": 876392
+      "sizeBytes": 793453
     },
     {
       "id": "studio",
@@ -26,16 +27,17 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "vol_sprite.png",
         "preview.webp"
       ],
-      "sizeBytes": 912502
+      "sizeBytes": 893251
     },
     {
       "id": "gramophone",
@@ -44,16 +46,17 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "vol_sprite.png",
         "preview.webp"
       ],
-      "sizeBytes": 1155508
+      "sizeBytes": 1102826
     },
     {
       "id": "salon",
@@ -62,15 +65,16 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "preview.webp"
       ],
-      "sizeBytes": 782658
+      "sizeBytes": 723704
     },
     {
       "id": "kissa",
@@ -79,15 +83,16 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "preview.webp"
       ],
-      "sizeBytes": 821174
+      "sizeBytes": 729607
     },
     {
       "id": "study",
@@ -96,15 +101,16 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1103451
+      "sizeBytes": 1009671
     },
     {
       "id": "noir",
@@ -113,15 +119,16 @@
       "files": [
         "skin.json",
         "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
         "lower_shelf.webp",
-        "lower_crate.webp",
-        "lower_tabletop.webp",
         "lower_glass.webp",
         "cover_backdrop.webp",
         "cover_tonearm.webp",
         "preview.webp"
       ],
-      "sizeBytes": 875807
+      "sizeBytes": 812772
     }
   ]
 }

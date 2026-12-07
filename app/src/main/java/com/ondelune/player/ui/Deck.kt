@@ -33,7 +33,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class DeckEvent { LIFT, DROP, SWAP, LAMP }
+enum class DeckEvent { LIFT, DROP, LAMP }
 
 val LAMP_WARMTHS = listOf(Color(0xFFFFB35C), Color(0xFFFF9E4A), Color(0xFFA9C4FF))
 
@@ -54,8 +54,11 @@ class DeckMotion {
     var tiltX by mutableFloatStateOf(0f)
     var tiltY by mutableFloatStateOf(0f)
     var time by mutableFloatStateOf(0f)
-    /** The record-change animation (four styles); see [RecordChange]. */
+    /** The track change, a quiet dissolve; see [RecordChange]. */
     val change = RecordChange()
+
+    /** Set by a track change: the arm glides to its new groove at the slight lift instead of hopping. */
+    var calmTravel = false
 
     /** Where the current track starts within its album, and the album's length, for the arm's band. */
     var albumStartMs = 0L
@@ -72,16 +75,17 @@ class DeckMotion {
     var restForced = false
     var onEvent: ((DeckEvent) -> Unit)? = null
 
-    /** Starts the record change on a track change; the music has already moved on and never waits. */
-    fun startChange(style: String, outgoing: ImageBitmap?, sameAlbum: Boolean, reduceMotion: Boolean) {
-        change.start(style, outgoing, sameAlbum, reduceMotion)
-        change.computePose()
+    /** Starts the quiet dissolve on a track change; the music has already moved on and never waits. */
+    fun startChange(outgoing: ImageBitmap?) {
+        change.start(outgoing)
+        calmTravel = true
     }
 }
 
 private const val PLAY_SPEED = 200f // degrees per second: 33 1/3 rpm
+private const val CALM_LIFT = 0.3f
 
-/** Runs the physics: platter inertia, cue lever, tonearm travel, lamp and the swap timeline. */
+/** Runs the physics: platter inertia, cue lever, tonearm travel, lamp and the track-change timeline. */
 @Composable
 fun DeckDriver(
     motion: DeckMotion,
@@ -110,31 +114,26 @@ fun DeckDriver(
                 val dur = duration
                 motion.progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
 
-                // Record change timeline (it never touches playback).
+                // Track-change timeline (it never touches playback); the platter keeps turning through it.
                 val change = motion.change
                 change.advance(dt)
-                val pose = change.pose
+                val changeLift = change.armLift
 
                 // Platter
                 if (!motion.scrubbing) {
                     val target = when {
-                        pose.platterStop -> 0f
                         playing -> PLAY_SPEED
                         motion.eggActive -> 26f
                         else -> 0f
                     }
-                    val rate = when {
-                        target > motion.velocity -> if (change.active) 2.4f else 4.5f
-                        pose.platterStop -> 3.6f
-                        else -> 1.6f
-                    }
+                    val rate = if (target > motion.velocity) 4.5f else 1.6f
                     motion.velocity += (target - motion.velocity) * (1f - exp(-dt * rate))
                     if (abs(motion.velocity) < 0.4f && target == 0f) motion.velocity = 0f
                     motion.rotation = (motion.rotation + motion.velocity * dt) % 360f
                 }
 
                 // Tonearm: across the whole album, so the next track on the same record is further in.
-                val wantRest = !media || finished || motion.restForced || pose.armRest
+                val wantRest = !media || finished || motion.restForced
                 val albumTotal = motion.albumTotalMs
                 val live = if (albumTotal > 0L && dur > 0) {
                     ((motion.albumStartMs + pos + motion.scrubOffsetMs).toFloat() / albumTotal).coerceIn(0f, 1f)
@@ -151,9 +150,13 @@ fun DeckDriver(
                 val gap = abs(target - motion.armPos)
                 val travel = gap > 0.015f
                 val atRest = motion.armPos < -0.9f && target < -0.9f
+                // After a track change the arm only lifts slightly and glides to the new groove (no hop).
+                if (motion.calmTravel && (wantRest || motion.scrubbing || (!travel && !change.active))) motion.calmTravel = false
+                val calm = motion.calmTravel
                 val liftTarget = when {
+                    calm && travel -> CALM_LIFT
                     travel -> 1f
-                    pose.armLift > 0f && !wantRest -> pose.armLift
+                    changeLift > 0f && !wantRest -> changeLift
                     atRest || wantRest -> 0f
                     playing -> 0f
                     else -> 1f
@@ -164,6 +167,10 @@ fun DeckDriver(
                 motion.armLift = (motion.armLift + motion.liftVel * dt).coerceIn(0f, 1.08f)
                 if (!travel) {
                     motion.armPos += (target - motion.armPos) * (1f - exp(-dt * 10f))
+                } else if (calm && motion.armLift > CALM_LIFT * 0.6f) {
+                    val step = (target - motion.armPos) * (1f - exp(-dt * 5.5f))
+                    val maxStep = 1.8f * dt
+                    motion.armPos += step.coerceIn(-maxStep, maxStep)
                 } else if (motion.armLift > 0.75f) {
                     val step = (target - motion.armPos) * (1f - exp(-dt * 3.4f))
                     val maxStep = 1.6f * dt

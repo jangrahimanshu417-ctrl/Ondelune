@@ -299,7 +299,7 @@ fun LookOverlay(
                         }
                     }
                 } else {
-                    val labels = listOf("Shelf", "Crate", "Tabletop", "Glass")
+                    val labels = Prefs.LOWER_LABELS
                     Prefs.LOWER_STYLES.forEachIndexed { i, id ->
                         Chip(labels[i], id == lower) {
                             view.haptic(HapticFeedbackConstants.CLOCK_TICK)

@@ -2,6 +2,20 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.5
+- **Studio path for every Android output** (phone speaker, Bluetooth, wired, a USB DAC when not Direct). Ondelune decodes with FFmpeg in full resolution, resamples once with its own HQ resampler (polyphase Kaiser sinc, flat to 0.91 × Nyquist, ≥ 120 dB stopband, measured THD+N about −149 dB) to Android's own mixer rate for the route (so the mixer never resamples a second time), and hands Android 32-bit float, so 24-bit files are not truncated. Matching rates pass untouched. An EQ boost gets automatic headroom (it can never clip); a safety limiter only acts above 0 dBFS. Fades are a smooth gain inside Ondelune; the player volume stays at 100% and volume stays with the phone. The phone's own decoders are never asked for float.
+- **Classic 16-bit (compatibility)** in the output panel keeps v0.4.1's integer chain. If Studio cannot start, Ondelune switches to Classic by itself and says so in the panel and the Sound report.
+- **A truthful line**, e.g. "FLAC 16-bit · 44.1 kHz → Ondelune HQ resampler → 48 kHz float → Android mixer → Phone speaker". The output panel and the Sound report show the engine, decoder, input, output rate, resampler, EQ pre-gain and the route.
+- **One-time tips:** the best Bluetooth codec settings (LDAC, 990 kbps) and, on the speaker, turning off Dolby Atmos and Adapt Sound for fair comparisons.
+- **One calm track change:** every change is a quiet dissolve: the arm lifts a touch, the label and the groove sheen cross-fade over about 700 ms while the platter turns, and the arm settles. Fast skips retarget the fade; the music never waits. The *Record change* setting is gone.
+- **A sleek seek line** on the seam under the tabletop: a 1 px line with tiny times; touch it and it grows to 2 dp with a glowing thumb and a preview time. Tap anywhere to seek, or drag and release. Vertical swipes still open the crate.
+- **Five lower-panel styles:** **Gallery Rail** (new, the default: sleeves hang on fine wires under brass picture lights and swing gently as you swipe), **Velvet Drawer** (new: velvet slots, the centre sleeve lifts with its record peeking out), **Carousel** (new: sleeves stand on a gold arc, turned in perspective, mirrored below), **Shelf** and **Smoked glass**; Crate and Tabletop are retired (a saved choice becomes Gallery Rail).
+
+## What was new in v0.4.1
+- **Fixed: distorted 16-bit playback** on the speaker, earphones and the DAC. The phone's built-in decoders returned bad float audio for 16-bit files. The Android path now uses the proven 16-bit integer chain, and Ondelune Direct decodes with FFmpeg (exact for 16- and 24-bit sources).
+- Direct now uses one DAC format for everything: the widest 24/32-bit setting, with 16-bit samples placed bit-exactly inside it.
+- Earlier safe-start chime answers are reset once, so the check runs again on the new format.
+
 ## What's new in v0.4
 
 - **Ondelune Direct — our own USB audio driver,** like HiBy's USB Exclusive. Ondelune claims the DAC, reads its UAC1/UAC2 descriptors, sets its clock to each file's own rate (44.1 and 48 kHz families up to 384 kHz), reads it back, and streams isochronous USB itself from a small native library. Samples are packed exactly (float from an N-bit file becomes round(f × 2^(N−1)), left-justified, little-endian) with no resampling, gain, dither, EQ, fades or limiter. Volume is the DAC's own hardware volume, from the deck's control and the phone's volume keys.
@@ -10,17 +24,17 @@
 - **Connect like HiBy.** Plug in the DAC and Android asks "Open Ondelune to handle …?". Ondelune then shows a small card: *Play direct · purest* or *Use Android*, every time.
 - **A truthful signal path** in the output panel, e.g. "FLAC 24-bit · 96 kHz → Dawn Pro 2 · 24-bit · 96 kHz · untouched", built only from values the DAC read back, plus live counters (underruns, URB errors, feedback). A clean session shows 0 underruns and 0 errors.
 - **Sound report** (output panel and rear panel): the phone, the DAC's descriptors, rates, volume range, chosen alt setting, the file, the path, counters, errors and Android's mixer list, copied as text and ready to share.
-- **Android path:** float output when the EQ is flat, so hi-res files keep their bits; the 16-bit EQ chain when the EQ is on.
-- **Seek hairline** above the transport (and on the Record and Sleeve cover styles): faint until touched, then a 2 dp line with a glowing thumb and live time; it seeks on release.
+- **Android path:** float output when the EQ is flat, so hi-res files keep their bits; the 16-bit EQ chain when the EQ is on. (v0.5: replaced by the Studio path.)
+- **Seek hairline** above the transport (and on the Record and Sleeve cover styles): faint until touched, then a 2 dp line with a glowing thumb and live time; it seeks on release. (v0.5: moved to the seam as the seek line.)
 - **Playing from.** Start an album, a playlist or a smart list and the shelf shows just its tracks, in play order (shuffle included), under an engraved "Playing from · …" tag. Tap the tag to see the whole library again; it survives restarts.
-- **Record change, four ways** (rear panel → Look → Record change, with a live preview): *Butler's hand* (default: the record glides into the record box and the next one comes out), *Sleeve swap*, *Changer drop* and *Quiet dissolve*. About 2 s each, never delaying the music. On the same album the record stays and only the arm moves in; fast skips shorten the motion; with Android's *Remove animations* it falls back to Quiet dissolve.
+- **Record change, four ways.** (v0.5: only the quiet dissolve remains.)
 - **Opus** (`.opus` and Opus in `.ogg`) files are found and play.
 - **The 70s Walnut skin was retired.** If you used it, Ondelune switches to Midnight and deletes its downloaded files.
 
 ### How Direct works
 1. Choose *Play direct* on the connect card (or *Direct* in the output panel). Ondelune claims the DAC's audio interfaces, so Android and other apps stop using it until you choose *Use Android* or unplug it.
 2. For each track Ondelune picks the best alt setting (a 32-bit slot for hi-res; an exact 16-bit alt for 16-bit files when there is one), sets and reads back the clock, and streams. Same-format tracks stay gapless; a change of rate or format drains, pads with silence and re-locks the DAC.
-3. A track the DAC cannot play at its own rate is never resampled: it plays through Android with a clear note, and Direct comes back for the next track.
+3. A track the DAC cannot play at its own rate is never resampled in Direct: it plays through the Android path (v0.5: the Studio path) with a clear note, and Direct comes back for the next track.
 4. Asynchronous DACs are followed through their feedback endpoint, with about 12 ms of URBs in flight, a 500 ms ring buffer, an urgent-audio streaming thread and a partial wake lock while streaming.
 
 ## What was new in v0.3
@@ -29,7 +43,7 @@
 - **Studio replaces DJ.** A calm brushed-steel studio deck with a real fader. If you used the DJ skin, Ondelune switches you to Studio and fetches it.
 - **The record box opens the crate.** Tap the record box on the tabletop: it gives a soft tick, a warm glow lifts along its lid and the crate grows out of it. Swiping up still works everywhere, and the cover screen keeps swipe-up. Skins without a box get a small one drawn in code at the tabletop's right.
 - **A volume control on every deck.** Each skin has its own: a **dial** (Midnight, Modern) you turn with a circular drag, a **fader** (Studio) you slide, or a **crank** (Gramophone) you wind. A fine tick scale glows around it while you touch it, a quiet number shows the level, and every step clicks softly. It moves Android's media volume, never the samples, so bit-perfect output stays bit-perfect; the volume keys keep it in sync.
-- **A new lower panel.** The deck takes the top 70% of the unfolded screen and the lower panel the rest: **Shelf**, **Crate**, **Tabletop** or **Glass**, each a solid piece of the skin's art. Sleeves stand on it with soft contact shadows (and a faint reflection on Tabletop and Glass); in Crate they sink behind the rim and the current one rises.
+- **A new lower panel.** The deck takes the top 70% of the unfolded screen and the lower panel the rest: **Shelf**, **Crate**, **Tabletop** or **Glass**, each a solid piece of the skin's art. Sleeves stand on it with soft contact shadows (and a faint reflection on Tabletop and Glass); in Crate they sink behind the rim and the current one rises. (v0.5: Crate and Tabletop are replaced by Gallery Rail, Velvet Drawer and Carousel.)
 - **Look preview.** Pinch the deck with two fingers (or use *Look* on the rear panel's Look tab). The screen shrinks to a card: swipe it to try skins live, tap a chip for the shelf (unfolded) or the cover style (cover screen), tap the card to keep, tap outside or press Back to go back to what you had. Skins you have not downloaded show a small arrow; tap to fetch and apply.
 - **Choose your shelf** is a new last step of the first-run setup.
 - **Four cover-screen styles:** *Record* (a huge top-down record with the cover as its label), *Sleeve* (the default: the record slides out of a full-width sleeve, further while it plays), *Tonearm* (a macro of the skin's tonearm with three thin controls) and *Liner notes* (a small spinning record above typeset liner notes, including the real stream format such as `FLAC · 24-BIT · 96 KHZ`). All keep the same gestures.
@@ -74,8 +88,7 @@ Playlist matching tries, in order: the exact file path or content URI, the file 
 
 ### Sound
 - **Ondelune Direct** and **Android** paths (since v0.4; the old Bit-perfect/Enhanced switch is gone), with an Output panel that explains what reaches the DAC and why.
-- **Android path only:** a 10-band graphic EQ, a parametric EQ with up to ten bands and a pre-amp, AutoEQ `ParametricEQ.txt` import, soft-clip protection and a gentle fade between songs. In Direct every tool is bypassed and the samples pass through untouched.
-- **Hi-res float path (experimental, off by default):** see the limits below.
+- **Android path only:** a 10-band graphic EQ, a parametric EQ with up to ten bands and a pre-amp, AutoEQ `ParametricEQ.txt` import, automatic pre-gain headroom and a gentle fade between songs. In Direct every tool is bypassed and the samples pass through untouched.
 
 ### Lyrics
 Sidecar `.lrc` or `.txt` files first, then [LRCLIB](https://lrclib.net) on Wi-Fi (can be turned off). Synced lines glow one by one on the back of the dust cover; tap a line to jump there.
@@ -95,7 +108,7 @@ Midnight is built in. More are downloaded on demand from this repository; any id
 
 The app fetches them from `https://raw.githubusercontent.com/jangrahimanshu417-ctrl/Ondelune/main/skins/`, so **the repository must stay public and the branch must be `main`**. The constant is `SkinStore.BASE_URL`.
 
-Each pack is a folder with `skin.json` (schema v2), `plate_unfolded.webp` (square room with an empty platter, only the arm's pivot tower, the lamp, the record box and the volume control), `lower_shelf.webp`, `lower_crate.webp`, `lower_tabletop.webp`, `lower_glass.webp` (1536×416 lower-panel art), `cover_backdrop.webp` and `cover_tonearm.webp` (1024×1536), `vol_sprite.png` (only for fader and crank skins: the moving part on transparency) and `preview.webp` (512×512). `skins/index.json` lists the packs and their files (`sizeBytes` are recomputed after the art is merged). Only `skin.json` and `plate_unfolded.webp` are required; any other missing file is drawn in code. Old v1 packs still load.
+Each pack is a folder with `skin.json` (schema v2), `plate_unfolded.webp` (square room with an empty platter, only the arm's pivot tower, the lamp, the record box and the volume control), `lower_gallery.webp`, `lower_drawer.webp`, `lower_carousel.webp`, `lower_shelf.webp`, `lower_glass.webp` (1536×416 lower-panel art with no sleeves, wires or lamps; `skin.json` gives each style's lines as fractions of the strip height: `railY`; `floorTop`, `floorBottom`, `frontY`; `baseY` and `arcRise`), `cover_backdrop.webp` and `cover_tonearm.webp` (1024×1536), `vol_sprite.png` (only for fader and crank skins: the moving part on transparency) and `preview.webp` (512×512). `skins/index.json` lists the packs and their files (`sizeBytes` are recomputed after the art is merged). Only `skin.json` and `plate_unfolded.webp` are required; any other missing file is drawn in code. Old v1 packs still load.
 
 Art locations:
 - `app/src/main/assets/skins/midnight/` — Midnight's `plate_unfolded.webp`, `plate_cover.webp`, `preview.webp` and `skin.json`
@@ -115,7 +128,7 @@ The mechanical sounds and the music box are generated by `tools/gen_sounds.py` (
 
 ## Known limits
 
-- **Fade, not crossfade.** Songs fade out and the next fades in; they never overlap.
+- **Fade, not crossfade.** Songs fade out and the next fades in; they never overlap. Pausing has no extra fade of its own (Android ramps the pause).
 - **Direct needs a UAC1 or UAC2 DAC with a PCM Type I stereo output.** DACs without a feature-unit volume are set with their own buttons. MP3/AAC end padding is not trimmed in Direct (a few milliseconds of decoder silence between lossy tracks).
 - **The deck's volume control** moves the DAC's hardware volume in Direct and Android's media volume on the Android path.
 - **Playlist files outside Android's media index** (for example `.xspf` or `.pls` in a folder Android does not scan) are only found in folders you added with *Add a folder*.
@@ -126,6 +139,6 @@ The mechanical sounds and the music box are generated by `tools/gen_sounds.py` (
 
 ## Building
 
-Push this folder to the `main` branch of the public GitHub repository. **GitHub Desktop is the easiest way:** *File → Add local repository…* (or clone the repository and copy this folder's contents into it), review the changes, write a short summary such as "v0.4", press *Commit to main*, then *Push origin*. Make sure deleted files (for example `BitPerfectController.kt` and the old `skins/walnut/` folder) show up as deletions and are pushed too. The workflow in `.github/workflows/build.yml` installs NDK 27.2.12479018 and CMake 3.22.1, fetches the fonts and builds a debug APK (arm64-v8a only); download it from the run's Artifacts section.
+Push this folder to the `main` branch of the public GitHub repository. **GitHub Desktop is the easiest way:** *File → Add local repository…* (or clone the repository and copy this folder's contents into it), review the changes, write a short summary such as "v0.4", press *Commit to main*, then *Push origin*. Make sure deleted files (for v0.5: `app/src/main/java/com/ondelune/player/ui/SeekHairline.kt`) show up as deletions and are pushed too. The workflow in `.github/workflows/build.yml` installs NDK 27.2.12479018 and CMake 3.22.1, fetches the fonts and builds a debug APK (arm64-v8a only); download it from the run's Artifacts section.
 
 No signing keys or secrets are used. Each build is signed with a temporary debug key, so uninstall the previous build before installing a new one.

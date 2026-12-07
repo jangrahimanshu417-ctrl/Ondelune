@@ -11,15 +11,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -169,12 +165,6 @@ fun RoomDeck(
                     200f
                 }
                 val label = skin.accent.shade(0.35f)
-                val recordLayer = Paint()
-                val box = geo.recordBox
-                val lidY = box.top + box.height * 0.16f
-                val boxScale = (box.width * 0.40f / geo.recRx).coerceIn(0.12f, 0.6f)
-                val boxTarget = Offset(box.center.x, lidY - geo.recRx * boxScale * ySquash * 0.55f)
-                val sleeveTarget = Offset(size.width * 0.5f, size.height + geo.recRy * 1.3f)
                 onDrawBehind {
                     if (plate != null) drawPlate(plate, geo.fit) else drawProceduralRoom(geo, spec.palette, metal)
                     if (plate == null || !geo.hasRecordBox) drawProceduralRecordBox(geo.recordBox, spec.palette)
@@ -182,86 +172,24 @@ fun RoomDeck(
                     val lampI = motion.lampOn * motion.sleepDim * (0.62f + 0.2f * motion.breath()) * (1f - motion.eggAlpha * 0.85f)
                     if (glow != null && lamp != null) drawLampGlow(lamp, geo.lampR * 2.6f, glow, lampI)
                     if (spec.strobeDots) drawStrobe(geo.center, geo.platRx * 0.985f, ySquash, motion.rotation, motion.velocity)
+                    // The quiet dissolve: the leaving label and the groove sheen cross-fade while the platter turns.
                     val change = motion.change
-                    val changeT = change.t
-                    val p = change.pose
-                    val lampStrength = if (lamp != null) lampI * 0.9f else 0.25f
-                    val sheenAngle = 32f + motion.tiltX * 14f
-                    val swapping = changeT < 1f && !change.sameAlbum
-                    if (swapping && change.style == ChangeStyle.CHANGER && p.underAlpha > 0.01f) {
-                        // Changer drop: the old record stays beneath and fades as the new one settles.
-                        drawRecord(
-                            cache = rec, rotation = motion.rotation, vinyl = vinyl, art = change.outArt, tint = tint,
-                            labelColor = label, ySquash = ySquash, sheenAngle = sheenAngle, lampAngle = lampAngle,
-                            lampStrength = lampStrength, alpha = p.underAlpha, layer = recordLayer,
-                        )
-                    }
-                    var offset = Offset.Zero
-                    var zoom = 1f
-                    var liftPx = 0f
-                    var clipBottom = Float.NaN
-                    if (swapping) {
-                        when (change.style) {
-                            ChangeStyle.BUTLER -> {
-                                val e = p.travel
-                                val sc = 1f + (boxScale - 1f) * e
-                                val arc = geo.recRy * 2.2f * kotlin.math.sin(Math.PI.toFloat() * e)
-                                val x = (boxTarget.x - geo.center.x) * e
-                                val y = (boxTarget.y - geo.center.y) * e - arc + p.hidden * geo.recRx * sc * ySquash * 1.7f
-                                offset = Offset(x, y)
-                                zoom = sc * (1f + 0.035f * p.lift)
-                                liftPx = p.lift * geo.recRx * 0.10f * (1f - e)
-                                if (e > 0.55f) clipBottom = lidY
-                            }
-                            ChangeStyle.SLEEVE -> {
-                                val e = p.travel
-                                offset = Offset((sleeveTarget.x - geo.center.x) * e, (sleeveTarget.y - geo.center.y) * e)
-                                zoom = 1f - 0.45f * e
-                                liftPx = p.lift * geo.recRx * 0.06f
-                            }
-                            ChangeStyle.CHANGER -> {
-                                liftPx = p.lift * geo.recRx * 0.55f
-                                zoom = 1f + 0.05f * p.lift
-                            }
-                        }
-                    }
-                    val drawMain = {
-                        drawRecord(
-                            cache = rec,
-                            rotation = motion.rotation,
-                            vinyl = vinyl,
-                            art = if (swapping && p.showOld) change.outArt else art,
-                            tint = tint,
-                            labelColor = label,
-                            ySquash = ySquash,
-                            sheenAngle = sheenAngle,
-                            lampAngle = lampAngle,
-                            lampStrength = lampStrength,
-                            offset = offset,
-                            zoom = zoom,
-                            lift = liftPx,
-                            shadowSoft = if (swapping) p.shadowSoft else 0f,
-                            shadowAlpha = if (swapping) p.shadowAlpha * (1f - 0.6f * p.travel) else 1f,
-                            squash = if (swapping) p.squash else 1f,
-                            overArt = if (swapping && change.style == ChangeStyle.DISSOLVE) change.outArt else null,
-                            overAlpha = if (swapping) p.crossfade else 0f,
-                            sheenAlpha = if (swapping) p.sheen else 1f,
-                            alpha = if (swapping) p.alpha else 1f,
-                            layer = recordLayer,
-                        )
-                    }
-                    if (!clipBottom.isNaN()) {
-                        clipRect(0f, 0f, size.width, clipBottom) { drawMain() }
-                    } else {
-                        drawMain()
-                    }
-                    if (swapping && change.style == ChangeStyle.BUTLER && p.travel > 0.55f) {
-                        // The lid edge in front of the slipping record.
-                        drawLine(
-                            Brush.horizontalGradient(listOf(Color.Transparent, skin.accentBright.copy(alpha = 0.35f), Color.Transparent), box.left, box.right),
-                            Offset(box.left, lidY), Offset(box.right, lidY), 1.2f * density,
-                        )
-                    }
+                    val fade = change.crossfade
+                    drawRecord(
+                        cache = rec,
+                        rotation = motion.rotation,
+                        vinyl = vinyl,
+                        art = art,
+                        tint = tint,
+                        labelColor = label,
+                        ySquash = ySquash,
+                        sheenAngle = 32f + motion.tiltX * 14f,
+                        lampAngle = lampAngle,
+                        lampStrength = if (lamp != null) lampI * 0.9f else 0.25f,
+                        overArt = if (fade > 0f) change.outArt else null,
+                        overAlpha = fade,
+                        sheenAlpha = change.sheen,
+                    )
                     if (motion.egg >= 0f) {
                         val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
                         drawInscription(geo.center, geo.recRx * 0.36f, ySquash, motion.rotation, INSCRIPTION, chars, motion.eggAlpha, skin.accentBright, paints.etch, paints.circle, skin.canvasDisplayItalic)

@@ -397,13 +397,12 @@ object DirectEngine {
                 a.frameBytes > 0 && a.maxPacket >= a.frameBytes && DirectFormat(a, rate, srcBits).family(vidPid) !in bad
         }
         if (cands.isEmpty()) return null
-        if (srcBits <= 16) {
-            cands.firstOrNull { it.bits == 16 && it.subslot == 2 }?.let { return it }
-        }
+        // v0.4.1: one proven format for everything. The widest alt setting (24/32-bit in a 4-byte slot)
+        // carries 16-bit samples left-justified, which is still bit-exact; the 16-bit alt is no longer used.
         return cands.sortedWith(
             compareByDescending<UsbAlt> { it.subslot == 4 }
-                .thenBy { it.bits - srcBits }
-                .thenBy { it.subslot },
+                .thenByDescending { it.bits }
+                .thenByDescending { it.subslot },
         ).first()
     }
 

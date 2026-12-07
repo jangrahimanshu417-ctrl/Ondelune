@@ -45,7 +45,7 @@ object SkinStore {
     /** Used when index.json cannot be read. Only [REQUIRED_FILES] must exist; the rest are optional art. */
     val DEFAULT_FILES = listOf(
         "skin.json", "plate_unfolded.webp",
-        "lower_shelf.webp", "lower_crate.webp", "lower_tabletop.webp", "lower_glass.webp",
+        "lower_gallery.webp", "lower_drawer.webp", "lower_carousel.webp", "lower_shelf.webp", "lower_glass.webp",
         "cover_backdrop.webp", "cover_tonearm.webp", "vol_sprite.png", "preview.webp",
     )
     private val REQUIRED_FILES = setOf("skin.json", "plate_unfolded.webp")

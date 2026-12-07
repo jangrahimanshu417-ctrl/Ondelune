@@ -42,13 +42,17 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ondelune.player.Prefs
+import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.audio.DirectEngine
+import com.ondelune.player.audio.OutputPath
+import com.ondelune.player.audio.RouteKind
 import com.ondelune.player.audio.SafePhase
 import com.ondelune.player.audio.SoundReport
 
 /**
- * Ondelune Direct's small cards, in the active theme: the DAC connect card, the safe-start chime
- * check and the Sound report offer after a failure. Notices become toasts.
+ * Ondelune's small cards, in the active theme: the DAC connect card, the safe-start chime check, the
+ * Sound report offer after a failure, and the one-time Bluetooth and phone speaker tips. Notices become toasts.
  */
 @Composable
 fun BoxScope.DirectOverlays(state: AppState) {
@@ -57,6 +61,8 @@ fun BoxScope.DirectOverlays(state: AppState) {
     val safe by DirectEngine.safeStart.collectAsState()
     val notice by DirectEngine.notice.collectAsState()
     val offer by DirectEngine.reportOffer.collectAsState()
+    val status by AudioBus.status.collectAsState()
+    val prefsVersion by Prefs.version.collectAsState()
 
     LaunchedEffect(notice) {
         val n = notice
@@ -133,6 +139,28 @@ fun BoxScope.DirectOverlays(state: AppState) {
             }
             GoldButton("Close") { DirectEngine.reportOffer.value = false }
         }
+    }
+
+    // One-time tips for the Android path, once something is playing and no other card is up.
+    val quiet = c == null && s == null && !offer && status.path == OutputPath.ANDROID && status.track != null
+    val btTip = quiet && status.routeKind == RouteKind.BLUETOOTH && prefsVersion >= 0 && Prefs.onboardingDone && !Prefs.btTipSeen
+    val speakerTip = quiet && !btTip && status.routeKind == RouteKind.SPEAKER && prefsVersion >= 0 && Prefs.onboardingDone && !Prefs.speakerTipSeen
+    ClassyCard(visible = btTip, onOutside = { Prefs.btTipSeen = true }) {
+        CardTitle("Bluetooth, at its best")
+        Spacer(Modifier.height(8.dp))
+        CardText(
+            "For the best Bluetooth sound, open Developer options → Bluetooth audio codec and choose LDAC (if your " +
+                "headphones support it), and set LDAC playback quality to 'Optimized for audio quality (990 kbps)'.",
+        )
+        Spacer(Modifier.height(18.dp))
+        GoldButton("Got it", filled = true) { Prefs.btTipSeen = true }
+    }
+    ClassyCard(visible = speakerTip, onOutside = { Prefs.speakerTipSeen = true }) {
+        CardTitle("The phone speaker")
+        Spacer(Modifier.height(8.dp))
+        CardText("Samsung's Dolby Atmos and Adapt Sound change the sound of every app; turn them off for a fair comparison.")
+        Spacer(Modifier.height(18.dp))
+        GoldButton("Got it", filled = true) { Prefs.speakerTipSeen = true }
     }
 }
 

@@ -13,11 +13,14 @@ import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
+/** The output Android routes media to: its kind, a display name and the device (null when unknown). */
+class AndroidRoute(val kind: RouteKind, val name: String, val device: AudioDeviceInfo?)
+
 /**
- * The Android path and the output status line.
+ * The Android path: route and rate detection for the Studio sink, and the output status line.
  *
  * Hearing safety: Ondelune never asks Android for a preferred mixer format any more. Any preference a
  * previous version left behind is cleared at service start and whenever a USB device appears, and the
@@ -62,7 +65,8 @@ object AndroidOutput {
         am = app.getSystemService(AudioManager::class.java)
         runCatching { am?.registerAudioDeviceCallback(callback, main) }
         scope.launch {
-            combine(AudioBus.path, DirectEngine.ui, AudioBus.track) { _, _, _ -> Unit }.collect { refresh() }
+            merge<Any?>(AudioBus.path, DirectEngine.ui, AudioBus.track, StudioControl.info, AudioBus.engineInUse, AudioBus.studioFallback)
+                .collect { refresh() }
         }
     }
 
@@ -97,18 +101,61 @@ object AndroidOutput {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_BLE_BROADCAST,
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_HEARING_AID,
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
         )
         for (type in priority) outs.firstOrNull { it.type == type }?.let { return it }
         return outs.firstOrNull()
     }
 
-    private fun label(device: AudioDeviceInfo?): String = when (device?.type) {
-        null, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "the phone speaker"
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired earphones"
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET -> "${device?.productName} (Bluetooth)"
-        else -> device?.productName?.toString() ?: "a USB device"
+    private fun kindOf(device: AudioDeviceInfo?): RouteKind = when (device?.type) {
+        null, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE -> RouteKind.SPEAKER
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL, AudioDeviceInfo.TYPE_AUX_LINE -> RouteKind.WIRED
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_BLE_BROADCAST, AudioDeviceInfo.TYPE_HEARING_AID -> RouteKind.BLUETOOTH
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY -> RouteKind.USB
+        else -> RouteKind.OTHER
+    }
+
+    private fun nameOf(device: AudioDeviceInfo?, kind: RouteKind): String {
+        val product = device?.productName?.toString()?.trim().orEmpty()
+        return when (kind) {
+            RouteKind.SPEAKER -> "Phone speaker"
+            RouteKind.WIRED -> "Wired earphones"
+            RouteKind.BLUETOOTH -> (product.ifEmpty { "Bluetooth audio" }) + " (Bluetooth)"
+            RouteKind.USB -> (product.ifEmpty { "USB audio" }) + " (USB)"
+            RouteKind.OTHER -> product.ifEmpty { "Android output" }
+        }
+    }
+
+    /** The output media plays to now (USB, then wired, Bluetooth / LE Audio, then the speaker). */
+    fun currentRoute(): AndroidRoute {
+        val d = activeOutput()
+        val kind = kindOf(d)
+        return AndroidRoute(kind, nameOf(d, kind), d)
+    }
+
+    /**
+     * The Studio sink's output rate: always the Android mixer's rate for the current route, so the mixer
+     * never resamples a second time. First AudioTrack.getNativeOutputSampleRate(STREAM_MUSIC), then
+     * Android's PROPERTY_OUTPUT_SAMPLE_RATE, then 48 kHz. The device's own rate list
+     * (AudioDeviceInfo.getSampleRates) is deliberately not used: a rate the mixer does not run at would be
+     * resampled twice. When [inRate] equals the result, nothing is resampled. Returns the rate and where it
+     * came from, for the output panel and the Sound report.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun studioTargetRate(inRate: Int, route: AndroidRoute): Pair<Int, String> {
+        val native = runCatching { android.media.AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC) }
+            .getOrNull()?.takeIf { it > 0 }
+        if (native != null) return native to "Android mixer rate for ${route.name} (AudioTrack native output rate)"
+        val prop = runCatching { am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE) }.getOrNull()
+            ?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+        if (prop != null) return prop to "Android's output sample rate property (the mixer reported no native rate)"
+        return 48000 to "assumed 48 kHz (Android reported no rate)"
     }
 
     /** The Android mixer's offered formats for the USB output, read-only, for the Sound report. */
@@ -156,21 +203,32 @@ object AndroidOutput {
             }
             return
         }
-        val out = activeOutput()
-        val usb = out != null && isUsb(out)
-        val name = label(out)
-        val left = track?.pathLabel()
+        val route = currentRoute()
+        val usb = route.kind == RouteKind.USB
+        val info = StudioControl.info.value
+        val classic = AudioBus.engineInUse.value == AndroidEngine.CLASSIC
+        val left = track?.pathLabel() ?: info?.let { "${it.inEncoding} · ${khz(it.inRate)}" }
+        val middle = when {
+            info == null -> if (classic) "16-bit (Classic)  →  Android mixer · may resample" else "Ondelune Studio  →  float  →  Android mixer"
+            info.engine == "Classic" -> "16-bit (Classic)  →  Android mixer · may resample"
+            info.resampling -> "Ondelune HQ resampler  →  ${khz(info.outRate)} float  →  Android mixer"
+            else -> "no resampling  →  float  →  Android mixer"
+        }
+        val line = (if (left != null) "$left  →  " else "") + middle + "  →  " + route.name
+        val fallback = AudioBus.studioFallback.value
         AudioBus.edit {
             it.copy(
                 path = OutputPath.ANDROID,
-                deviceName = name,
+                deviceName = route.name,
                 deviceIsUsb = usb,
                 directActive = false,
-                headline = "Android path",
-                reason = d.note ?: if (usb) "Android's mixer drives ${name}. Choose Direct for the purest sound." else "Playing through ${name}.",
-                signalLine = (if (left != null) "$left  →  " else "") + "Android mixer · may resample",
+                headline = if (classic) "Android path · Classic" else "Android path · Studio",
+                reason = d.note ?: fallback?.let { f -> "$f Ondelune switched to Classic 16-bit by itself." }
+                    ?: if (usb) "Android's mixer drives ${route.name}. Choose Direct for the purest sound." else "Playing through ${route.name}.",
+                signalLine = line,
                 track = track,
                 dacFormats = emptyList(),
+                routeKind = route.kind,
             )
         }
     }

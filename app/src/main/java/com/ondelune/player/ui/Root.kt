@@ -124,7 +124,6 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             when (e) {
                 DeckEvent.LIFT -> SoundFx.play(SoundFx.Kind.LIFT)
                 DeckEvent.DROP -> SoundFx.play(SoundFx.Kind.DROP)
-                DeckEvent.SWAP -> SoundFx.play(SoundFx.Kind.SLIDE)
                 DeckEvent.LAMP -> SoundFx.play(SoundFx.Kind.LAMP)
             }
         }
@@ -162,15 +161,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         val prev = lastMedia[0]
         val id = now.mediaId
         if (prev != null && id != null && prev != id) {
-            // The music has already started; the record change only plays over it.
-            val before = state.track(prev)
-            val after = state.track(id)
-            val sameAlbum = before != null && after != null && before.albumId == after.albumId
-            val reduceMotion = runCatching {
-                android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            }.getOrDefault(1f) == 0f
-            motion.startChange(Prefs.recordChange, art, sameAlbum, reduceMotion)
-            if (!sameAlbum) SoundFx.play(SoundFx.Kind.SLIDE, 1.1f)
+            // The music has already started; the quiet dissolve only plays over it, on every track change.
+            motion.startChange(art)
         }
         lastMedia[0] = id
     }

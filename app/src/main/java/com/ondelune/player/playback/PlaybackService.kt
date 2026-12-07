@@ -11,11 +11,12 @@ import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
@@ -25,13 +26,16 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.ondelune.player.MainActivity
+import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AndroidOutput
 import com.ondelune.player.audio.AudioBus
+import com.ondelune.player.audio.ClassicAudioSink
 import com.ondelune.player.audio.DirectEngine
-import com.ondelune.player.audio.EqEngine
-import com.ondelune.player.audio.EqProcessor
 import com.ondelune.player.audio.FormatProbe
+import com.ondelune.player.audio.IntegerOnlySink
 import com.ondelune.player.audio.OutputPath
+import com.ondelune.player.audio.StudioAudioSink
+import com.ondelune.player.audio.StudioControl
 import com.ondelune.player.audio.TrackFormat
 import com.ondelune.player.audio.UsbDirectAudioSink
 import com.ondelune.player.store.Store
@@ -53,11 +57,14 @@ import kotlin.math.roundToInt
 /**
  * Background playback with lock screen and notification controls.
  *
- * Two player builds, swapped with the same queue whenever the path changes:
+ * Three player builds, swapped with the same queue whenever the path changes (never for EQ changes):
  * - Ondelune Direct: [UsbDirectAudioSink] feeds our own USB driver. No EQ, no fades, no ReplayGain,
  *   sample-exact; the media session exposes the DAC's hardware volume as remote volume.
- * - Android: Android's mixer. Float output when the EQ is flat (hi-res keeps its bits), the 16-bit EQ chain
- *   when the EQ is on.
+ * - Studio (the Android path's default): [StudioAudioSink], float with Ondelune's HQ resampler to the
+ *   Android mixer's rate, the float EQ and fades, then Android's mixer.
+ * - Classic 16-bit (compatibility, or automatically when Studio cannot start): v0.4.1's integer chain.
+ * Direct and Studio decode with FFmpeg first; the phone's own decoders are a fallback that only ever
+ * delivers integer PCM. The player's own volume always stays at 1.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -66,8 +73,10 @@ class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var volumePlayer: DirectVolumePlayer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var builtKey = ""
-    private var builtPath = OutputPath.ANDROID
+    private enum class Kind { DIRECT, STUDIO, CLASSIC }
+
+    private var builtKind = Kind.STUDIO
+    private val builtPath: OutputPath get() = if (builtKind == Kind.DIRECT) OutputPath.DIRECT else OutputPath.ANDROID
     private var probeJob: Job? = null
     private var resumeAfterGate = false
     private var handledDecline = 0
@@ -84,6 +93,7 @@ class PlaybackService : MediaSessionService() {
     private var sleepGain = 1f
     private var fadingOut = false
     private var fadeInStart = 0L
+    private var fadeInFromContent = false
     private var sleepFadeStart = 0L
     private var currentAlbum: String? = null
 
@@ -107,15 +117,19 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun keyFor(path: OutputPath, flat: Boolean): String = if (path == OutputPath.DIRECT) "direct" else "android:$flat"
+    // The build depends only on the path and the Android engine, never on the EQ state.
+    private fun kindFor(path: OutputPath, engine: AndroidEngine, fallback: String?): Kind = when {
+        path == OutputPath.DIRECT && DirectEngine.isOpen -> Kind.DIRECT
+        engine == AndroidEngine.CLASSIC || fallback != null -> Kind.CLASSIC
+        else -> Kind.STUDIO
+    }
 
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
         // Hearing safety: a mixer preference left by v0.3 must not linger.
         AndroidOutput.clearAllMixerPreferences()
-        val startPath = if (AudioBus.path.value == OutputPath.DIRECT && DirectEngine.isOpen) OutputPath.DIRECT else OutputPath.ANDROID
-        val p = buildPlayer(startPath, EqEngine.flat.value)
+        val p = buildPlayer(kindFor(AudioBus.path.value, AudioBus.engine.value, AudioBus.studioFallback.value))
         player = p
 
         val openApp = PendingIntent.getActivity(
@@ -147,12 +161,9 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         scope.launch {
-            combine(AudioBus.path, EqEngine.flat) { path, flat ->
-                val direct = path == OutputPath.DIRECT && DirectEngine.isOpen
-                Pair(if (direct) OutputPath.DIRECT else OutputPath.ANDROID, flat)
-            }
+            combine(AudioBus.path, AudioBus.engine, AudioBus.studioFallback) { path, engine, fallback -> kindFor(path, engine, fallback) }
                 .distinctUntilChanged()
-                .collect { (path, flat) -> if (keyFor(path, flat) != builtKey) rebuild(path, flat) }
+                .collect { kind -> if (kind != builtKind) rebuild(kind) }
         }
         scope.launch {
             AudioBus.path.collect { applyVolume() }
@@ -204,22 +215,21 @@ class PlaybackService : MediaSessionService() {
         return wrapper ?: p
     }
 
-    private fun buildPlayer(path: OutputPath, eqFlat: Boolean): ExoPlayer {
-        val direct = path == OutputPath.DIRECT
-        val sink: AudioSink = when {
-            direct -> UsbDirectAudioSink(DefaultAudioSink.Builder(this).setEnableFloatOutput(true).build())
-            eqFlat -> DefaultAudioSink.Builder(this).setEnableFloatOutput(true).build()
-            else -> DefaultAudioSink.Builder(this)
-                .setAudioProcessors(arrayOf<AudioProcessor>(EqProcessor()))
-                .setEnableFloatOutput(false)
-                .build()
-        }
-
+    private fun buildPlayer(kind: Kind): ExoPlayer {
+        val direct = kind == Kind.DIRECT
+        // Never ask the phone's own decoders for float: on One UI their float output was distorted for
+        // 16-bit files. FFmpeg decodes first (its float is exact: 16-bit = s/32768, 24-bit = s/2^23); the
+        // MediaCodec fallback sees the sink through IntegerOnlySink, so it only ever delivers integer PCM.
         val service = this
-        val renderersFactory = RenderersFactory { handler, _, audioListener, _, _ ->
-            arrayOf<Renderer>(
-                MediaCodecAudioRenderer(service, MediaCodecSelector.DEFAULT, handler, audioListener, sink),
-            )
+        val renderersFactory: RenderersFactory = when (kind) {
+            Kind.DIRECT -> ffmpegFirst(UsbDirectAudioSink(DefaultAudioSink.Builder(this).setEnableFloatOutput(true).build()))
+            Kind.STUDIO -> ffmpegFirst(StudioAudioSink(this))
+            Kind.CLASSIC -> {
+                val sink: AudioSink = ClassicAudioSink(this)
+                RenderersFactory { handler, _, audioListener, _, _ ->
+                    arrayOf<Renderer>(MediaCodecAudioRenderer(service, MediaCodecSelector.DEFAULT, handler, audioListener, sink))
+                }
+            }
         }
 
         val p = ExoPlayer.Builder(this, renderersFactory)
@@ -236,13 +246,39 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         p.addListener(listener)
-        builtPath = path
-        builtKey = keyFor(path, eqFlat)
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                AudioBus.decoder.value = decoderName
+            }
+        })
+        builtKind = kind
+        AudioBus.decoder.value = null
+        if (direct) {
+            StudioControl.info.value = null
+        } else {
+            AudioBus.engineInUse.value = if (kind == Kind.CLASSIC) AndroidEngine.CLASSIC else AndroidEngine.STUDIO
+        }
+        StudioControl.leadMs = 0L
         return p
     }
 
+    private fun ffmpegFirst(sink: AudioSink): RenderersFactory {
+        val service = this
+        return RenderersFactory { handler, _, audioListener, _, _ ->
+            arrayOf<Renderer>(
+                FfmpegAudioRenderer(handler, audioListener, sink),
+                MediaCodecAudioRenderer(service, MediaCodecSelector.DEFAULT, handler, audioListener, IntegerOnlySink(sink)),
+            )
+        }
+    }
+
     /** The sink is fixed when a player is built, so switching it means a new player with the same queue. */
-    private fun rebuild(path: OutputPath, eqFlat: Boolean) {
+    private fun rebuild(kind: Kind) {
         val old = player ?: return
         val s = session ?: return
         val items = ArrayList<MediaItem>(old.mediaItemCount)
@@ -265,7 +301,7 @@ class PlaybackService : MediaSessionService() {
         val keptCounted = counted
         statId = -1L
 
-        val p = buildPlayer(path, eqFlat)
+        val p = buildPlayer(kind)
         p.repeatMode = repeat
         p.shuffleModeEnabled = shuffle
         if (items.isNotEmpty()) {
@@ -340,8 +376,10 @@ class PlaybackService : MediaSessionService() {
 
     private fun applyVolume() {
         val p = player ?: return
-        // Direct is sample-exact: the player's gain stays at 1 (the sink ignores it anyway).
-        p.volume = if (builtPath == OutputPath.DIRECT) 1f else (fadeGain * sleepGain).coerceIn(0f, 1f)
+        // The player's own volume always stays at 1. On the Android path, fades are a smooth float gain inside
+        // the sink; Direct is sample-exact and has none.
+        if (p.volume != 1f) p.volume = 1f
+        StudioControl.targetGain = if (builtPath == OutputPath.DIRECT) 1f else (fadeGain * sleepGain).coerceIn(0f, 1f)
     }
 
     // ---------- Statistics ----------
@@ -357,12 +395,15 @@ class PlaybackService : MediaSessionService() {
         if (statId >= 0 && (statId == previous || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
             Store.recordReplay(statId)
         }
-        if (fadingOut && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+        if (fadeInFromContent && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            // The fade-in already began when the written audio reached this song; let it run.
+        } else if (fadingOut && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
             fadeInStart = SystemClock.elapsedRealtime()
         } else {
             fadeGain = 1f
             fadeInStart = 0L
         }
+        fadeInFromContent = false
         fadingOut = false
         applyVolume()
 
@@ -423,10 +464,17 @@ class PlaybackService : MediaSessionService() {
                 if (dur > 0 && next != C.INDEX_UNSET) {
                     val nextAlbum = p.getMediaItemAt(next).mediaMetadata.albumTitle?.toString()
                     val sameAlbum = nextAlbum != null && nextAlbum == currentAlbum
-                    val remain = dur - p.currentPosition
-                    if (!sameAlbum && remain in 0..fadeMs) {
+                    // The sink is writing about leadMs ahead of what is heard; the fade follows the written audio.
+                    val remain = dur - p.currentPosition - StudioControl.leadMs
+                    if (!sameAlbum && remain in 1..fadeMs) {
                         fadingOut = true
                         fadeGain = (remain.toFloat() / fadeMs).coerceIn(0f, 1f)
+                    } else if (fadingOut && remain <= 0L) {
+                        // The written audio has reached the next song: its fade-in starts now, from silence.
+                        fadingOut = false
+                        fadeGain = 0f
+                        fadeInStart = now
+                        fadeInFromContent = true
                     } else if (fadingOut && remain > fadeMs) {
                         fadingOut = false
                         fadeGain = 1f
@@ -437,6 +485,7 @@ class PlaybackService : MediaSessionService() {
             fadeGain = 1f
             fadingOut = false
             fadeInStart = 0L
+            fadeInFromContent = false
         }
 
         val sleep = AudioBus.sleep.value

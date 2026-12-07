@@ -7,6 +7,15 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Where the music goes: our own USB driver (Direct) or Android's audio mixer. */
 enum class OutputPath { ANDROID, DIRECT }
 
+/**
+ * How the Android path is built: Studio (float, Ondelune's HQ resampler to Android's mixer rate) or
+ * Classic 16-bit (v0.4.1's integer chain, for compatibility).
+ */
+enum class AndroidEngine { STUDIO, CLASSIC }
+
+/** The kind of output Android is routing media to. */
+enum class RouteKind { SPEAKER, WIRED, BLUETOOTH, USB, OTHER }
+
 /** What we know about the file that is playing. */
 data class TrackFormat(
     val mime: String?,
@@ -74,6 +83,8 @@ data class OutputStatus(
     val signalLine: String = "Android mixer · may resample",
     val track: TrackFormat? = null,
     val dacFormats: List<String> = emptyList(),
+    /** Android path only: the route Android plays to. */
+    val routeKind: RouteKind = RouteKind.SPEAKER,
 )
 
 /** A running sleep timer. [endElapsed] is in SystemClock.elapsedRealtime() time; 0 for "end of album". */
@@ -100,6 +111,18 @@ object AudioBus {
     /** Set before a forced switch to Android (a detached DAC): the rebuilt player must start paused. */
     @Volatile
     var pauseOnNextRebuild: Boolean = false
+
+    /** The Android-path engine chosen in the output panel (saved in Prefs); Studio by default. */
+    val engine = MutableStateFlow(AndroidEngine.STUDIO)
+
+    /** Set when Studio failed to start; the service then builds Classic for the rest of the session. */
+    val studioFallback = MutableStateFlow<String?>(null)
+
+    /** The engine the Android-path player is actually built with (set by the service). */
+    val engineInUse = MutableStateFlow(AndroidEngine.STUDIO)
+
+    /** The name of the audio decoder in use, from Media3's analytics (Android path and Direct). */
+    val decoder = MutableStateFlow<String?>(null)
 
     /** Seconds of fade between tracks (Android path only). */
     val fadeSec = MutableStateFlow(0)

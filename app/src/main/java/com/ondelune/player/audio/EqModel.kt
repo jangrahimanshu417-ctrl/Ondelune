@@ -192,6 +192,44 @@ object EqMath {
         for (c in filters) sum += magnitudeDb(c, freq, fs)
         return sum
     }
+
+    /**
+     * The highest point of the combined curve (filters plus the user's pre-amp) in dB, from 10 Hz to just
+     * below Nyquist: a dense log sweep, every band's own centre, and a fine search around the sweep's peak.
+     */
+    fun peakDb(s: EqSettings, fs: Int): Double {
+        if (fs <= 0) return 0.0
+        val list = filters(s, fs)
+        val pre = preampDb(s)
+        val top = fs * 0.4995
+        val bottom = 10.0
+        val steps = 720
+        var best = Double.NEGATIVE_INFINITY
+        var bestF = bottom
+        for (i in 0..steps) {
+            val f = bottom * (top / bottom).pow(i / steps.toDouble())
+            val r = responseDb(list, pre, f, fs)
+            if (r > best) {
+                best = r
+                bestF = f
+            }
+        }
+        val ratio = (top / bottom).pow(1.0 / steps)
+        val lo = bestF / ratio
+        val hi = (bestF * ratio).coerceAtMost(top)
+        for (i in 0..48) {
+            val f = lo + (hi - lo) * i / 48.0
+            best = maxOf(best, responseDb(list, pre, f, fs))
+        }
+        val centres = ArrayList<Double>()
+        if (s.graphicOn) GRAPHIC_FREQS.forEach { centres += it.toDouble() }
+        if (s.paramOn) s.bands.forEach { if (it.enabled) centres += it.freq.toDouble() }
+        for (f in centres) if (f > 1.0 && f < top) best = maxOf(best, responseDb(list, pre, f, fs))
+        return best
+    }
+
+    /** Automatic pre-gain: minus the largest positive boost of the combined curve, so the EQ cannot clip. */
+    fun autoPreGainDb(s: EqSettings, fs: Int): Double = -maxOf(0.0, peakDb(s, fs))
 }
 
 object EqPresets {
@@ -254,12 +292,8 @@ object EqEngine {
     var snapshot: Snapshot = Snapshot(EqSettings(), 0)
         private set
 
-    /** True while the EQ changes nothing; the Android path then plays float so hi-res keeps its bits. */
-    val flat = kotlinx.coroutines.flow.MutableStateFlow(true)
-
     @Synchronized
     fun update(settings: EqSettings) {
         snapshot = Snapshot(settings, snapshot.version + 1)
-        flat.value = settings.isFlat()
     }
 }

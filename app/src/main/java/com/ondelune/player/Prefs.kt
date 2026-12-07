@@ -12,9 +12,14 @@ import org.json.JSONObject
 object Prefs {
     private lateinit var sp: SharedPreferences
 
-    val LOWER_STYLES = listOf("shelf", "crate", "tabletop", "glass")
+    /** The lower-panel styles in menu order; Gallery Rail is the default. */
+    val LOWER_STYLES = listOf("gallery", "drawer", "carousel", "shelf", "glass")
+    val LOWER_LABELS = listOf("Gallery Rail", "Velvet Drawer", "Carousel", "Shelf", "Smoked glass")
+    const val DEFAULT_LOWER = "gallery"
+
+    /** Lower styles that were retired in v0.5 (Crate, Tabletop); a saved one becomes the Gallery Rail. */
+    private val RETIRED_LOWER = setOf("crate", "tabletop")
     val COVER_STYLES = listOf("record", "sleeve", "tonearm", "liner")
-    val RECORD_CHANGES = listOf("butler", "sleeve", "changer", "dissolve")
 
     /** Skins that no longer exist; a saved choice falls back to Midnight. */
     val RETIRED_SKINS = setOf("walnut")
@@ -81,10 +86,18 @@ object Prefs {
             },
         )
 
-    /** Lower panel on the unfolded screen: "shelf", "crate", "tabletop" or "glass". */
+    /**
+     * Lower panel on the unfolded screen: one of [LOWER_STYLES]. A retired "crate" or "tabletop" (or any
+     * unknown value) reads as "gallery" and is rewritten once.
+     */
     var lowerStyle: String
-        get() = (sp.getString("lower_style", "shelf") ?: "shelf").takeIf { it in LOWER_STYLES } ?: "shelf"
-        set(value) = putString("lower_style", if (value in LOWER_STYLES) value else "shelf")
+        get() {
+            val raw = sp.getString("lower_style", null) ?: return DEFAULT_LOWER
+            if (raw in LOWER_STYLES) return raw
+            if (raw in RETIRED_LOWER) sp.edit().putString("lower_style", DEFAULT_LOWER).apply()
+            return DEFAULT_LOWER
+        }
+        set(value) = putString("lower_style", if (value in LOWER_STYLES) value else DEFAULT_LOWER)
 
     /** Cover-screen layout: "record", "sleeve", "tonearm" or "liner". */
     var coverStyle: String
@@ -96,10 +109,25 @@ object Prefs {
         get() = sp.getBoolean("find_playlists", true)
         set(value) = putBoolean("find_playlists", value)
 
-    /** How the record changes on the unfolded deck: "butler", "sleeve", "changer" or "dissolve". */
-    var recordChange: String
-        get() = (sp.getString("record_change", "butler") ?: "butler").takeIf { it in RECORD_CHANGES } ?: "butler"
-        set(value) = putString("record_change", if (value in RECORD_CHANGES) value else "butler")
+    /** The Android path's engine: "studio" (float, HQ resampler; the default) or "classic" (16-bit). */
+    var androidEngine: String
+        get() = if (sp.getString("android_engine", "studio") == "classic") "classic" else "studio"
+        set(value) = putString("android_engine", if (value == "classic") "classic" else "studio")
+
+    /** The one-time Bluetooth codec tip was shown. */
+    var btTipSeen: Boolean
+        get() = sp.getBoolean("bt_tip_seen", false)
+        set(value) = putBoolean("bt_tip_seen", value)
+
+    /** The one-time phone speaker tip (Dolby Atmos, Adapt Sound) was shown. */
+    var speakerTipSeen: Boolean
+        get() = sp.getBoolean("speaker_tip_seen", false)
+        set(value) = putBoolean("speaker_tip_seen", value)
+
+    /** One-time reset of the chime answers for the v0.4.1 decoder change. */
+    var directReset041: Boolean
+        get() = sp.getBoolean("direct_reset_041", false)
+        set(value) = putBoolean("direct_reset_041", value)
 
     /** DAC formats that passed the safe-start chime: "VID:PID:alt:bits/subslot". */
     var directTrusted: Set<String>

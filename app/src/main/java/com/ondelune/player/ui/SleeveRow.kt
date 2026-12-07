@@ -7,9 +7,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,11 +21,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -38,9 +44,10 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,52 +60,114 @@ import androidx.compose.ui.unit.dp
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.Track
 import com.ondelune.player.library.rememberAlbumArt
+import com.ondelune.player.skin.Palette
 import com.ondelune.player.store.Store
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** The Gallery Rail's largest pendulum swing, in degrees. */
+private const val MAX_SWING = 2f
 
 /** 0 when the item sits in the middle of the row, 1 when it is a full item away or more. */
 fun centerDistance(state: LazyListState, index: Int): Float {
     val info = state.layoutInfo
-    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return 1f
-    if (item.size <= 0) return 1f
+    val items = info.visibleItemsInfo
     val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
-    return (abs(item.offset + item.size / 2f - center) / item.size.toFloat()).coerceIn(0f, 1f)
+    for (i in items.indices) {
+        val item = items[i]
+        if (item.index != index) continue
+        if (item.size <= 0) return 1f
+        return (abs(item.offset + item.size / 2f - center) / item.size.toFloat()).coerceIn(0f, 1f)
+    }
+    return 1f
 }
 
-/** A small top-down record with the label art, for sleeves. */
-fun DrawScope.drawMiniRecord(center: Offset, r: Float, art: ImageBitmap?, label: Color) {
-    drawCircle(Color.Black.copy(alpha = 0.45f), r * 1.02f, center + Offset(r * 0.03f, r * 0.05f))
-    drawCircle(Brush.radialGradient(listOf(Color(0xFF1C1C1F), Color(0xFF070708)), center, r), r, center)
-    for (i in 0 until 8) drawCircle(Color.White.copy(alpha = 0.04f), r * (0.45f + 0.065f * i), center, style = Stroke(1f))
-    drawCircle(Color.White.copy(alpha = 0.10f), r, center, style = Stroke(1.2f))
-    val lr = r * 0.34f
-    if (art != null && art.isAlive()) {
-        val side = min(art.width, art.height)
-        clipPath(Path().apply { addOval(Rect(center, lr)) }) {
-            drawImage(
-                art,
-                srcOffset = IntOffset((art.width - side) / 2, (art.height - side) / 2),
-                srcSize = IntSize(side, side),
-                dstOffset = IntOffset((center.x - lr).roundToInt(), (center.y - lr).roundToInt()),
-                dstSize = IntSize((lr * 2).roundToInt(), (lr * 2).roundToInt()),
-                filterQuality = FilterQuality.Medium,
-            )
-        }
-    } else {
-        drawCircle(label, lr, center)
+/** The signed distance of an item's centre from the row's centre, in items of [pitch]; right is positive. */
+fun centerOffset(state: LazyListState, index: Int, pitch: Float): Float {
+    val info = state.layoutInfo
+    val items = info.visibleItemsInfo
+    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    for (i in items.indices) {
+        val item = items[i]
+        if (item.index == index) return (item.offset + item.size / 2f - center) / pitch.coerceAtLeast(1f)
     }
-    drawCircle(Color(0xFFCFCFD4), r * 0.025f, center)
+    return 4f
+}
+
+/** A small top-down record with the label art, behind a sleeve; brushes and the label clip are built once per size. */
+private fun Modifier.miniRecord(art: ImageBitmap?, label: Color): Modifier = drawWithCache {
+    val c = Offset(size.width / 2f, size.height / 2f)
+    val r = size.minDimension * 0.47f
+    val lr = r * 0.34f
+    val body = Brush.radialGradient(listOf(Color(0xFF1C1C1F), Color(0xFF070708)), c, r)
+    val labelClip = Path().apply { addOval(Rect(c, lr)) }
+    val groove = Stroke(1f)
+    val rim = Stroke(1.2f)
+    val shadowC = c + Offset(r * 0.03f, r * 0.05f)
+    val grooveC = Color.White.copy(alpha = 0.04f)
+    val rimC = Color.White.copy(alpha = 0.10f)
+    val img = art
+    val side = if (img != null) min(img.width, img.height) else 0
+    val srcOff = if (img != null) IntOffset((img.width - side) / 2, (img.height - side) / 2) else IntOffset.Zero
+    val dstOff = IntOffset((c.x - lr).roundToInt(), (c.y - lr).roundToInt())
+    val dstSize = IntSize((lr * 2).roundToInt().coerceAtLeast(1), (lr * 2).roundToInt().coerceAtLeast(1))
+    onDrawBehind {
+        drawCircle(Color.Black, r * 1.02f, shadowC, alpha = 0.45f)
+        drawCircle(body, r, c)
+        for (i in 0 until 8) drawCircle(grooveC, r * (0.45f + 0.065f * i), c, style = groove)
+        drawCircle(rimC, r, c, style = rim)
+        if (img != null && side > 0 && img.isAlive()) {
+            clipPath(labelClip) {
+                drawImage(img, srcOffset = srcOff, srcSize = IntSize(side, side), dstOffset = dstOff, dstSize = dstSize, filterQuality = FilterQuality.Medium)
+            }
+        } else {
+            drawCircle(label, lr, c)
+        }
+        drawCircle(Color(0xFFCFCFD4), r * 0.025f, c)
+    }
 }
 
 /**
- * The row of sleeves in the lower panel; the centred one is larger with its record peeking out.
- *
- * Standing styles ("shelf", "tabletop", "glass"): every item is [sleeve] tall plus [extra] below the
- * baseline, where a soft contact shadow and (when [reflect]) a faint mirrored reflection are drawn.
- * Crate style: sleeves sink by their distance from the centre; the caller clips the row at the rim.
+ * A mirror image of a [sleevePx] sleeve below its base: flipped, starting at [alpha] and fading out over
+ * this element's height. Drawn offscreen so the fade can mask it.
  */
+private fun Modifier.reflection(art: ImageBitmap?, seed: String, sleevePx: Float, alpha: Float): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val w = size.width
+            val hh = size.height
+            val fade = Brush.verticalGradient(listOf(Color.Black.copy(alpha = alpha), Color.Transparent), 0f, hh)
+            val placeholder = placeholderBrush(seed)
+            val img = art
+            val side = if (img != null) min(img.width, img.height) else 0
+            val srcOff = if (img != null) IntOffset((img.width - side) / 2, (img.height - side) / 2) else IntOffset.Zero
+            val dstOff = IntOffset(0, -sleevePx.roundToInt())
+            val dstSize = IntSize(w.roundToInt().coerceAtLeast(1), sleevePx.roundToInt().coerceAtLeast(1))
+            val pivot = Offset(w / 2f, 0f)
+            onDrawBehind {
+                clipRect(0f, 0f, w, hh) {
+                    withTransform({ scale(1f, -1f, pivot) }) {
+                        if (img != null && side > 0 && img.isAlive()) {
+                            drawImage(img, srcOffset = srcOff, srcSize = IntSize(side, side), dstOffset = dstOff, dstSize = dstSize, filterQuality = FilterQuality.Low)
+                        } else {
+                            drawRect(placeholder, topLeft = Offset(0f, -sleevePx), size = Size(w, sleevePx))
+                        }
+                    }
+                    drawRect(fade, blendMode = BlendMode.DstIn)
+                }
+            }
+        }
+
+@Composable
+private fun PlayingDot(modifier: Modifier) {
+    Canvas(modifier.size(10.dp)) {
+        drawCircle(Color(0xFFFFD27A), this.size.minDimension / 3)
+    }
+}
+
 /** One sleeve in the row: an album from the library, or a queued track of the playing-from context. */
 private class RowItem(
     val key: String,
@@ -121,21 +190,22 @@ private fun contextTracks(state: AppState, ctx: PlayContext): List<Track> {
 }
 
 /**
- * The row of sleeves in the lower panel; the centred one is larger with its record peeking out.
- * With a playing-from context it shows only that context's tracks, in queue (play) order.
+ * The row of sleeves in the lower panel, laid out by [geo] for its style, keeping the same swipe, fling,
+ * snap, tap and long-press behaviour in every style. With a playing-from context it shows only that
+ * context's tracks, in queue (play) order.
  *
- * Standing styles ("shelf", "tabletop", "glass"): every item is [sleeve] tall plus [extra] below the
- * baseline, where a soft contact shadow and (when [reflect]) a faint mirrored reflection are drawn.
- * Crate style: sleeves sink by their distance from the centre; the caller clips the row at the rim.
+ * - Gallery Rail: sleeves hang on two fine wires under the rail, each lit by a small brass picture light;
+ *   the centre one is larger and brighter, and they all swing very slightly with the swipe.
+ * - Velvet Drawer: sleeves rest in velvet slots; the centre one lifts with its record peeking out.
+ * - Carousel: sleeves stand on the gold arc, turned away with perspective at the sides, mirrored below.
+ * - Shelf and Smoked glass: sleeves stand on the base line with a soft contact shadow (and a faint
+ *   reflection on glass); the centre one is larger with its record peeking out.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SleeveRow(
     state: AppState,
-    style: String,
-    sleeve: Dp,
-    extra: Dp,
-    reflect: Boolean,
+    geo: LowerGeo,
     modifier: Modifier = Modifier,
     onSwipeUp: () -> Unit,
 ) {
@@ -144,7 +214,6 @@ fun SleeveRow(
     if (albums.isEmpty()) return
     val skin = LocalSkin.current
     val view = LocalView.current
-    val crate = style == "crate"
     val currentAlbumId = state.current?.albumId
     val ctx = state.playContext
     val now = state.now
@@ -202,12 +271,21 @@ fun SleeveRow(
     val currentIndex = items.indexOfFirst { it.playing }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
     val swipeUp by rememberUpdatedState(onSwipeUp)
+    val pal = skin.spec.palette
+    val label = skin.accent.shade(0.35f)
+    val dens = LocalDensity.current
+    val sleeveDp = with(dens) { geo.sleeve.toDp() }
+    val rowHDp = with(dens) { geo.rowH.toDp() }
+    val sideDp = with(dens) { ((geo.w - geo.sleeve) / 2f).coerceAtLeast(0f).toDp() }
+    val spacingDp = with(dens) { geo.spacing.toDp() }
+    val swing = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(currentIndex, items.size, ctx) {
         if (currentIndex >= 0) listState.animateScrollToItem(currentIndex)
     }
+    if (geo.style == "gallery") PendulumEffect(listState, geo.pitch, swing)
 
-    BoxWithConstraints(
+    Box(
         modifier.pointerInput(Unit) {
             var total = 0f
             detectVerticalDragGestures(
@@ -220,204 +298,448 @@ fun SleeveRow(
         },
         contentAlignment = Alignment.TopCenter,
     ) {
-        val side = ((maxWidth - sleeve) / 2).coerceAtLeast(0.dp)
-        val itemH = if (crate) sleeve else sleeve + extra
+        if (geo.style == "drawer") DrawerDividers(listState, geo, Modifier.fillMaxSize())
         LazyRow(
             state = listState,
             flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
-            contentPadding = PaddingValues(horizontal = side),
-            horizontalArrangement = Arrangement.spacedBy(sleeve * (if (crate) 0.04f else 0.12f)),
+            contentPadding = PaddingValues(horizontal = sideDp),
+            horizontalArrangement = Arrangement.spacedBy(spacingDp),
             verticalAlignment = Alignment.Top,
-            modifier = Modifier.fillMaxWidth().height(itemH),
+            modifier = Modifier.fillMaxWidth().height(rowHDp),
         ) {
             itemsIndexed(items, key = { _, row -> row.key }) { index, item ->
-                RowSleeve(
-                    artId = item.artId,
-                    artTrack = item.artTrack,
-                    title = item.title,
-                    sleeve = sleeve,
-                    extra = if (crate) 0.dp else extra,
-                    crate = crate,
-                    reflect = reflect && !crate,
-                    listState = listState,
-                    index = index,
-                    playing = item.playing,
-                    motion = state.motion,
-                    onTap = item.onTap,
-                    onLongPress = item.onLongPress,
-                    label = skin.accent.shade(0.35f),
-                )
+                when (geo.style) {
+                    "gallery" -> GallerySleeve(item, geo, listState, index, sleeveDp, rowHDp, pal, swing)
+                    "drawer" -> DrawerSleeve(item, geo, listState, index, sleeveDp, rowHDp, label)
+                    "carousel" -> CarouselSleeve(item, geo, listState, index, sleeveDp, rowHDp)
+                    else -> StandingSleeve(item, geo, listState, index, sleeveDp, rowHDp, label)
+                }
             }
         }
     }
 }
 
+/**
+ * Drives the Gallery Rail's pendulum swing from the row's scroll velocity: a damped spring towards a
+ * lean of at most [MAX_SWING] degrees while swiping, settling back to rest with a few small swings.
+ * Runs only while the row scrolls or a swing is still dying away.
+ */
 @Composable
-private fun RowSleeve(
-    artId: Long,
-    artTrack: Track?,
-    title: String,
-    sleeve: Dp,
-    extra: Dp,
-    crate: Boolean,
-    reflect: Boolean,
-    listState: LazyListState,
-    index: Int,
-    playing: Boolean,
-    motion: DeckMotion,
-    onTap: () -> Unit,
-    onLongPress: () -> Unit,
-    label: Color,
-) {
-    val first = artTrack
-    val art = rememberAlbumArt(artId, first)
-    val density = LocalDensity.current
-    val px = with(density) { sleeve.toPx() }
-    val total = sleeve + extra
-    val pivotY = if (crate) 1f else (sleeve / total).coerceIn(0.5f, 1f)
+private fun PendulumEffect(listState: LazyListState, pitch: Float, swing: MutableFloatState) {
+    val vRef = with(LocalDensity.current) { 1400.dp.toPx() }
+    LaunchedEffect(listState, pitch, vRef) {
+        var theta = 0f
+        var omega = 0f
+        var vel = 0f
+        while (true) {
+            snapshotFlow { listState.isScrollInProgress }.first { it }
+            var lastPos = listState.firstVisibleItemIndex * pitch + listState.firstVisibleItemScrollOffset
+            var last = 0L
+            while (true) {
+                val now = withFrameNanos { it }
+                if (last == 0L) {
+                    last = now
+                    continue
+                }
+                val dt = ((now - last) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                last = now
+                val pos = listState.firstVisibleItemIndex * pitch + listState.firstVisibleItemScrollOffset
+                vel += ((pos - lastPos) / dt - vel) * min(1f, dt * 14f)
+                lastPos = pos
+                val scrolling = listState.isScrollInProgress
+                // Sleeves trail the rail: moving left leans their bottoms right (counter-clockwise).
+                val target = if (scrolling) -(vel / vRef).coerceIn(-1f, 1f) * MAX_SWING else 0f
+                omega += (70f * (target - theta) - 3.2f * omega) * dt
+                theta = (theta + omega * dt).coerceIn(-MAX_SWING, MAX_SWING)
+                swing.floatValue = theta
+                if (!scrolling && abs(theta) < 0.01f && abs(omega) < 0.05f) {
+                    theta = 0f
+                    omega = 0f
+                    vel = 0f
+                    swing.floatValue = 0f
+                    break
+                }
+            }
+        }
+    }
+}
+
+/** Shelf and Smoked glass: the sleeve stands on the base line; the centre one is larger with its record out. */
+@Composable
+private fun StandingSleeve(item: RowItem, geo: LowerGeo, listState: LazyListState, index: Int, sleeveDp: Dp, rowHDp: Dp, label: Color) {
+    val art = rememberAlbumArt(item.artId, item.artTrack)
+    val px = geo.sleeve
+    val reflect = geo.style == "glass"
+    val pivotY = (px / geo.rowH).coerceIn(0.5f, 1f)
+    val extraDp = (rowHDp - sleeveDp).coerceAtLeast(0.dp)
     Box(
         Modifier
-            .width(sleeve)
-            .height(total)
+            .width(sleeveDp)
+            .height(rowHDp)
             .graphicsLayer {
                 val d = centerDistance(listState, index)
                 transformOrigin = TransformOrigin(0.5f, pivotY)
-                // Sleeve swap: the next sleeve lifts slightly while its record slides out.
-                val lift = if (playing) motion.change.pose.sleeveLift * motion.change.t.let { if (it < 1f) 1f else 0f } else 0f
-                if (crate) {
-                    // Seen slightly from above: the centre sleeve is lifted above the rim, the others sink behind it.
-                    val s = 1f - 0.12f * d
-                    scaleX = s
-                    scaleY = s * 0.94f
-                    translationY = px * 0.56f * d - px * 0.08f * lift
-                    alpha = 1f - 0.15f * d
-                } else {
-                    val s = 1f - 0.3f * d
-                    scaleX = s
-                    scaleY = s
-                    translationY = -px * 0.08f * lift
-                    alpha = 1f - 0.25f * d
-                }
+                val s = 1f - 0.3f * d
+                scaleX = s
+                scaleY = s
+                alpha = 1f - 0.25f * d
             }
-            .tapAndHold(onTap, onLongPress),
+            .tapAndHold(item.onTap, item.onLongPress),
     ) {
-        if (!crate) {
-            // Soft contact shadow where the sleeve meets the surface.
-            Canvas(Modifier.fillMaxSize()) {
-                val baseY = px
-                val w = this.size.width
-                drawOval(
-                    Brush.radialGradient(
-                        listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.25f), Color.Transparent),
-                        Offset(w / 2f, baseY),
-                        w * 0.62f,
-                    ),
-                    topLeft = Offset(-w * 0.08f, baseY - px * 0.05f),
-                    size = Size(w * 1.16f, px * 0.13f),
+        // Soft contact shadow where the sleeve meets the surface.
+        Spacer(
+            Modifier.fillMaxSize().drawWithCache {
+                val w = size.width
+                val contact = Brush.radialGradient(
+                    listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.25f), Color.Transparent),
+                    Offset(w / 2f, px),
+                    w * 0.62f,
                 )
-            }
-            Canvas(
-                Modifier
-                    .size(sleeve)
-                    .graphicsLayer {
-                        val d = centerDistance(listState, index)
-                        translationX = px * 0.34f * (1f - d)
-                        alpha = 1f - d
-                    },
-            ) {
-                drawMiniRecord(Offset(this.size.width / 2f, this.size.height / 2f), this.size.minDimension * 0.47f, art, label)
-            }
-        }
-        ArtSleeve(artId, first, title, Modifier.size(sleeve))
-        if (crate) {
-            // The card-stock edge seen from above.
-            Canvas(Modifier.size(sleeve)) {
-                drawLine(Color.White.copy(alpha = 0.22f), Offset(0f, 0.5f), Offset(this.size.width, 0.5f), 1.4f)
-                drawRect(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0f), Color.Black.copy(alpha = 0.45f)), this.size.height * 0.45f, this.size.height),
-                    topLeft = Offset(0f, this.size.height * 0.45f),
-                    size = Size(this.size.width, this.size.height * 0.55f),
-                )
-            }
-        }
-        if (reflect && extra > 0.dp) {
-            val seed = title
-            Canvas(
-                Modifier
-                    .offset(y = sleeve)
-                    .size(width = sleeve, height = extra)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
-            ) {
-                val w = this.size.width
-                val img = art
-                withTransform({ scale(1f, -1f, Offset(w / 2f, 0f)) }) {
-                    if (img != null && img.isAlive()) {
-                        drawImage(
-                            img,
-                            srcOffset = IntOffset.Zero,
-                            srcSize = IntSize(img.width, img.height),
-                            dstOffset = IntOffset(0, -px.roundToInt()),
-                            dstSize = IntSize(w.roundToInt(), px.roundToInt()),
-                            filterQuality = FilterQuality.Low,
-                        )
-                    } else {
-                        drawRect(placeholderBrush(seed), topLeft = Offset(0f, -px), size = Size(w, px))
-                    }
+                val topLeft = Offset(-w * 0.08f, px - px * 0.05f)
+                val ovalSize = Size(w * 1.16f, px * 0.13f)
+                onDrawBehind { drawOval(contact, topLeft = topLeft, size = ovalSize) }
+            },
+        )
+        Spacer(
+            Modifier
+                .size(sleeveDp)
+                .graphicsLayer {
+                    val d = centerDistance(listState, index)
+                    translationX = px * 0.34f * (1f - d)
+                    alpha = 1f - d
                 }
-                drawRect(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.26f), Color.Transparent), 0f, this.size.height),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
+                .miniRecord(art, label),
+        )
+        ArtSleeve(item.artId, item.artTrack, item.title, Modifier.size(sleeveDp))
+        if (reflect && extraDp > 0.dp) {
+            Spacer(
+                Modifier
+                    .offset { IntOffset(0, px.roundToInt()) }
+                    .size(width = sleeveDp, height = extraDp)
+                    .reflection(art, item.title, px, 0.26f),
+            )
         }
-        if (playing) {
-            Canvas(Modifier.size(10.dp).align(Alignment.TopEnd)) {
-                drawCircle(Color(0xFFFFD27A), this.size.minDimension / 3)
+        if (item.playing) PlayingDot(Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/**
+ * Gallery Rail: the sleeve hangs below the rail on two 1 px wires from small hooks to its top corners,
+ * under a slim brass picture light whose warm pool lights the wall over the sleeve's top half. The centre
+ * one is 12% larger with a brighter light and a soft drop shadow; all swing by [swing] degrees about the rail.
+ */
+@Composable
+private fun GallerySleeve(
+    item: RowItem,
+    geo: LowerGeo,
+    listState: LazyListState,
+    index: Int,
+    sleeveDp: Dp,
+    rowHDp: Dp,
+    pal: Palette,
+    swing: MutableFloatState,
+) {
+    val s = geo.sleeve
+    val railY = geo.lineY - geo.rowTop
+    val topY = geo.sleeveY
+    val originY = (railY / geo.rowH).coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .width(sleeveDp)
+            .height(rowHDp)
+            .drawWithCache {
+                val w = size.width
+                val cx = w / 2f
+                val dp = density
+                // The pool of light on the wall, an ellipse over the sleeve's top half.
+                val poolC = Offset(cx, topY + s * 0.08f)
+                val poolR = s * 0.8f
+                val pool = Brush.radialGradient(
+                    listOf(pal.glow.copy(alpha = 0.26f), pal.glow.copy(alpha = 0.09f), Color.Transparent),
+                    poolC, poolR,
+                )
+                // The picture light: a clamp on the rail, a slim arm and a hood about 18% of the sleeve wide.
+                val hw0 = s * 0.075f
+                val hw1 = s * 0.09f
+                val hy0 = railY + s * 0.022f
+                val hy1 = railY + s * 0.064f
+                val hood = Path().apply {
+                    moveTo(cx - hw0, hy0)
+                    lineTo(cx + hw0, hy0)
+                    lineTo(cx + hw1, hy1)
+                    lineTo(cx - hw1, hy1)
+                    close()
+                }
+                val brass = Brush.horizontalGradient(
+                    listOf(pal.accent.shade(0.45f), pal.accentBright, pal.accent, pal.accent.shade(0.4f)),
+                    cx - hw1, cx + hw1,
+                )
+                val hoodTop = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent), cx - hw0, cx + hw0)
+                val lip = Brush.horizontalGradient(listOf(Color.Transparent, pal.glow, Color.Transparent), cx - hw1, cx + hw1)
+                val cone = Path().apply {
+                    moveTo(cx - hw1 * 0.9f, hy1)
+                    lineTo(cx + hw1 * 0.9f, hy1)
+                    lineTo(cx + s * 0.5f, topY + s * 0.02f)
+                    lineTo(cx - s * 0.5f, topY + s * 0.02f)
+                    close()
+                }
+                val coneBrush = Brush.verticalGradient(listOf(pal.glow.copy(alpha = 0.10f), pal.glow.copy(alpha = 0.02f)), hy1, topY)
+                val armW = max(1f, 1.2f * dp)
+                val armTop = Offset(cx - armW / 2f, railY - 2f * dp)
+                val armSize = Size(armW, hy0 - railY + 2f * dp)
+                val knobH = max(4f * dp, s * 0.045f)
+                val knobTopLeft = Offset(cx - s * 0.022f, railY - knobH / 2f)
+                val knobSize = Size(s * 0.044f, knobH)
+                val knobR = CornerRadius(knobH * 0.3f)
+                val lipW = max(1f, 1.4f * dp)
+                val lipA = Offset(cx - hw1 * 0.92f, hy1)
+                val lipB = Offset(cx + hw1 * 0.92f, hy1)
+                onDrawWithContent {
+                    val lit = 1f - centerDistance(listState, index)
+                    val glowA = 0.55f + 0.45f * lit
+                    withTransform({ scale(1f, 0.6f, poolC) }) { drawCircle(pool, poolR, poolC, alpha = glowA) }
+                    drawPath(cone, coneBrush, alpha = glowA)
+                    drawContent()
+                    drawRect(brass, armTop, armSize)
+                    drawRoundRect(brass, knobTopLeft, knobSize, knobR)
+                    drawPath(hood, brass)
+                    drawLine(hoodTop, Offset(cx - hw0, hy0 + 0.5f), Offset(cx + hw0, hy0 + 0.5f), 1f)
+                    drawLine(lip, lipA, lipB, lipW, alpha = 0.5f + 0.5f * lit)
+                }
             }
+            .tapAndHold(item.onTap, item.onLongPress),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val d = centerDistance(listState, index)
+                    val sc = 1f + 0.12f * (1f - d)
+                    transformOrigin = TransformOrigin(0.5f, originY)
+                    scaleX = sc
+                    scaleY = sc
+                    rotationZ = swing.floatValue
+                }
+                .drawWithCache {
+                    val w = size.width
+                    val cx = w / 2f
+                    val wire = Brush.verticalGradient(listOf(pal.accentBright.copy(alpha = 0.95f), pal.accent.copy(alpha = 0.85f)), railY, topY)
+                    val hookL = Offset(cx - s * 0.36f, railY)
+                    val hookR = Offset(cx + s * 0.36f, railY)
+                    val cornerL = Offset(cx - s / 2f + 1f, topY + 1f)
+                    val cornerR = Offset(cx + s / 2f - 1f, topY + 1f)
+                    val hookRad = max(1.5f, s * 0.012f)
+                    val shadowOff = Offset(s * 0.02f, s * 0.045f)
+                    onDrawBehind {
+                        val lit = 1f - centerDistance(listState, index)
+                        // A soft drop shadow on the wall, layered to stay blur-free; stronger for the centre.
+                        val a = 0.05f + 0.09f * lit
+                        for (i in 0 until 4) {
+                            val g = s * (0.012f + 0.022f * i)
+                            drawRoundRect(
+                                Color.Black,
+                                topLeft = Offset(cx - s / 2f - g + shadowOff.x, topY - g + shadowOff.y),
+                                size = Size(s + 2f * g, s + 2f * g),
+                                cornerRadius = CornerRadius(g + 2f),
+                                alpha = a * (1f - 0.2f * i),
+                            )
+                        }
+                        drawLine(wire, hookL, cornerL, 1f)
+                        drawLine(wire, hookR, cornerR, 1f)
+                        drawCircle(pal.accentBright, hookRad, hookL)
+                        drawCircle(pal.accentBright, hookRad, hookR)
+                    }
+                },
+        ) {
+            ArtSleeve(item.artId, item.artTrack, item.title, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
+            // The light falls warm on the sleeve's top half too.
+            Spacer(
+                Modifier
+                    .offset { IntOffset(0, topY.roundToInt()) }
+                    .size(sleeveDp)
+                    .drawWithCache {
+                        val washH = size.height * 0.55f
+                        val wash = Brush.verticalGradient(listOf(pal.glow.copy(alpha = 0.14f), Color.Transparent), 0f, washH)
+                        val washSize = Size(size.width, washH)
+                        onDrawBehind {
+                            drawRect(wash, size = washSize, alpha = 0.35f + 0.65f * (1f - centerDistance(listState, index)))
+                        }
+                    },
+            )
+            if (item.playing) PlayingDot(Modifier.offset { IntOffset((s - 10f * density).roundToInt(), topY.roundToInt()) })
         }
     }
 }
 
-/** Static preview sleeves for the onboarding shelf cards (no library needed). */
-fun DrawScope.drawPreviewSleeves(style: String, baseY: Float, palette: List<Color>) {
-    val crate = style == "crate"
-    val w = size.width
-    val n = 5
-    val sleeve = if (crate) (baseY * 0.72f) else (baseY * 0.62f)
-    val gap = sleeve * 0.16f
-    val totalW = n * sleeve + (n - 1) * gap
-    val x0 = (w - totalW) / 2f
-    for (i in 0 until n) {
-        val d = abs(i - n / 2).toFloat().coerceAtMost(1f)
-        val s = if (crate) 1f - 0.12f * d else 1f - 0.3f * d
-        val sw = sleeve * s
-        val cx = x0 + i * (sleeve + gap) + sleeve / 2f
-        val top = if (crate) baseY - sw * (0.82f - 0.56f * d) else baseY - sw
-        val col = palette[i % palette.size]
-        if (!crate) {
-            drawOval(
-                Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent), Offset(cx, baseY), sw * 0.62f),
-                topLeft = Offset(cx - sw * 0.58f, baseY - sw * 0.05f),
-                size = Size(sw * 1.16f, sw * 0.13f),
-            )
-            if (i == n / 2) {
-                val r = sw * 0.47f
-                val rc = Offset(cx + sw * 0.34f, top + sw / 2f)
-                drawCircle(Color(0xFF0B0B0D), r, rc)
-                drawCircle(Color.White.copy(alpha = 0.08f), r, rc, style = Stroke(1f))
-                drawCircle(col.shade(0.6f), r * 0.34f, rc)
+/**
+ * Velvet Drawer: the sleeve rests in its velvet slot with a soft inset shadow under its bottom edge; the
+ * centre one lifts (1.1x, with a stronger shadow) and its record peeks out about 25% to the right.
+ */
+@Composable
+private fun DrawerSleeve(item: RowItem, geo: LowerGeo, listState: LazyListState, index: Int, sleeveDp: Dp, rowHDp: Dp, label: Color) {
+    val art = rememberAlbumArt(item.artId, item.artTrack)
+    val s = geo.sleeve
+    val topY = geo.sleeveY
+    val bottomY = topY + s
+    val originY = (bottomY / geo.rowH).coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .width(sleeveDp)
+            .height(rowHDp)
+            .drawWithCache {
+                val w = size.width
+                val inset = Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.22f), Color.Transparent),
+                    bottomY - s * 0.015f, bottomY + s * 0.07f,
+                )
+                val insetTopLeft = Offset(-s * 0.03f, bottomY - s * 0.015f)
+                val insetSize = Size(w + s * 0.06f, s * 0.085f)
+                val liftC = Offset(w / 2f, bottomY)
+                val lift = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent), liftC, s * 0.72f)
+                onDrawBehind {
+                    val lit = 1f - centerDistance(listState, index)
+                    drawRect(inset, insetTopLeft, insetSize)
+                    if (lit > 0.01f) {
+                        withTransform({ scale(1f, 0.2f, liftC) }) { drawCircle(lift, s * 0.72f, liftC, alpha = lit) }
+                    }
+                }
             }
-        }
-        val bottom = if (crate) baseY else baseY
-        val h = if (crate) (bottom - top).coerceAtLeast(0f) else sw
-        drawRect(Brush.linearGradient(listOf(col, col.shade(0.45f)), Offset(cx - sw / 2, top), Offset(cx + sw / 2, top + sw)), Offset(cx - sw / 2, top), Size(sw, h))
-        drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)), Offset(cx - sw / 2, top), Size(sw, h))
-        if (style == "tabletop" || style == "glass") {
-            drawRect(
-                Brush.verticalGradient(listOf(col.copy(alpha = 0.22f), Color.Transparent), baseY, baseY + sw * 0.28f),
-                Offset(cx - sw / 2, baseY),
-                Size(sw, sw * 0.28f),
+            .tapAndHold(item.onTap, item.onLongPress),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val lit = 1f - centerDistance(listState, index)
+                    val sc = 1f + 0.1f * lit
+                    transformOrigin = TransformOrigin(0.5f, originY)
+                    scaleX = sc
+                    scaleY = sc
+                    translationY = -s * 0.035f * lit
+                },
+        ) {
+            Spacer(
+                Modifier
+                    .offset { IntOffset(0, topY.roundToInt()) }
+                    .size(sleeveDp)
+                    .graphicsLayer {
+                        val lit = 1f - centerDistance(listState, index)
+                        translationX = s * 0.25f * lit
+                        alpha = lit
+                    }
+                    .miniRecord(art, label),
             )
+            ArtSleeve(item.artId, item.artTrack, item.title, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
+            if (item.playing) PlayingDot(Modifier.offset { IntOffset((s - 10f * density).roundToInt(), topY.roundToInt()) })
         }
     }
+}
+
+/**
+ * Carousel: the sleeve stands on the gold arc. The centre one faces forward; the others turn about Y
+ * with perspective (up to 28 degrees), smaller and dimmer, with a mirror reflection below the base.
+ */
+@Composable
+private fun CarouselSleeve(item: RowItem, geo: LowerGeo, listState: LazyListState, index: Int, sleeveDp: Dp, rowHDp: Dp) {
+    val art = rememberAlbumArt(item.artId, item.artTrack)
+    val s = geo.sleeve
+    val pitch = geo.pitch
+    val base0 = geo.lineY
+    val originY = (s / geo.rowH).coerceIn(0.5f, 1f)
+    val camera = (s * 5f / 72f).coerceIn(4f, 64f)
+    val extraDp = (rowHDp - sleeveDp).coerceAtLeast(0.dp)
+    Box(
+        Modifier
+            .width(sleeveDp)
+            .height(rowHDp)
+            .graphicsLayer {
+                val o = centerOffset(listState, index, pitch)
+                val a = min(abs(o), 2.2f)
+                val sc = 1f - 0.12f * a
+                transformOrigin = TransformOrigin(0.5f, originY)
+                cameraDistance = camera
+                rotationY = (o * 24f).coerceIn(-28f, 28f)
+                scaleX = sc
+                scaleY = sc
+                // The base follows the arc; never let a side sleeve rise into the title band.
+                var dy = geo.arcY(geo.w / 2f + o * pitch) - base0
+                val top = base0 + dy - s * sc
+                if (top < geo.minTop) dy += geo.minTop - top
+                translationY = dy
+            }
+            .tapAndHold(item.onTap, item.onLongPress),
+    ) {
+        ArtSleeve(
+            item.artId, item.artTrack, item.title,
+            Modifier
+                .size(sleeveDp)
+                .drawWithContent {
+                    drawContent()
+                    val a = min(abs(centerOffset(listState, index, pitch)), 1.5f)
+                    if (a > 0.01f) drawRoundRect(Color.Black, cornerRadius = CornerRadius(3.dp.toPx()), alpha = 0.24f * a)
+                },
+        )
+        if (extraDp > 0.dp) {
+            Spacer(
+                Modifier
+                    .offset { IntOffset(0, s.roundToInt()) }
+                    .size(width = sleeveDp, height = extraDp)
+                    .reflection(art, item.title, s, 0.25f),
+            )
+        }
+        if (item.playing) PlayingDot(Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/**
+ * Velvet Drawer: thin velvet slot dividers between the sleeves (darker bands with a soft highlight edge),
+ * moving with the row and continuing as empty slots past its ends. One brush, translated per divider.
+ */
+@Composable
+private fun DrawerDividers(listState: LazyListState, geo: LowerGeo, modifier: Modifier) {
+    Spacer(
+        modifier.drawWithCache {
+            val ft = geo.floorTop - geo.rowTop
+            val fb = geo.floorBottom - geo.rowTop
+            val bandW = max(geo.spacing * 0.55f, 3f * density)
+            val band = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.3f to Color.Black.copy(alpha = 0.5f),
+                0.7f to Color.Black.copy(alpha = 0.62f),
+                0.85f to Color.White.copy(alpha = 0.10f),
+                1f to Color.Transparent,
+                startX = 0f,
+                endX = bandW,
+            )
+            val bandSize = Size(bandW, (fb - ft).coerceAtLeast(1f))
+            val pitch = geo.pitch.coerceAtLeast(1f)
+            val half = geo.spacing / 2f
+            onDrawBehind {
+                val info = listState.layoutInfo
+                val items = info.visibleItemsInfo
+                if (items.isEmpty()) return@onDrawBehind
+                val start = info.viewportStartOffset
+                // A divider in the gap before every visible sleeve, and after the last one.
+                for (i in items.indices) {
+                    val x = items[i].offset - start - half
+                    translate(x - bandW / 2f, ft) { drawRect(band, size = bandSize) }
+                }
+                val first = items[0].offset - start - half
+                val lastItem = items[items.size - 1]
+                val last = lastItem.offset + lastItem.size - start + half
+                translate(last - bandW / 2f, ft) { drawRect(band, size = bandSize) }
+                // Empty slots beyond the ends of the row.
+                var x = first - pitch
+                while (x > -bandW) {
+                    translate(x - bandW / 2f, ft) { drawRect(band, size = bandSize) }
+                    x -= pitch
+                }
+                x = last + pitch
+                while (x < size.width + bandW) {
+                    translate(x - bandW / 2f, ft) { drawRect(band, size = bandSize) }
+                    x += pitch
+                }
+            }
+        },
+    )
 }

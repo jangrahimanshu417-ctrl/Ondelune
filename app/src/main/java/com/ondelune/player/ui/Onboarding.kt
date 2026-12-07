@@ -248,14 +248,14 @@ fun BoxScope.CoachMarks(compact: Boolean, enabled: Boolean) {
 
 private fun alphaValue(v: Float): Float = v.coerceIn(0f, 1f) * 0.9f
 
-/** "Choose your shelf": the four lower-panel styles as previews in the current skin. */
+/** "Choose your shelf": the five lower-panel styles as previews in the current skin; Gallery Rail is preselected. */
 @Composable
 private fun ShelfStep(onFinish: () -> Unit) {
     val skin = LocalSkin.current
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var chosen by remember { mutableStateOf(Prefs.lowerStyle) }
-    val labels = listOf("Shelf", "Crate", "Tabletop", "Glass")
+    val labels = Prefs.LOWER_LABELS
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(300.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(22.dp),

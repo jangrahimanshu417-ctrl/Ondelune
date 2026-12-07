@@ -30,6 +30,30 @@ object SoundReport {
         line()
         line("Path in use: ${if (st.path == OutputPath.DIRECT) "Ondelune Direct" else "Android"}")
         line("Signal: ${st.signalLine}")
+        line("Decoder: ${AudioBus.decoder.value ?: "not started yet"}")
+        line()
+        line("Android path:")
+        val engine = if (AudioBus.engineInUse.value == AndroidEngine.CLASSIC) "Classic 16-bit (compatibility)" else "Studio (float, Ondelune HQ resampler)"
+        line("  engine: $engine" + if (AudioBus.engine.value == AndroidEngine.CLASSIC) " (chosen in the output panel)" else "")
+        val fallback = AudioBus.studioFallback.value
+        if (fallback != null) line("  automatic fallback to Classic: $fallback")
+        val si = StudioControl.info.value
+        if (si == null) {
+            line("  no Android-path track configured yet")
+        } else {
+            line("  input: ${si.inEncoding}, ${khz(si.inRate)}, ${si.channels} ch")
+            if (si.engine == "Studio") {
+                line("  output: 32-bit float, ${khz(si.outRate)} (${si.rateSource})")
+                line("  resampling: " + if (si.resampling) "on, Ondelune HQ ${si.ratio}, ${si.tapsPerPhase} taps per phase" else "off (rates match)")
+            } else {
+                line("  output: 16-bit, ${khz(si.outRate)} (Android's mixer converts the rate if needed)")
+            }
+            line("  EQ: " + if (si.eqOn) "on, pre-gain ${String.format(Locale.US, "%.1f", si.preGainDb)} dB (automatic headroom included)" else "off (samples untouched)")
+            line("  route: ${si.routeName} (${si.routeKind.name.lowercase()})")
+            line("  Android mixer rate (reported): ${si.mixerRate?.let { khz(it) } ?: "unknown"}")
+            line("  fade lead: ${StudioControl.leadMs} ms")
+        }
+        line("  route now: ${st.deviceName}")
         line()
         line("DAC: ${u.deviceName ?: "none open"}")
         if (u.deviceName != null) {

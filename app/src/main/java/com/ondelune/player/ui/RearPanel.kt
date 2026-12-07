@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
+import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.audio.DirectEngine
 import com.ondelune.player.audio.OutputPath
@@ -359,7 +360,7 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
     PanelRow("Skins", "Rooms and decks to download") { GoldButton("Gallery") { ui.galleryOpen = true } }
     PanelRow("Shelf", "The lower panel on the unfolded screen") {
         val cur = remember(prefsVersion) { Prefs.lowerStyle }
-        RotaryDial(listOf("Shelf", "Crate", "Tabletop", "Glass"), Prefs.LOWER_STYLES.indexOf(cur).coerceAtLeast(0)) {
+        RotaryDial(Prefs.LOWER_LABELS, Prefs.LOWER_STYLES.indexOf(cur).coerceAtLeast(0)) {
             Prefs.lowerStyle = Prefs.LOWER_STYLES[it]
         }
     }
@@ -367,16 +368,6 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
         val cur = remember(prefsVersion) { Prefs.coverStyle }
         RotaryDial(listOf("Record", "Sleeve", "Tonearm", "Liner notes"), Prefs.COVER_STYLES.indexOf(cur).coerceAtLeast(0)) {
             Prefs.coverStyle = Prefs.COVER_STYLES[it]
-        }
-    }
-    PanelRow("Record change", "How one record makes way for the next. The music never waits for it") {
-        val cur = remember(prefsVersion) { Prefs.recordChange }
-        Column(horizontalAlignment = Alignment.End) {
-            RecordChangePreview(cur, Modifier.size(width = 150.dp, height = 72.dp))
-            Spacer(Modifier.height(6.dp))
-            RotaryDial(listOf("Butler's hand", "Sleeve swap", "Changer drop", "Quiet dissolve"), Prefs.RECORD_CHANGES.indexOf(cur).coerceAtLeast(0)) {
-                Prefs.recordChange = Prefs.RECORD_CHANGES[it]
-            }
         }
     }
     PanelRow("Lights down", "Dim the room to the record and the lamp") {
@@ -470,6 +461,7 @@ private fun BackupPanel(state: AppState) {
                 }
                 if (ok) {
                     AudioBus.fadeSec.value = Prefs.fadeSec
+                    AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
                     state.libraryVersion++
                 }
                 state.toast(if (ok) "Everything is restored" else "That file is not an Ondelune backup")

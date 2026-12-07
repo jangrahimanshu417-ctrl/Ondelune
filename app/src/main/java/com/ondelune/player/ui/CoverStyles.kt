@@ -221,7 +221,6 @@ private fun BoxWithConstraintsScope.RecordCover(
     val h = constraints.maxHeight.toFloat()
     val r = min(w * 0.56f, h * 0.34f)
     val c = Offset(w / 2f, max(h * 0.40f, with(dens) { (statusTop + 24.dp).toPx() } + r * 0.6f))
-    val pose = remember { SwapPose() }
     val paints = remember { DeckPaints() }
     val plane = rememberUpdatedState(circlePlane(c, r))
     val acts = rememberUpdatedState(actions)
@@ -235,24 +234,22 @@ private fun BoxWithConstraintsScope.RecordCover(
                 val label = skin.accent.shade(0.35f)
                 val layer = Paint()
                 val pool = Brush.radialGradient(0f to Color.Black, 0.6f to Color.Black, 1f to Color.Transparent, center = c, radius = r * 1.5f)
-                val slide = size.height * 0.6f
                 onDrawBehind {
-                    pose.update(motion.change)
+                    val fade = motion.change.crossfade
                     drawRecord(
                         cache = rec,
                         rotation = motion.rotation,
                         vinyl = vinyl?.takeIf { it.isAlive() },
-                        art = if (pose.old) motion.change.outArt else art,
+                        art = art,
                         tint = tint,
                         labelColor = label,
                         ySquash = 1f,
                         sheenAngle = sheenFor(motion),
                         lampAngle = 160f + motion.tiltY * 8f,
                         lampStrength = 0.4f * motion.lampOn * motion.sleepDim,
-                        offset = Offset(0f, pose.offset * slide),
-                        zoom = pose.zoom,
-                        overArt = if (!pose.old) motion.change.outArt else null,
-                        overAlpha = pose.fade,
+                        overArt = if (fade > 0f) motion.change.outArt else null,
+                        overAlpha = fade,
+                        sheenAlpha = motion.change.sheen,
                     )
                     if (motion.egg >= 0f) {
                         val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
@@ -274,7 +271,7 @@ private fun BoxWithConstraintsScope.RecordCover(
     ) {
         CoverCaption(coverTitle(state), coverArtist(state), scale, spaced = true)
         Spacer(Modifier.height(6.dp))
-        SeekHairline(state, Modifier.fillMaxWidth(0.84f).height(44.dp), slim = true)
+        SeekLine(state, Modifier.fillMaxWidth(0.84f).height(44.dp))
     }
     CrescentMark(12.dp, Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + 18.dp).graphicsLayer { alpha = chromeAlpha(motion) })
 }
@@ -340,7 +337,6 @@ private fun BoxWithConstraintsScope.SleeveCover(
     LaunchedEffect(state.now.isPlaying) {
         peek.animateTo(if (state.now.isPlaying) 0.33f else 0.25f, spring(dampingRatio = 0.82f, stiffness = 90f))
     }
-    val pose = remember { SwapPose() }
     val paints = remember { DeckPaints() }
     val gestureRect = Rect(sleeve.left, sleeve.top - recR * 2f * 0.36f, sleeve.right, sleeve.bottom)
     val plane = rememberUpdatedState(rectPlane(gestureRect))
@@ -360,8 +356,8 @@ private fun BoxWithConstraintsScope.SleeveCover(
                 val corner = CornerRadius(s * 0.008f)
                 val rec = RecordCache(Offset(w / 2f, sleeveTop + recR), recR, skin.accent, motion.warmth)
                 onDrawBehind {
-                    pose.update(motion.change)
-                    val out = peek.value * (1f - kotlin.math.abs(pose.offset))
+                    val fade = motion.change.crossfade
+                    val out = peek.value
                     // Sleeve shadow on the backdrop.
                     for (i in 1..4) {
                         val g = s * 0.012f * i
@@ -371,7 +367,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         cache = rec,
                         rotation = motion.rotation,
                         vinyl = vinyl?.takeIf { it.isAlive() },
-                        art = if (pose.old) motion.change.outArt else bigArt,
+                        art = bigArt,
                         tint = tint,
                         labelColor = label,
                         ySquash = 1f,
@@ -379,8 +375,9 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         lampAngle = 150f + motion.tiltY * 8f,
                         lampStrength = 0.35f * motion.lampOn * motion.sleepDim,
                         offset = Offset(0f, -out * recR * 2f),
-                        overArt = if (!pose.old) motion.change.outArt else null,
-                        overAlpha = pose.fade,
+                        overArt = if (fade > 0f) motion.change.outArt else null,
+                        overAlpha = fade,
+                        sheenAlpha = motion.change.sheen,
                     )
                     // The sleeve's mouth shades the record just above its edge.
                     drawRect(
@@ -388,7 +385,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         Offset(sleeve.left, sleeve.top - s * 0.03f),
                         Size(s, s * 0.03f),
                     )
-                    val cover = if (pose.old) motion.change.outArt else bigArt
+                    val cover = bigArt
                     if (cover != null && cover.isAlive()) {
                         val side = min(cover.width, cover.height)
                         drawImage(
@@ -404,7 +401,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
                         drawCircle(skin.accent.copy(alpha = 0.35f), s * 0.18f, sleeve.center, style = Stroke(1.2f * density))
                     }
                     val fading = motion.change.outArt
-                    if (!pose.old && pose.fade > 0.01f && fading != null && fading.isAlive()) {
+                    if (fade > 0.01f && fading != null && fading.isAlive()) {
                         // The old cover dissolves away over the new one.
                         val fs = min(fading.width, fading.height)
                         drawImage(
@@ -413,7 +410,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
                             srcSize = IntSize(fs, fs),
                             dstOffset = IntOffset(sleeve.left.roundToInt(), sleeve.top.roundToInt()),
                             dstSize = IntSize(s.roundToInt(), s.roundToInt()),
-                            alpha = pose.fade.coerceIn(0f, 1f),
+                            alpha = fade.coerceIn(0f, 1f),
                             filterQuality = FilterQuality.High,
                         )
                     }
@@ -445,7 +442,7 @@ private fun BoxWithConstraintsScope.SleeveCover(
             SmallCaps(album, skin.textDim, Modifier.padding(horizontal = 30.dp), size = 9.sp, spacing = 2.4.sp)
         }
         Spacer(Modifier.height(4.dp))
-        SeekHairline(state, Modifier.fillMaxWidth(0.84f).height(44.dp), slim = true)
+        SeekLine(state, Modifier.fillMaxWidth(0.84f).height(44.dp))
     }
     CrescentMark(12.dp, Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + 16.dp).graphicsLayer { alpha = chromeAlpha(motion) })
 }
@@ -599,7 +596,6 @@ private fun BoxWithConstraintsScope.LinerCover(
     val h = constraints.maxHeight.toFloat()
     val r = min(w * 0.175f, h * 0.12f)
     val c = Offset(w / 2f, with(dens) { (statusTop + 56.dp).toPx() } + r)
-    val pose = remember { SwapPose() }
     val paints = remember { DeckPaints() }
     val plane = rememberUpdatedState(circlePlane(c, r * 1.4f))
     val acts = rememberUpdatedState(actions)
@@ -614,22 +610,21 @@ private fun BoxWithConstraintsScope.LinerCover(
                 val layer = Paint()
                 val pool = Brush.radialGradient(0f to Color.Black, 0.6f to Color.Black, 1f to Color.Transparent, center = c, radius = r * 1.6f)
                 onDrawBehind {
-                    pose.update(motion.change)
+                    val fade = motion.change.crossfade
                     drawRecord(
                         cache = rec,
                         rotation = motion.rotation,
                         vinyl = vinyl?.takeIf { it.isAlive() },
-                        art = if (pose.old) motion.change.outArt else art,
+                        art = art,
                         tint = tint,
                         labelColor = label,
                         ySquash = 1f,
                         sheenAngle = sheenFor(motion),
                         lampAngle = 160f,
                         lampStrength = 0.3f * motion.lampOn * motion.sleepDim,
-                        offset = Offset(0f, -pose.offset * (c.y + r * 1.2f)),
-                        zoom = pose.zoom,
-                        overArt = if (!pose.old) motion.change.outArt else null,
-                        overAlpha = pose.fade,
+                        overArt = if (fade > 0f) motion.change.outArt else null,
+                        overAlpha = fade,
+                        sheenAlpha = motion.change.sheen,
                     )
                     if (motion.egg >= 0f) {
                         val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()

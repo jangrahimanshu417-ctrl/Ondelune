@@ -273,6 +273,34 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(with(density) { (hPx - deckH).coerceAtLeast(1f).toDp() }),
         )
+        // The seek line on the seam where the deck's tabletop ends and the lower panel begins. Its 44 dp
+        // touch target is centred on the line, shortened above only if the record box or the volume
+        // control comes closer than 22 dp to the seam.
+        val half = with(density) { SEEK_HALF.toPx() }
+        val volBottom = vol?.let { geo.fit.y(maxOf(it.cy, it.y1, it.y2)) + maxOf(it.r, it.len) * geo.fit.dstW } ?: 0f
+        val obstacle = maxOf(box.bottom, volBottom)
+        val above = (deckH - obstacle).coerceIn(with(density) { 10.dp.toPx() }, half)
+        Box(
+            Modifier
+                .offset { IntOffset(0, (deckH - above).roundToInt()) }
+                .fillMaxWidth()
+                .height(with(density) { (above + half).toDp() })
+                .graphicsLayer { alpha = (1f - motion.lights.coerceIn(0f, 1f) * 0.98f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
+        ) {
+            SeekLine(
+                state,
+                Modifier.fillMaxSize(),
+                enabled = !ui.lightsDown,
+                lineFromTop = with(density) { above.toDp() },
+            ) { up, startY ->
+                // Vertical swipes keep working here: up opens the crate (deck and lower panel), down on the deck opens search.
+                if (up) {
+                    ui.openCrate()
+                } else if (startY < above) {
+                    ui.searchOpen = true
+                }
+            }
+        }
         if (ui.lightsDown) {
             // In lights-down mode the hidden controls must not react; the record and the lamp still do.
             Box(
@@ -295,6 +323,9 @@ fun RoomScreen(
 
 /** Share of the unfolded window height given to the deck; the lower panel takes the rest. */
 const val DECK_FRACTION = 0.70f
+
+/** Half of the seek line's 44 dp touch target; the lower panel keeps its own content below it. */
+val SEEK_HALF = 22.dp
 
 /** A thin warm glow along the record box's top edge and a soft highlight that pops, as if the lid lifted. */
 @Composable

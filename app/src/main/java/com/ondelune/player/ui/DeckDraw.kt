@@ -189,36 +189,22 @@ fun DrawScope.drawRecord(
     lampAngle: Float,
     lampStrength: Float,
     offset: Offset = Offset.Zero,
-    zoom: Float = 1f,
-    lift: Float = 0f,
-    shadowSoft: Float = 0f,
-    shadowAlpha: Float = 1f,
-    squash: Float = 1f,
     overArt: ImageBitmap? = null,
     overAlpha: Float = 0f,
     sheenAlpha: Float = 1f,
-    alpha: Float = 1f,
-    layer: Paint? = null,
 ) {
     val c = cache.center
     val r = cache.r
-    // The contact shadow stays on the mat; it grows softer and larger as the record rises.
-    if (shadowAlpha > 0.01f && alpha > 0.01f) {
-        withTransform({
-            translate(offset.x, offset.y)
-            scale(zoom * (1f + 0.14f * shadowSoft), zoom * ySquash * (1f + 0.14f * shadowSoft), c)
-        }) {
-            drawCircle(cache.shadow, r * 1.08f, c + Offset(r * 0.02f, r * (0.06f + 0.05f * shadowSoft)), alpha = (shadowAlpha * alpha * (1f - 0.45f * shadowSoft)).coerceIn(0f, 1f))
-        }
-    }
-    val useLayer = alpha < 0.999f && layer != null
-    if (useLayer && layer != null) {
-        layer.alpha = alpha.coerceIn(0f, 1f)
-        drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, size.height), layer)
+    // The contact shadow on the mat.
+    withTransform({
+        translate(offset.x, offset.y)
+        scale(1f, ySquash, c)
+    }) {
+        drawCircle(cache.shadow, r * 1.08f, c + Offset(r * 0.02f, r * 0.06f))
     }
     withTransform({
-        translate(offset.x, offset.y - lift)
-        scale(zoom, zoom * ySquash * squash, c)
+        translate(offset.x, offset.y)
+        scale(1f, ySquash, c)
     }) {
         rotate(rotation, c) {
             if (art != null) {
@@ -238,7 +224,7 @@ fun DrawScope.drawRecord(
                 drawCircle(cache.accentRing, r * 0.26f, c, style = Stroke(max(1f, r * 0.006f)))
                 drawCircle(cache.accentRing, r * 0.018f, c + Offset(0f, -r * 0.22f))
             }
-            // Quiet dissolve and the cover cross-fades: the old label fades out over the new one.
+            // The quiet dissolve (deck and cover screen): the old label fades out over the new one.
             if (overArt != null && overAlpha > 0.01f && overArt.isAlive()) {
                 clipPath(cache.labelClip) {
                     val side = min(overArt.width, overArt.height)
@@ -292,7 +278,6 @@ fun DrawScope.drawRecord(
         drawCircle(cache.labelShade, r * 0.336f, c)
         drawCircle(cache.spindle, r * 0.024f, c)
     }
-    if (useLayer) drawContext.canvas.restore()
 }
 
 /** Reusable paths and strokes for the tonearm, so frames do not allocate. */

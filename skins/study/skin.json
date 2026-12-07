@@ -52,17 +52,24 @@
       "image": "lower_shelf.webp",
       "baseY": 0.6206
     },
-    "crate": {
-      "image": "lower_crate.webp",
-      "rimY": 0.6611
-    },
-    "tabletop": {
-      "image": "lower_tabletop.webp",
-      "baseY": 0.62
-    },
     "glass": {
       "image": "lower_glass.webp",
       "baseY": 0.62
+    },
+    "gallery": {
+      "image": "lower_gallery.webp",
+      "railY": 0.1983
+    },
+    "drawer": {
+      "image": "lower_drawer.webp",
+      "floorTop": 0.1611,
+      "floorBottom": 0.6803,
+      "frontY": 0.7212
+    },
+    "carousel": {
+      "image": "lower_carousel.webp",
+      "baseY": 0.619,
+      "arcRise": 0.0505
     }
   },
   "cover": {

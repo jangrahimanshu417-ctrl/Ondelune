@@ -1,6 +1,7 @@
 package com.ondelune.player.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,15 +28,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ondelune.player.Prefs
+import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.audio.DirectEngine
 import com.ondelune.player.audio.OutputPath
 import com.ondelune.player.audio.SoundReport
+import com.ondelune.player.audio.StudioControl
 import com.ondelune.player.audio.khz
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-/** The output panel: the path (Direct or Android), one truthful signal-path line, the DAC and the Sound report. */
+/**
+ * The output panel: the path (Direct or Android) and, on Android, the engine (Studio or Classic 16-bit),
+ * one truthful signal-path line, the device and the Sound report.
+ */
 @Composable
 fun OutputPanel(state: AppState) {
     val ui = state.ui
@@ -43,6 +50,11 @@ fun OutputPanel(state: AppState) {
     val context = LocalContext.current
     val status by AudioBus.status.collectAsState()
     val direct by DirectEngine.ui.collectAsState()
+    val engine by AudioBus.engine.collectAsState()
+    val engineInUse by AudioBus.engineInUse.collectAsState()
+    val fallback by AudioBus.studioFallback.collectAsState()
+    val studio by StudioControl.info.collectAsState()
+    val decoder by AudioBus.decoder.collectAsState()
     var counters by remember { mutableStateOf(LongArray(13)) }
     LaunchedEffect(ui.outputOpen, direct.open) {
         while (ui.outputOpen && direct.open) {
@@ -84,10 +96,36 @@ fun OutputPanel(state: AppState) {
                 if (status.path == OutputPath.DIRECT) {
                     "Our own USB driver, like an exclusive mode: no Android mixer, no resampling, no app EQ or fades. Volume is the DAC's own."
                 } else {
-                    "Android's mixer: other sounds can mix in and the rate may be converted. The app EQ and fades work here."
+                    "Android's mixer is always in the way here (and on Bluetooth the codec), so nothing can be bit-perfect. Ondelune gives it the best it can take; volume stays with the phone."
                 },
                 color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body,
             )
+            if (status.path == OutputPath.ANDROID) {
+                Spacer(Modifier.height(12.dp))
+                SmallCaps("Android engine", skin.textDim)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("Studio · HQ", engine == AndroidEngine.STUDIO && fallback == null) {
+                        Prefs.androidEngine = "studio"
+                        AudioBus.engine.value = AndroidEngine.STUDIO
+                        // After an automatic fallback, choosing Studio again tries it once more.
+                        AudioBus.studioFallback.value = null
+                    }
+                    Chip("Classic 16-bit (compatibility)", engine == AndroidEngine.CLASSIC || fallback != null) {
+                        Prefs.androidEngine = "classic"
+                        AudioBus.engine.value = AndroidEngine.CLASSIC
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    when {
+                        fallback != null && engine == AndroidEngine.STUDIO -> "${fallback} Ondelune switched to Classic 16-bit by itself; tap Studio to try again."
+                        engineInUse == AndroidEngine.CLASSIC -> "v0.4.1's 16-bit integer chain: hi-res files are reduced to 16 bits and Android's mixer converts the rate."
+                        else -> "Decoded in full resolution, resampled once by Ondelune's HQ resampler to Android's mixer rate, handed to Android as 32-bit float. An EQ boost gets automatic headroom, so it never clips."
+                    },
+                    color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body,
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
             SmallCaps("Now playing", skin.textDim)
@@ -128,6 +166,19 @@ fun OutputPanel(state: AppState) {
                 if (direct.supportedRates.isNotEmpty()) InfoLine("Rates", direct.supportedRates.joinToString(", ") { khz(it) })
             } else {
                 InfoLine("Connection", if (status.deviceIsUsb) "USB (Android driver)" else "Built-in or wireless")
+                val si = studio
+                if (si != null) {
+                    InfoLine("Engine", if (si.engine == "Studio") "Studio · 32-bit float" else "Classic · 16-bit")
+                    InfoLine("Decoder", decoder ?: "Not started yet")
+                    InfoLine("Input", "${si.inEncoding} · ${khz(si.inRate)} · ${si.channels} ch")
+                    if (si.engine == "Studio") {
+                        InfoLine("Output rate", "${khz(si.outRate)} float")
+                        InfoLine("Resampler", if (si.resampling) "Ondelune HQ · ${si.ratio} · ${si.tapsPerPhase} taps per phase" else "Off · the rates match")
+                    }
+                    InfoLine("EQ", if (si.eqOn) "On · pre-gain " + String.format(Locale.US, "%.1f dB", si.preGainDb) else "Off · samples untouched")
+                    val mixer = si.mixerRate
+                    if (mixer != null) InfoLine("Mixer rate", "${khz(mixer)} (as Android reports it)")
+                }
             }
             if (status.dacFormats.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))

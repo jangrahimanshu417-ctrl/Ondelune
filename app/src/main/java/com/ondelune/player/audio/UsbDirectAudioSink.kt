@@ -66,8 +66,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
 
     override fun getFormatSupport(format: Format): Int {
         if (MimeTypes.AUDIO_RAW == format.sampleMimeType && kindOf(format.pcmEncoding) >= 0 && format.channelCount in 1..2) {
-            // Float is accepted directly, so MediaCodecAudioRenderer asks decoders for float output and
-            // 24-bit FLAC and ALAC keep every bit.
+            // Float is accepted directly, so FFmpeg decodes to exact float and 24-bit FLAC and ALAC keep
+            // every bit. The MediaCodec fallback sees this sink through IntegerOnlySink (integer PCM only).
             return AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
         }
         return AudioSink.SINK_FORMAT_UNSUPPORTED
@@ -97,7 +97,7 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
         if (MimeTypes.AUDIO_RAW != inputFormat.sampleMimeType || kind < 0 || ch !in 1..2) {
             reason = "Ondelune Direct plays stereo or mono PCM only."
         } else if (!engine.rateSupported(rate)) {
-            reason = "${engine.deviceName} cannot play ${khz(rate)} directly, so this track plays through Android (may resample)."
+            reason = "${engine.deviceName} cannot play ${khz(rate)} directly, so this track plays through the Android path."
         } else {
             val alt = engine.chooseAlt(srcBits, rate, ch)
             if (alt == null) {
@@ -216,7 +216,10 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
             val frames = minOf(buffer.remaining() / inFrameBytes, scratchFrames, free.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             if (frames <= 0) break
             val start = buffer.position()
-            val n = PcmPacker.pack(buffer, frames, req.kind, req.srcBits, req.channels, f.alt.channels, f.alt.subslot, scratch)
+            // Float carries a 24-bit mantissa, so scaling by 2^23 is exact for both 16- and 24-bit sources and
+            // never depends on the bit-depth probe. Integer input keeps its own width.
+            val convBits = if (req.kind == PcmPacker.IN_FLOAT && f.alt.bits >= 24) 24 else req.srcBits
+            val n = PcmPacker.pack(buffer, frames, req.kind, convBits, req.channels, f.alt.channels, f.alt.subslot, scratch)
             val w = engine.write(scratch, n)
             if (w != n) {
                 // Only the streaming thread frees space, so this cannot happen; never drop samples if it does.
@@ -318,3 +321,20 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
         super.release()
     }
 }
+
+/**
+ * The phone's own decoders are only ever asked for integer PCM (Direct and Studio): float output from
+ * them was distorted for 16-bit files on One UI. FFmpeg handles FLAC, ALAC, MP3, AAC, Opus and Vorbis with
+ * exact float; this view of the same sink is used only by the MediaCodec fallback renderer (WAV and
+ * anything FFmpeg cannot decode). Every other call goes straight to the shared sink.
+ */
+@OptIn(UnstableApi::class)
+class IntegerOnlySink(private val direct: AudioSink) : ForwardingAudioSink(direct) {
+    override fun getFormatSupport(format: Format): Int {
+        if (format.pcmEncoding == C.ENCODING_PCM_FLOAT) return AudioSink.SINK_FORMAT_SUPPORTED_WITH_TRANSCODING
+        return direct.getFormatSupport(format)
+    }
+
+    override fun supportsFormat(format: Format): Boolean = direct.supportsFormat(format)
+}
+

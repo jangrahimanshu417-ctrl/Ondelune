@@ -1,6 +1,7 @@
 package com.ondelune.player
 
 import android.app.Application
+import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AndroidOutput
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.audio.DirectEngine
@@ -13,8 +14,16 @@ class OndeluneApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        // v0.4.1 changed the decoder and the DAC format for 16-bit files, so earlier chime answers are reset
+        // once and the safe-start check runs again on the new format.
+        if (!Prefs.directReset041) {
+            Prefs.directBad = emptySet()
+            Prefs.directTrusted = emptySet()
+            Prefs.directReset041 = true
+        }
         Store.init(this)
         AudioBus.fadeSec.value = Prefs.fadeSec
+        AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
         AndroidOutput.init(this)
         DirectEngine.init(this)
         runCatching { SkinStore.migrate(this) }
