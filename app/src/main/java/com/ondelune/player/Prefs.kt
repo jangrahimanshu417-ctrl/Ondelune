@@ -124,6 +124,11 @@ object Prefs {
         get() = sp.getBoolean("speaker_tip_seen", false)
         set(value) = putBoolean("speaker_tip_seen", value)
 
+    /** Highest DAC hardware volume Ondelune will set in Direct (fraction of its 60 dB scale). */
+    var directCeiling: Float
+        get() = sp.getFloat("direct_ceiling", 0.6f)
+        set(value) = putFloat("direct_ceiling", value)
+
     /** One-time reset of the chime answers for the v0.4.1 decoder change. */
     var directReset041: Boolean
         get() = sp.getBoolean("direct_reset_041", false)

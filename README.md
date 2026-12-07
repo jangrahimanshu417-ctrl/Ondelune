@@ -2,6 +2,10 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.5.1
+- **Hearing safety for the DAC volume (Direct).** The volume keys and any system volume request now move the DAC one small step (about 2 dB) at a time, measured from the DAC's real current level, so the DAC's own buttons are respected. A system request can never jump the level. Upward steps are rate-limited.
+- **Volume ceiling,** default 60% (about 24 dB below the DAC's maximum), adjustable in the output panel: 50, 60, 75, 90 or 100%.
+
 ## What's new in v0.5
 - **Studio path for every Android output** (phone speaker, Bluetooth, wired, a USB DAC when not Direct). Ondelune decodes with FFmpeg in full resolution, resamples once with its own HQ resampler (polyphase Kaiser sinc, flat to 0.91 × Nyquist, ≥ 120 dB stopband, measured THD+N about −149 dB) to Android's own mixer rate for the route (so the mixer never resamples a second time), and hands Android 32-bit float, so 24-bit files are not truncated. Matching rates pass untouched. An EQ boost gets automatic headroom (it can never clip); a safety limiter only acts above 0 dBFS. Fades are a smooth gain inside Ondelune; the player volume stays at 100% and volume stays with the phone. The phone's own decoders are never asked for float.
 - **Classic 16-bit (compatibility)** in the output panel keeps v0.4.1's integer chain. If Studio cannot start, Ondelune switches to Classic by itself and says so in the panel and the Sound report.

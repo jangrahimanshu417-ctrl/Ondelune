@@ -342,7 +342,7 @@ object DirectEngine {
         // the listener had chosen is kept.
         val keep = restoreVolRaw
         restoreVolRaw = -1
-        if (volChannels.isNotEmpty()) applyVolumeRaw(if (keep >= 0) keep.coerceIn(volMin, volMax) else rawFor(SAFE_VOLUME))
+        if (volChannels.isNotEmpty()) applyVolumeRaw(if (keep >= 0) minOf(keep.coerceIn(volMin, volMax), rawFor(ceiling)) else rawFor(SAFE_VOLUME))
         _ui.value = DirectUi(
             deviceName = nameOf(d),
             vidPid = vidPid,
@@ -854,13 +854,34 @@ object DirectEngine {
 
     val hasVolume: Boolean get() = _ui.value.open && _ui.value.hasVolume
 
-    /** Moves the DAC's own volume; the samples are never scaled. */
+    /**
+     * Hearing safety for the DAC's hardware volume (v0.5.1):
+     * - the level never goes above the user's ceiling (default 60%, about -24 dB below the DAC's maximum);
+     * - volume keys and remote/system volume requests move at most ONE step (about 2 dB) per press, measured
+     *   from the DAC's real current level, which is read back first (so the DAC's own buttons are respected);
+     * - an absolute request from the system (for example One UI's volume panel) is treated as a direction only,
+     *   so it can never jump the level;
+     * - upward steps are rate-limited to one per 120 ms.
+     */
+    private const val STEP_COUNT = 30
+    @Volatile private var lastUpStepAt = 0L
+
+    val ceiling: Float get() = Prefs.directCeiling.coerceIn(0.3f, 1f)
+
+    /** Moves the DAC's own volume from a direct user drag on the deck's volume control; clamped to the ceiling. */
     fun setVolumeFraction(f: Float) {
         if (!hasVolume) {
             if (_ui.value.open) notice.value = "Use the DAC's own buttons"
             return
         }
-        val raw = rawFor(f)
+        val lim = ceiling
+        if (f > lim + 0.001f && _ui.value.volume < lim + 0.001f) {
+            notice.value = "Volume ceiling reached. You can raise it in the output panel."
+        }
+        // A single drag event may raise the level by at most three steps; a real drag still moves smoothly.
+        val cur = _ui.value.volume
+        val capped = if (f > cur) minOf(f, cur + 3f / STEP_COUNT) else f
+        val raw = rawFor(capped.coerceIn(0f, lim))
         volTarget = raw
         updateUi { it.copy(volume = fractionFor(raw)) }
         control.post {
@@ -872,9 +893,61 @@ object DirectEngine {
         }
     }
 
+    /** One step up or down from the DAC's actual level. Used by the volume keys and system volume requests. */
     fun stepVolume(dir: Int) {
-        val f = _ui.value.volume
-        setVolumeFraction((((f * 30f).roundToInt() + dir).coerceIn(0, 30)) / 30f)
+        if (!hasVolume) {
+            if (_ui.value.open) notice.value = "Use the DAC's own buttons"
+            return
+        }
+        if (dir == 0) return
+        val now = SystemClock.elapsedRealtime()
+        if (dir > 0) {
+            if (now - lastUpStepAt < 120L) return
+            lastUpStepAt = now
+        }
+        control.post {
+            synchronized(lock) {
+                val c = ctrl ?: return@synchronized
+                if (volChannels.isEmpty()) return@synchronized
+                // Read the real level first: the DAC's own buttons may have moved it.
+                val actual = c.getVolume(volUnit, volChannels.first()) ?: volRaw
+                volRaw = actual
+                val cur = fractionFor(actual)
+                val lim = ceiling
+                val step = 1f / STEP_COUNT
+                var target = if (dir > 0) {
+                    // Never more than one step above the current level, and never above the ceiling.
+                    minOf(cur + step, lim)
+                } else {
+                    (cur - step).coerceAtLeast(0f)
+                }
+                if (dir > 0 && cur >= lim - 0.0005f) {
+                    target = cur
+                    main.post { notice.value = "Volume ceiling reached. You can raise it in the output panel." }
+                }
+                val raw = rawFor(target)
+                // An upward step may never raise the level by more than about 2.5 dB.
+                val safeRaw = if (dir > 0) minOf(raw, actual + 640) else raw
+                if (safeRaw != actual) applyVolumeRaw(safeRaw.coerceIn(volMin, volMax))
+                else main.post { updateUi { u -> u.copy(volume = fractionFor(actual), volumeDb = actual / 256f) } }
+            }
+        }
+    }
+
+    /** A system request for an absolute level is honoured only as a single step in its direction. */
+    fun requestSystemVolume(steps: Int, maxSteps: Int) {
+        val wanted = steps.toFloat() / maxSteps.coerceAtLeast(1)
+        val cur = _ui.value.volume
+        when {
+            wanted > cur + 0.001f -> stepVolume(1)
+            wanted < cur - 0.001f -> stepVolume(-1)
+        }
+    }
+
+    /** Sets the user's volume ceiling and pulls the DAC down to it if it is currently louder. */
+    fun setCeiling(f: Float) {
+        Prefs.directCeiling = f.coerceIn(0.3f, 1f)
+        if (hasVolume && _ui.value.volume > ceiling + 0.001f) setVolumeFraction(ceiling)
     }
 
     // ---------------------------------------------------------------- Status

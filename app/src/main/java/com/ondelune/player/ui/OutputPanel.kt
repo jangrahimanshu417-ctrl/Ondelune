@@ -161,6 +161,25 @@ fun OutputPanel(state: AppState) {
                         "Use the DAC's own buttons"
                     },
                 )
+                if (direct.hasVolume) {
+                    Spacer(Modifier.height(8.dp))
+                    SmallCaps("Volume ceiling (hearing safety)", skin.textDim)
+                    Spacer(Modifier.height(6.dp))
+                    var ceil by remember { mutableStateOf(DirectEngine.ceiling) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (c in listOf(0.5f, 0.6f, 0.75f, 0.9f, 1f)) {
+                            Chip("${(c * 100).toInt()}%", kotlin.math.abs(ceil - c) < 0.01f) {
+                                DirectEngine.setCeiling(c)
+                                ceil = c
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Ondelune never sets the DAC louder than this, and the volume keys move one small step at a time from the DAC's real level.",
+                        color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body,
+                    )
+                }
                 val fbText = if (counters[3] > 0L) String.format(Locale.US, " · feedback %.4f–%.4f", counters[3] / 65536.0, counters[4] / 65536.0) else ""
                 InfoLine("Counters", "underruns ${counters[0]} · URB errors ${counters[1]} · packet errors ${counters[2]}$fbText")
                 if (direct.supportedRates.isNotEmpty()) InfoLine("Rates", direct.supportedRates.joinToString(", ") { khz(it) })

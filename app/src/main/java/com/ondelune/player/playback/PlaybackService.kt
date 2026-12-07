@@ -570,7 +570,8 @@ private class DirectVolumePlayer(player: Player) : ForwardingPlayer(player) {
     // session calls these for the remote volume provider. The deprecated no-flag overloads are left to
     // ForwardingPlayer so this class cannot break on their signatures.
     override fun setDeviceVolume(volume: Int, flags: Int) {
-        DirectEngine.setVolumeFraction(volume.coerceIn(0, STEPS) / STEPS.toFloat())
+        // Hearing safety: a system request for an absolute level only ever moves one step in its direction.
+        DirectEngine.requestSystemVolume(volume, STEPS)
     }
 
     override fun increaseDeviceVolume(flags: Int) {
