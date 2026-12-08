@@ -15,9 +15,12 @@
         "lower_shelf.webp",
         "lower_glass.webp",
         "portrait_minimal.webp",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 684706
+      "sizeBytes": 1181584
     },
     {
       "id": "studio",
@@ -35,9 +38,11 @@
         "portrait_full.webp",
         "portrait_minimal.webp",
         "vol_sprite_portrait.png",
+        "portrait_close.webp",
+        "portrait_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 971776
+      "sizeBytes": 1431768
     },
     {
       "id": "gramophone",
@@ -54,9 +59,12 @@
         "vol_sprite.png",
         "portrait_minimal.webp",
         "vol_sprite_portrait.png",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 871377
+      "sizeBytes": 1788226
     },
     {
       "id": "salon",

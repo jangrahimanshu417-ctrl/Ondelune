@@ -152,6 +152,103 @@
         "r": 0.008
       }
     },
+    "close": {
+      "plate": "portrait_close.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.1731,
+        "cy": 0.5381,
+        "rx": 0.5259,
+        "ry": 0.1638
+      },
+      "spindle": {
+        "x": 0.1731,
+        "y": 0.516
+      },
+      "armBase": {
+        "x": 0.7009,
+        "y": 0.4487
+      },
+      "armTop": {
+        "x": 0.7009,
+        "y": 0.3878
+      },
+      "lamp": {
+        "x": 0.088,
+        "y": 0.2244,
+        "r": 0.17
+      },
+      "recordBox": {
+        "x": 0.8074,
+        "y": 0.1686,
+        "w": 0.1926,
+        "h": 0.2994
+      },
+      "volume": {
+        "type": "fader",
+        "x1": 0.8148,
+        "y1": 0.5833,
+        "x2": 0.8574,
+        "y2": 0.6891,
+        "sprite": "vol_sprite_portrait.png",
+        "spriteW": 0.052
+      },
+      "jewel": {
+        "x": 0.1019,
+        "y": 0.7853,
+        "r": 0.008
+      }
+    },
+    "table": {
+      "plate": "portrait_table.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.6155,
+        "cy": 0.5771,
+        "r": 0.22
+      },
+      "sleeve": {
+        "cx": 0.2852,
+        "cy": 0.5771,
+        "size": 0.51,
+        "rotDeg": 8
+      },
+      "armBase": {
+        "x": 0.9361,
+        "y": 0.4808
+      },
+      "armTop": {
+        "x": 0.9361,
+        "y": 0.4603
+      },
+      "lamp": {
+        "x": 0.5056,
+        "y": 0.0641,
+        "r": 0.2
+      },
+      "recordBox": {
+        "x": 0.6796,
+        "y": 0.1096,
+        "w": 0.3204,
+        "h": 0.2962
+      },
+      "volume": {
+        "type": "fader",
+        "x1": 0.9352,
+        "y1": 0.6314,
+        "x2": 0.9352,
+        "y2": 0.7308,
+        "sprite": "vol_sprite_portrait.png",
+        "spriteW": 0.048
+      },
+      "jewel": {
+        "x": 0.5556,
+        "y": 0.7788,
+        "r": 0.008
+      }
+    },
     "minimal": {
       "backdrop": "portrait_minimal.webp"
     }
