@@ -549,10 +549,11 @@ fun LowerPanel(
                 showHairline = false,
             ) { ui.outputOpen = true }
         }
-        // Lights down dims the panel to about 45% (still readable); the lyrics dim it to about 25%, the transport to 50%.
+        // The lamp dims the panel to about 55% at Suite and 42% at Candlelit (still readable and fully usable);
+        // the lyrics dim it to about 25%, the transport to 50%.
         Spacer(
             Modifier.fillMaxSize().drawBehind {
-                val a = max(0.75f * lyricsDim().coerceIn(0f, 1f), 0.55f * motion.dim)
+                val a = max(0.75f * lyricsDim().coerceIn(0f, 1f), motion.panelDim)
                 if (a > 0.002f) drawRect(Color.Black.copy(alpha = a))
             },
         )
@@ -562,7 +563,7 @@ fun LowerPanel(
                 .fillMaxWidth()
                 .height(tDp)
                 .graphicsLayer {
-                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), 0.55f * motion.dim)
+                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), motion.panelDim)
                     alpha = (1f - d - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
                 }
                 .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),

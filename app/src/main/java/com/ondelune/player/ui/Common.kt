@@ -79,7 +79,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 fun View.haptic(kind: Int = HapticFeedbackConstants.CLOCK_TICK) {
-    if (Prefs.haptics) performHapticFeedback(kind)
+    if (Prefs.haptics) Haptics.play(context, kind)
 }
 
 /** A tap without ripple, keeping the latest callback. */

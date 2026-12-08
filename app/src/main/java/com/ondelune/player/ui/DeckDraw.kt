@@ -48,8 +48,11 @@ fun metalFor(style: String): Metal = when (style) {
 
 fun Color.shade(f: Float): Color = Color((red * f).coerceIn(0f, 1f), (green * f).coerceIn(0f, 1f), (blue * f).coerceIn(0f, 1f), alpha)
 
-/** Draws a plate image through the crop-to-fill transform. */
-fun DrawScope.drawPlate(plate: ImageBitmap, fit: PlateFit) {
+/**
+ * Draws a plate image through the crop-to-fill transform. A night plate is drawn the same way over its day
+ * plate with [alpha], so the cross-fade never moves anything.
+ */
+fun DrawScope.drawPlate(plate: ImageBitmap, fit: PlateFit, alpha: Float = 1f) {
     // Plates of a skin that was just switched away from are recycled a few seconds later.
     if (plate.asAndroidBitmap().isRecycled) return
     drawImage(
@@ -58,6 +61,7 @@ fun DrawScope.drawPlate(plate: ImageBitmap, fit: PlateFit) {
         srcSize = IntSize(plate.width, plate.height),
         dstOffset = IntOffset(fit.ox.roundToInt(), fit.oy.roundToInt()),
         dstSize = IntSize(fit.dstW.roundToInt(), fit.dstH.roundToInt()),
+        alpha = alpha.coerceIn(0f, 1f),
         filterQuality = FilterQuality.High,
     )
 }
@@ -280,6 +284,22 @@ fun DrawScope.drawRecord(
     }
 }
 
+/**
+ * Only the record's groove sheen and lamp glint, drawn again over a night-tinted record (at a partial
+ * [alpha]) so its own shine survives the night tint.
+ */
+fun DrawScope.drawGrooveSheen(cache: RecordCache, ySquash: Float, sheenAngle: Float, lampAngle: Float, lampStrength: Float, alpha: Float) {
+    if (alpha <= 0.01f) return
+    val c = cache.center
+    val r = cache.r
+    withTransform({ scale(1f, ySquash, c) }) {
+        clipPath(cache.annulus) {
+            rotate(sheenAngle, c) { drawCircle(cache.sheen, r, c, alpha = alpha.coerceIn(0f, 1f)) }
+            if (lampStrength > 0.01f) rotate(lampAngle, c) { drawCircle(cache.lampSheen, r, c, alpha = (lampStrength * alpha).coerceIn(0f, 1f)) }
+        }
+    }
+}
+
 /** Reusable paths and strokes for the tonearm, so frames do not allocate. */
 class ArmPaths {
     val tube = Path()
@@ -410,68 +430,6 @@ fun DrawScope.drawLampGlow(c: Offset, r: Float, brush: Brush, intensity: Float) 
     drawCircle(brush, r, c, alpha = intensity.coerceIn(0f, 1f), blendMode = BlendMode.Screen)
 }
 
-/** The hand-etched run-out inscription, written letter by letter along the dead-wax ring. */
-fun DrawScope.drawInscription(
-    center: Offset,
-    radius: Float,
-    ySquash: Float,
-    rotation: Float,
-    text: String,
-    chars: Int,
-    alpha: Float,
-    color: Color,
-    paint: android.graphics.Paint,
-    path: android.graphics.Path,
-    typeface: android.graphics.Typeface,
-) {
-    if (chars <= 0 || alpha <= 0.01f) return
-    val shown = text.substring(0, chars.coerceAtMost(text.length))
-    drawIntoCanvas { canvas ->
-        val nc = canvas.nativeCanvas
-        nc.save()
-        nc.translate(center.x, center.y)
-        nc.scale(1f, ySquash)
-        nc.rotate(rotation)
-        path.reset()
-        path.addCircle(0f, 0f, radius, android.graphics.Path.Direction.CW)
-        paint.typeface = typeface
-        paint.textSize = radius * 0.17f
-        paint.letterSpacing = 0.06f
-        paint.textAlign = android.graphics.Paint.Align.LEFT
-        val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
-        paint.color = android.graphics.Color.argb(a, (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt())
-        paint.setShadowLayer(radius * 0.04f, 0f, 0f, android.graphics.Color.argb(a / 2, 255, 200, 120))
-        val circumference = (2 * PI * radius).toFloat()
-        nc.drawTextOnPath(shown, path, circumference * 0.62f, -radius * 0.02f, paint)
-        paint.clearShadowLayer()
-        nc.restore()
-    }
-}
-
-/** Darkness for "Lights down" and the inscription: everything dims except soft pools around the record and the lamp. */
-fun DrawScope.drawDarkness(
-    amount: Float,
-    recordCenter: Offset,
-    recordRx: Float,
-    recordRy: Float,
-    lamp: Offset?,
-    lampR: Float,
-    layerPaint: Paint,
-    recordPool: Brush,
-    lampPool: Brush?,
-) {
-    if (amount <= 0.01f) return
-    drawIntoCanvas { canvas ->
-        canvas.saveLayer(Rect(Offset.Zero, size), layerPaint)
-        drawRect(Color.Black.copy(alpha = 0.88f * amount))
-        withTransform({ scale(1f, (recordRy / recordRx).coerceIn(0.2f, 1f), recordCenter) }) {
-            drawCircle(recordPool, recordRx * 1.5f, recordCenter, blendMode = BlendMode.DstOut)
-        }
-        if (lamp != null && lampPool != null) drawCircle(lampPool, lampR * 2.4f, lamp, blendMode = BlendMode.DstOut)
-        canvas.restore()
-    }
-}
-
 /** Fine strobe dots on the platter rim; they appear to stand still at the right speed. No coloured light. */
 fun DrawScope.drawStrobe(center: Offset, r: Float, ySquash: Float, rotation: Float, velocity: Float) {
     val lit = (velocity / 200f).coerceIn(0f, 1f)
@@ -529,4 +487,268 @@ fun DrawScope.drawProceduralRecordBox(box: Rect, pal: Palette) {
         Size(w * 0.24f, front.height * 0.16f),
         CornerRadius(front.height * 0.08f),
     )
+}
+
+// ---------------------------------------------------------------- The dead-wax etching (the easter egg)
+
+/** The run-out ("dead wax") band between the label and the last groove, as fractions of the record radius. */
+const val DEAD_WAX_INNER = 0.343f
+const val DEAD_WAX_OUTER = 0.44f
+private const val ETCH_BASELINE = 0.362f
+
+/** The egg's timeline, in seconds after the backspin: the raking light crosses the record once. */
+const val EGG_SWEEP_START = 1.4f
+const val EGG_SWEEP_END = 4.5f
+
+/** The camera scale at which the run-out ring fills about 85% of the smaller side of a [boxW] x [boxH] deck. */
+fun eggScaleFor(boxW: Float, boxH: Float, recR: Float): Float =
+    (0.85f * min(boxW, boxH) / (2f * DEAD_WAX_OUTER * recR.coerceAtLeast(1f))).coerceIn(1f, 10f)
+
+/**
+ * Everything the etching draws with: paints, the ring and disc paths, the light's brushes and the text's
+ * measured offsets. [prepare] rebuilds them only when the record's centre, size or typeface changes, so a
+ * frame allocates nothing.
+ */
+class EggEtch {
+    val script = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val sans = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val circle = android.graphics.Path()
+    val layer = Paint()
+    val glintLayer = Paint()
+    val fadeLayer = Paint()
+    var ring = Path()
+        private set
+    var disc = Path()
+        private set
+    var gloss: Brush = Brush.radialGradient(listOf(Color.Transparent, Color.Transparent))
+        private set
+    var sheen: Brush = gloss
+        private set
+    var band: Brush = gloss
+        private set
+    var glintMask: Brush = gloss
+        private set
+    var reveal: Brush = gloss
+        private set
+    var medallion: Brush = gloss
+        private set
+    var bounds: Rect = Rect.Zero
+        private set
+    var waxOuterHi = Stroke(1f)
+        private set
+    var waxOuterEdge = Stroke(1f)
+        private set
+    var waxInnerHi = Stroke(1f)
+        private set
+    var bandW = 1f
+        private set
+    var mainOffset = 0f
+        private set
+    var matrixOffset = 0f
+        private set
+    private var lastC = Offset(-1f, -1f)
+    private var lastR = -1f
+    private var lastScript: android.graphics.Typeface? = null
+    private var thin: android.graphics.Typeface? = null
+
+    fun prepare(c: Offset, r: Float, display: android.graphics.Typeface, body: android.graphics.Typeface) {
+        if (c == lastC && r == lastR && display === lastScript) return
+        lastC = c
+        lastR = r
+        if (display !== lastScript) {
+            lastScript = display
+            thin = runCatching { android.graphics.Typeface.create(body, 300, false) }.getOrNull() ?: body
+        }
+        ring = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addOval(Rect(c, r * DEAD_WAX_OUTER))
+            addOval(Rect(c, r * DEAD_WAX_INNER))
+        }
+        disc = Path().apply { addOval(Rect(c, r * 0.985f)) }
+        gloss = Brush.radialGradient(
+            0f to Color(0xFF1B1B1F), 0.82f to Color(0xFF1B1B1F), 0.9f to Color(0xFF222227), 1f to Color(0xFF121215),
+            center = c, radius = r * DEAD_WAX_OUTER,
+        )
+        sheen = Brush.sweepGradient(
+            0.00f to Color.Transparent, 0.06f to Color.White.copy(alpha = 0.13f), 0.14f to Color.Transparent,
+            0.50f to Color.Transparent, 0.56f to Color.White.copy(alpha = 0.09f), 0.64f to Color.Transparent,
+            1.00f to Color.Transparent,
+            center = c,
+        )
+        bandW = r * 0.16f
+        val warmWhite = Color(0xFFFFF3E0)
+        band = Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.28f to warmWhite.copy(alpha = 0.06f),
+            0.42f to warmWhite.copy(alpha = 0.34f),
+            0.5f to warmWhite.copy(alpha = 0.78f),
+            0.58f to warmWhite.copy(alpha = 0.34f),
+            0.72f to warmWhite.copy(alpha = 0.06f),
+            1f to Color.Transparent,
+            startX = -bandW, endX = bandW,
+        )
+        glintMask = Brush.horizontalGradient(
+            0f to Color.Transparent, 0.3f to Color.Black.copy(alpha = 0.35f), 0.5f to Color.Black,
+            0.7f to Color.Black.copy(alpha = 0.35f), 1f to Color.Transparent,
+            startX = -bandW * 1.5f, endX = bandW * 1.5f,
+        )
+        reveal = Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = -bandW * 0.7f, endX = bandW * 0.7f)
+        medallion = Brush.radialGradient(
+            0f to Color(0xF20B0B0D), 0.78f to Color(0xF20B0B0D), 0.9f to Color(0x990B0B0D), 1f to Color.Transparent,
+            center = c, radius = r * 0.56f,
+        )
+        bounds = Rect(c, r * 0.6f)
+        waxOuterHi = Stroke(max(1f, r * 0.003f))
+        waxOuterEdge = Stroke(max(1f, r * 0.004f))
+        waxInnerHi = Stroke(max(1f, r * 0.002f))
+        // The inscription and the matrix number share the ring; both shrink together if they would not fit.
+        val rb = r * ETCH_BASELINE
+        circle.reset()
+        circle.addCircle(0f, 0f, rb, android.graphics.Path.Direction.CW)
+        val circ = (2.0 * PI * rb).toFloat()
+        var t = r * 0.07f
+        script.typeface = display
+        script.letterSpacing = 0.08f
+        script.textAlign = android.graphics.Paint.Align.LEFT
+        sans.typeface = thin
+        sans.letterSpacing = 0.18f
+        sans.textAlign = android.graphics.Paint.Align.LEFT
+        for (pass in 0 until 2) {
+            script.textSize = t
+            sans.textSize = t * 0.6f
+            val total = script.measureText(EGG_INSCRIPTION) + sans.measureText(EGG_MATRIX) + r * 0.24f
+            val fit = 0.92f * circ / total.coerceAtLeast(1f)
+            if (fit >= 1f) break
+            t *= fit
+        }
+        // Both are centred at the path's 9 o'clock (half way along it); the canvas turns them into place.
+        mainOffset = (circ / 2f - script.measureText(EGG_INSCRIPTION) / 2f).coerceAtLeast(0f)
+        matrixOffset = (circ / 2f - sans.measureText(EGG_MATRIX) / 2f).coerceAtLeast(0f)
+    }
+}
+
+const val EGG_INSCRIPTION = "pressed by hand · Himanshu Jangra · aka Ansh"
+const val EGG_MATRIX = "No. 1 of 1"
+
+/** The run-out band as a smooth, slightly glossy ring with no grooves (part of the record; [vis] fades it in). */
+fun DrawScope.drawDeadWax(etch: EggEtch, c: Offset, sq: Float, sheenAngle: Float, vis: Float, medallion: Boolean = false) {
+    if (vis <= 0.01f) return
+    val a = vis.coerceIn(0f, 1f)
+    val r = etch.bounds.width / 1.2f
+    withTransform({ scale(1f, sq, c) }) {
+        if (medallion) drawCircle(etch.medallion, r * 0.56f, c, alpha = a)
+        drawPath(etch.ring, etch.gloss, alpha = a)
+        rotate(sheenAngle, c) { drawPath(etch.ring, etch.sheen, alpha = a) }
+        drawCircle(Color.White.copy(alpha = 0.07f * a), r * (DEAD_WAX_OUTER - 0.004f), c, style = etch.waxOuterHi)
+        drawCircle(Color.Black.copy(alpha = 0.55f * a), r * DEAD_WAX_OUTER, c, style = etch.waxOuterEdge)
+        drawCircle(Color.White.copy(alpha = 0.05f * a), r * (DEAD_WAX_INNER + 0.003f), c, style = etch.waxInnerHi)
+    }
+}
+
+/**
+ * The etched inscription, written once around the dead wax with the matrix number opposite, and the raking
+ * light that sweeps across the record once (left to right) between [EGG_SWEEP_START] and [EGG_SWEEP_END]:
+ * the letters appear as it passes and catch it most where it is, then stay faintly visible. Each glyph is a
+ * dark cut with a hair-thin bright edge offset towards the light. [zoom] is the camera's current scale (so
+ * the edge stays about one screen pixel); [sweep] false (Remove animations) simply fades the text in.
+ */
+fun DrawScope.drawEtching(
+    etch: EggEtch,
+    c: Offset,
+    sq: Float,
+    rotation: Float,
+    egg: Float,
+    vis: Float,
+    zoom: Float,
+    boxW: Float,
+    sweep: Boolean,
+    lampDir: Offset,
+) {
+    if (egg < 0f || vis <= 0.01f) return
+    val r = etch.bounds.width / 1.2f
+    val p = ((egg - EGG_SWEEP_START) / (EGG_SWEEP_END - EGG_SWEEP_START)).coerceIn(0f, 1f)
+    val sweeping = sweep && egg >= EGG_SWEEP_START && p < 1f
+    val pe = 0.5f - 0.5f * cos(PI.toFloat() * p)
+    val span = max(r * 0.6f, boxW * 0.5f / zoom.coerceAtLeast(1f)) * 1.1f
+    val bandX = c.x - span + 2f * span * pe
+    val textA = if (sweep) {
+        if (egg < EGG_SWEEP_START) 0f else 0.55f
+    } else {
+        0.8f * ((egg - 1.2f) / 1.2f).coerceIn(0f, 1f)
+    }
+    // The light's side, in screen terms: towards the band while it passes, then towards the lamp.
+    var lx = if (sweeping) (if (bandX >= c.x) 1f else -1f) else lampDir.x
+    var ly = if (sweeping) -0.35f else lampDir.y
+    val ll = hypot(lx, ly).coerceAtLeast(0.001f)
+    val px = 1.25f / zoom.coerceAtLeast(1f)
+    lx = lx / ll * px
+    ly = ly / ll * px
+    val dark = android.graphics.Color.argb(235, 4, 4, 5)
+    val bright = android.graphics.Color.argb(255, 255, 244, 226)
+    val brightSoft = android.graphics.Color.argb(150, 255, 244, 226)
+    val sqv = sq.coerceAtLeast(0.05f)
+    if (textA > 0.01f) {
+        etch.layer.alpha = (textA * vis).coerceIn(0f, 1f)
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(etch.bounds, etch.layer)
+            val nc = canvas.nativeCanvas
+            etchText(nc, etch, c, sqv, rotation, 0f, 0f, dark)
+            etchText(nc, etch, c, sqv, rotation, lx, ly / sqv, brightSoft)
+        }
+        if (sweeping) {
+            withTransform({
+                scale(1f, sq, c)
+                translate(bandX, c.y)
+                rotate(14f, Offset.Zero)
+            }) {
+                drawRect(etch.reveal, Offset(-r * 3f, -r * 3f), Size(r * 6f, r * 6f), blendMode = BlendMode.DstIn)
+            }
+        }
+        drawIntoCanvas { it.restore() }
+    }
+    if (!sweeping) return
+    val env = min(1f, min(p * 7f, (1f - p) * 7f)).coerceIn(0f, 1f)
+    // The letters catch the light most where the band is.
+    etch.glintLayer.alpha = (vis * env).coerceIn(0f, 1f)
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(etch.bounds, etch.glintLayer)
+        etchText(canvas.nativeCanvas, etch, c, sqv, rotation, lx, ly / sqv, bright)
+    }
+    withTransform({
+        scale(1f, sq, c)
+        translate(bandX, c.y)
+        rotate(14f, Offset.Zero)
+    }) {
+        // The mask covers the whole layer (it is clear beyond the band), so DstIn removes every other letter.
+        drawRect(etch.glintMask, Offset(-r * 3f, -r * 3f), Size(r * 6f, r * 6f), blendMode = BlendMode.DstIn)
+    }
+    drawIntoCanvas { it.restore() }
+    // The raking light itself: a narrow, soft, warm-white band crossing the record at a low angle.
+    withTransform({ scale(1f, sq, c) }) {
+        clipPath(etch.disc) {
+            withTransform({
+                translate(bandX, c.y)
+                rotate(14f, Offset.Zero)
+            }) {
+                drawRect(etch.band, Offset(-etch.bandW, -r * 3f), Size(etch.bandW * 2f, r * 6f), alpha = 0.55f * vis * env, blendMode = BlendMode.Plus)
+            }
+        }
+    }
+}
+
+/** One pass of the inscription and the matrix number, offset by ([dx], [dy]) in the squashed record plane. */
+private fun etchText(nc: android.graphics.Canvas, etch: EggEtch, c: Offset, sq: Float, rotation: Float, dx: Float, dy: Float, color: Int) {
+    etch.script.color = color
+    etch.sans.color = color
+    nc.save()
+    nc.translate(c.x, c.y)
+    nc.scale(1f, sq)
+    nc.translate(dx, dy)
+    nc.save()
+    nc.rotate(rotation + 90f)
+    nc.drawTextOnPath(EGG_INSCRIPTION, etch.circle, etch.mainOffset, 0f, etch.script)
+    nc.restore()
+    nc.rotate(rotation - 90f)
+    nc.drawTextOnPath(EGG_MATRIX, etch.circle, etch.matrixOffset, 0f, etch.sans)
+    nc.restore()
 }

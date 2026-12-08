@@ -1,6 +1,7 @@
 package com.ondelune.player.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.geometry.Offset
@@ -23,7 +24,8 @@ import kotlin.math.roundToInt
 @Composable
 fun rememberSkinImage(skinId: String, name: String?, targetW: Int, targetH: Int): ImageBitmap? {
     val context = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, skinId, name) {
+    val packVersion by com.ondelune.player.skin.SkinStore.packVersion.collectAsState()
+    val img by produceState<ImageBitmap?>(null, skinId, name, packVersion) {
         value = if (name.isNullOrBlank()) {
             null
         } else {
@@ -35,6 +37,18 @@ fun rememberSkinImage(skinId: String, name: String?, targetW: Int, targetH: Int)
 
 /** Bitmaps of a skin that was switched away from are recycled a few seconds later; never draw those. */
 fun ImageBitmap.isAlive(): Boolean = !asAndroidBitmap().isRecycled
+
+/**
+ * This night plate when it is alive and has its [day] plate's proportions (the same geometry), else null; a
+ * plate still decoding for another view (after a fold or a view change) is never drawn over the wrong one.
+ */
+fun ImageBitmap?.nightFor(day: ImageBitmap?): ImageBitmap? {
+    val n = this ?: return null
+    if (day == null || !n.isAlive() || n.height <= 0 || day.height <= 0) return null
+    val a = n.width.toFloat() / n.height
+    val b = day.width.toFloat() / day.height
+    return if (kotlin.math.abs(a - b) <= 0.02f * b) n else null
+}
 
 /** Where an image lands when it covers a box (crop to fill), centred. */
 class CoverFit(val ox: Float, val oy: Float, val dw: Float, val dh: Float) {

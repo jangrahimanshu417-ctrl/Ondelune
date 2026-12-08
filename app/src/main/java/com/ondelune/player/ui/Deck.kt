@@ -63,18 +63,31 @@ class DeckMotion {
     /** Where the current track starts within its album, and the album's length, for the arm's band. */
     var albumStartMs = 0L
     var albumTotalMs = 0L
-    var lights by mutableFloatStateOf(0f)
-    var lightsTarget = 0f
+    /** The lamp's night, linear 0..1: the day plate cross-fades to the night plate ("Suite"). */
+    var night by mutableFloatStateOf(0f)
+    var nightTarget = 0f
 
-    /** "Remove animations" is on: lights down snaps instead of fading. */
+    /** The lamp's second step, linear 0..1: "Candlelit" deepens the Suite further. */
+    var candle by mutableFloatStateOf(0f)
+    var candleTarget = 0f
+
+    /** The easter egg's camera, linear 0..1: the deck zooms onto the record's run-out. */
+    var eggZoomRaw by mutableFloatStateOf(0f)
+
+    /** "Remove animations" is on: the lamp's steps cut instead of fading, and the egg does not zoom. */
     var reduceMotion = false
 
-    /** Lights down, eased (0 = room lit, 1 = dimmed); it fades in over about 900 ms and out over about 600 ms. */
-    val dim: Float
-        get() {
-            val x = lights.coerceIn(0f, 1f)
-            return x * x * (3f - 2f * x)
-        }
+    /** The Suite night, eased in and out (0 = lights on, 1 = night plate); about 1200 ms in, 900 ms out. */
+    val dim: Float get() = easeInOut(night)
+
+    /** The Candlelit deepening, eased (about 1500 ms in). */
+    val deep: Float get() = easeInOut(candle)
+
+    /** The egg camera, eased (about 1.6 s in, 1.2 s out). */
+    val eggZoom: Float get() = easeInOut(eggZoomRaw)
+
+    /** How much the lower panel is darkened: 0.45 at Suite (55% brightness), 0.58 at Candlelit (42%). */
+    val panelDim: Float get() = 0.45f * dim + 0.13f * deep
     var lampOn by mutableFloatStateOf(1f)
     var lampTarget = 1f
     var sleepDim by mutableFloatStateOf(1f)
@@ -194,20 +207,26 @@ fun DeckDriver(
                     if (!wantRest) motion.onEvent?.invoke(DeckEvent.DROP)
                 }
 
-                // Lamp and lights
-                val lt = motion.lightsTarget
-                val lv = motion.lights
+                // The lamp's night: Suite (night plate) and Candlelit (deeper); the egg asks for both.
+                val egging = motion.eggActive
                 if (motion.reduceMotion) {
-                    if (lv != lt) motion.lights = lt
-                } else if (lt > lv) {
-                    motion.lights = min(lt, lv + dt / 0.9f)
-                } else if (lt < lv) {
-                    motion.lights = max(lt, lv - dt / 0.6f)
+                    if (motion.night != motion.nightTarget) motion.night = motion.nightTarget
+                    if (motion.candle != motion.candleTarget) motion.candle = motion.candleTarget
+                    if (motion.eggZoomRaw != 0f) motion.eggZoomRaw = 0f
+                } else {
+                    motion.night = ramp(motion.night, motion.nightTarget, dt, 1.2f, 0.9f)
+                    val candleOut = if (motion.nightTarget > 0.5f) 1.2f else 0.9f
+                    motion.candle = ramp(motion.candle, motion.candleTarget, dt, if (egging) 1.2f else 1.5f, candleOut)
+                    motion.eggZoomRaw = ramp(motion.eggZoomRaw, if (egging) 1f else 0f, dt, 1.6f, 1.2f)
                 }
                 val lampRate = if (motion.lampTarget < motion.lampOn) 14f else 3f
                 motion.lampOn += (motion.lampTarget - motion.lampOn) * (1f - exp(-dt * lampRate))
-                motion.eggAlpha += ((if (motion.eggActive) 1f else 0f) - motion.eggAlpha) * (1f - exp(-dt * 1.6f))
-                if (motion.eggActive) motion.egg += dt else if (motion.eggAlpha < 0.01f) motion.egg = -1f
+                motion.eggAlpha += ((if (egging) 1f else 0f) - motion.eggAlpha) * (1f - exp(-dt * 1.6f))
+                if (egging) {
+                    motion.egg += dt
+                } else if (motion.eggAlpha < 0.01f && motion.eggZoomRaw <= 0f) {
+                    motion.egg = -1f
+                }
 
                 val sleep = AudioBus.sleep.value
                 motion.sleepDim = if (sleep == null || sleep.endOfAlbum || sleep.totalMs <= 0L) {
@@ -219,6 +238,19 @@ fun DeckDriver(
             }
         }
     }
+}
+
+/** Smooth ease-in-out of a linear 0..1 ramp. */
+fun easeInOut(v: Float): Float {
+    val x = v.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
+
+/** Moves [v] linearly toward [target]: a full 0..1 rise takes [upSeconds], a full fall [downSeconds]. */
+private fun ramp(v: Float, target: Float, dt: Float, upSeconds: Float, downSeconds: Float): Float = when {
+    target > v -> min(target, v + dt / upSeconds)
+    target < v -> max(target, v - dt / downSeconds)
+    else -> v
 }
 
 /** The lamp's slow breathing, 0..1. It never follows the music. */

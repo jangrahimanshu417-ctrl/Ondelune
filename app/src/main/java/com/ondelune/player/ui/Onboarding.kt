@@ -201,9 +201,9 @@ fun BoxScope.CoachMarks(compact: Boolean, enabled: Boolean) {
             Coach("swipe", "Swipe the record for the next or previous song", Alignment.Center, Glyph.NEXT),
             Coach("queue", "Hold the record to see the queue", Alignment.Center, Glyph.QUEUE),
             Coach("lyrics", "Tap Ondelune for the lyrics", Alignment.TopStart, Glyph.BACK),
-            Coach("jewel", "The little jewel shows the sound path; tap it, or hold it for the output panel", Alignment.Center, Glyph.MOON),
+            Coach("jewel", "The little pilot light shows the sound path (moonlight, lamplight or shimmer); tap it, or hold it for the output panel", Alignment.Center, Glyph.MOON),
             Coach("look", "Pinch the deck to try other looks", Alignment.Center, Glyph.MOON),
-            Coach("lamp", "Tap the lamp for lights down, hold it to sleep", Alignment.TopStart, Glyph.MOON),
+            Coach("lamp", "Tap the lamp for the night, again for candlelight; hold it to sleep", Alignment.TopStart, Glyph.MOON),
         )
     }
     var current by remember { mutableStateOf<Coach?>(null) }

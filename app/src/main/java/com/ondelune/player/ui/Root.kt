@@ -44,6 +44,7 @@ import com.ondelune.player.library.rememberAlbumArt
 import com.ondelune.player.lyrics.Lyrics
 import com.ondelune.player.lyrics.LyricsRepo
 import com.ondelune.player.playlistio.PlaylistAutoImport
+import com.ondelune.player.skin.NightSpec
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,10 +55,11 @@ fun OndeluneApp(tabletop: Boolean, hingeFraction: Float) {
     val context = LocalContext.current
     val prefsVersion by Prefs.version.collectAsState()
     val installed by SkinStore.installed.collectAsState()
+    val packVersion by SkinStore.packVersion.collectAsState()
     val skinId = remember(prefsVersion, installed) {
         Prefs.skinId.takeIf { it in installed || SkinStore.isInstalled(context, it) } ?: SkinStore.BUILT_IN
     }
-    val spec = remember(skinId, installed) { SkinStore.loadSpec(context, skinId) }
+    val spec = remember(skinId, installed, packVersion) { SkinStore.loadSpec(context, skinId) }
     LaunchedEffect(spec) {
         SoundFx.set = spec.sounds.set
         SoundFx.skinVolume = spec.sounds.volume
@@ -130,11 +132,17 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             }
         }
         motion.warmth = LAMP_WARMTHS[Math.floorMod(Prefs.lampWarmth, LAMP_WARMTHS.size)]
-        motion.lightsTarget = if (ui.lightsDown) 1f else 0f
+        // The lamp's steps; the easter egg dims the room to candlelight and gives back the previous step after.
+        motion.nightTarget = if (ui.lampStep >= 1 || ui.eggOpen) 1f else 0f
+        motion.candleTarget = if (ui.lampStep >= 2 || ui.eggOpen) 1f else 0f
         motion.eggActive = ui.eggOpen
     }
     LaunchedEffect(ui.eggOpen) {
         if (ui.eggOpen) motion.egg = 0f
+    }
+    // Play reverses the easter egg (as a tap or Back does).
+    LaunchedEffect(now.isPlaying) {
+        if (now.isPlaying && ui.eggOpen) ui.eggOpen = false
     }
     val keepOn = remember(prefsVersion) { Prefs.keepScreenOn }
     LaunchedEffect(now.isPlaying, keepOn) {
@@ -196,7 +204,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val screenH = with(dens) { config.screenHeightDp.dp.roundToPx() }
     // Portrait (phones, the cover screen, split screen) or the unfolded room; tabletop keeps its own layout.
     val portrait = usesPortrait(config.screenWidthDp, config.screenHeightDp, tabletop)
-    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, spec.unfolded.plate, portrait) {
+    // A pack updated in the background reloads its plate too (as rememberSkinImage does for the night plate).
+    val packVersion by SkinStore.packVersion.collectAsState()
+    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, spec.unfolded.plate, portrait, packVersion) {
         value = if (portrait) {
             null
         } else {
@@ -215,6 +225,23 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     }
     val portraitPlate = rememberSkinImage(spec.id, portraitPlateName, screenW, screenH)
     val heroSprite = rememberSkinImage(spec.id, if (portrait && !isMinimalView(portraitView)) heroSpriteName(hero) else null, 512, 512)
+    // The lamp's night plates: decoded when the room loads if memory allows, else when the lamp is first
+    // touched; they share the day plates' cache keys, so a skin change releases them too.
+    var nightWanted by remember(spec.id) { mutableStateOf(nightPreload()) }
+    LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id) {
+        if (ui.lampStep > 0 || ui.eggOpen) nightWanted = true
+    }
+    val nightName = when {
+        !nightWanted -> null
+        !portrait -> NightSpec.UNFOLDED_PLATE
+        isMinimalView(portraitView) || hero.plate == null -> null
+        else -> NightSpec.heroPlate(portraitView)
+    }
+    val nightPlate = rememberSkinImage(
+        spec.id, nightName,
+        if (portrait) screenW else maxOf(screenW, screenH),
+        if (portrait) screenH else maxOf(screenW, screenH),
+    )
     val vinyl by produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.IO) { SkinStore.vinyl(context, 1024) }
     }
@@ -309,8 +336,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     ui.lightsDown = false
                     state.toast("Lights stay up while Android Auto is connected")
                 } else {
+                    // Lights on -> Suite -> Candlelit -> lights on.
                     SoundFx.play(SoundFx.Kind.LAMP)
-                    ui.lightsDown = !ui.lightsDown
+                    ui.lampStep = (ui.lampStep + 1) % 3
                 }
             },
             onDoubleTap = {
@@ -393,12 +421,12 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                         if (isCompact) {
                             PortraitScreen(
                                 state, spec, portraitView, portraitPlate, heroSprite, vinyl, art, status, lyricLine, lyricsFeed,
-                                deckActions, lampActions, lowerStyle, lowerArt,
+                                deckActions, lampActions, lowerStyle, lowerArt, nightPlate,
                             )
                         } else {
                             RoomScreen(
                                 state, spec, plateUnfolded, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,
-                                deckActions, lampActions, lowerStyle, lowerArt, volSprite,
+                                deckActions, lampActions, lowerStyle, lowerArt, volSprite, nightPlate,
                             )
                         }
                     }
@@ -448,3 +476,6 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         }
     }
 }
+
+/** Night plates are decoded up front when the heap is roomy (about 6 MB each); otherwise on the lamp's first touch. */
+private fun nightPreload(): Boolean = Runtime.getRuntime().maxMemory() >= 256L * 1024L * 1024L

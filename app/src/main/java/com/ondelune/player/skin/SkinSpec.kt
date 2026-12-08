@@ -141,6 +141,39 @@ data class PortraitSpec(
     }
 }
 
+/** Where a night plate's lamp throws its warm pool: centre ([x] of the width, [y] of the height) and radius ([r] of the width). */
+data class NightPool(val x: Float, val y: Float, val r: Float)
+
+/**
+ * The lamp's night ("Suite at Midnight", v0.6.1): the pool of each night plate (night_unfolded.webp,
+ * night_full.webp, night_close.webp, night_table.webp). Every part is optional; a view without its night plate
+ * gets a night synthesised in code.
+ */
+data class NightSpec(
+    val unfolded: NightPool? = null,
+    val full: NightPool? = null,
+    val close: NightPool? = null,
+    val table: NightPool? = null,
+) {
+    /** The pool for a portrait hero view ("full", "close", "table"); null for the minimal views. */
+    fun hero(view: String): NightPool? = when (view) {
+        "full" -> full
+        "close" -> close
+        "table" -> table
+        else -> null
+    }
+
+    companion object {
+        const val UNFOLDED_PLATE = "night_unfolded.webp"
+
+        /** The night plate of a portrait hero view, or null for the minimal views. */
+        fun heroPlate(view: String): String? = when (view) {
+            "full", "close", "table" -> "night_$view.webp"
+            else -> null
+        }
+    }
+}
+
 /**
  * One lower-panel art (1536x416, no sleeves, wires or lamps; the app draws those). Every value is a
  * fraction of the strip height; only the ones of its style are meaningful:
@@ -230,6 +263,10 @@ data class SkinSpec(
     val recordTint: Color = Color.Black,
     /** A ring of fine strobe dots on the platter rim (no coloured light). */
     val strobeDots: Boolean = false,
+    /** The lamp's night plates' pools (v0.6.1); empty when the pack has none. */
+    val night: NightSpec = NightSpec(),
+    /** Optional pilot-light style override (a style or a skin id, e.g. "moon" or "midnight"); null: keyed on [id]. */
+    val pilot: String? = null,
 ) {
     companion object {
         val MIDNIGHT = SkinSpec()
@@ -314,6 +351,14 @@ data class SkinSpec(
                 set = s.optString("set", fb.sounds.set).lowercase(),
                 volume = f(s, "volume", fb.sounds.volume).coerceIn(0f, 1f),
             )
+            val no = o.optJSONObject("night")
+            val night = if (no == null) fb.night else NightSpec(
+                unfolded = nightPool(no.optJSONObject("unfolded")),
+                full = nightPool(no.optJSONObject("full")),
+                close = nightPool(no.optJSONObject("close")),
+                table = nightPool(no.optJSONObject("table")),
+            )
+            val pilot = o.optString("pilot", "").trim().lowercase().takeIf { it.isNotEmpty() && it.length <= 24 } ?: fb.pilot
             val rawId = o.optString("id", fb.id).ifBlank { fb.id }
             return SkinSpec(
                 id = if (rawId == "dj") "studio" else rawId,
@@ -329,7 +374,20 @@ data class SkinSpec(
                 sounds = sounds,
                 recordTint = if (o.has("recordTint")) parseColor(o.optString("recordTint"), fb.recordTint) else fb.recordTint,
                 strobeDots = o.optBoolean("strobeDots", o.optBoolean("strobe", fb.strobeDots)),
+                night = night,
+                pilot = pilot,
             )
+        }
+
+        /** One night pool: {"poolX":0..1, "poolY":0..1, "poolR":0..1}; anything missing or out of range gives null. */
+        private fun nightPool(o: JSONObject?): NightPool? {
+            if (o == null) return null
+            val x = f(o, "poolX", Float.NaN)
+            val y = f(o, "poolY", Float.NaN)
+            val r = f(o, "poolR", Float.NaN)
+            if (x.isNaN() || y.isNaN() || r.isNaN()) return null
+            if (x !in -0.25f..1.25f || y !in -0.25f..1.25f || r <= 0.005f) return null
+            return NightPool(x, y, r.coerceAtMost(1.5f))
         }
 
         private fun f(o: JSONObject, key: String, def: Float): Float {

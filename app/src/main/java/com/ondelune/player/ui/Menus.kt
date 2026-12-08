@@ -398,7 +398,10 @@ fun SleepDial(state: AppState, anchor: Offset?) {
     }
 }
 
-/** The quiet caption that follows the run-out inscription. Tap anywhere to fade back. */
+/**
+ * The easter egg's touch layer and the quiet caption after the dead-wax etching. A tap anywhere (or play, or
+ * Back) reverses it: the camera pulls back and the light returns to the lamp's previous step.
+ */
 @Composable
 fun EggOverlay(state: AppState) {
     val ui = state.ui
@@ -406,8 +409,7 @@ fun EggOverlay(state: AppState) {
     if (!ui.eggOpen) return
     val caption = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        val writeSeconds = INSCRIPTION_DELAY + INSCRIPTION.length * INSCRIPTION_CHAR_SECONDS
-        delay((writeSeconds * 1000).toLong() + 400)
+        delay((EGG_SWEEP_END * 1000).toLong() + 600)
         caption.animateTo(1f, tween(1200))
         delay(4000)
         caption.animateTo(0f, tween(1500))
@@ -432,7 +434,8 @@ fun EggOverlay(state: AppState) {
         )
     }
     LaunchedEffect(Unit) {
-        delay((INSCRIPTION_DELAY * 1000).toLong())
+        // The music-box motif, as the raking light starts its sweep (silent in Direct).
+        delay((EGG_SWEEP_START * 1000).toLong())
         SoundFx.playSignature()
     }
 }

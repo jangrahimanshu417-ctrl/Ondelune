@@ -48,6 +48,7 @@ object SkinStore {
         "lower_gallery.webp", "lower_drawer.webp", "lower_carousel.webp", "lower_shelf.webp", "lower_glass.webp",
         "portrait_full.webp", "portrait_close.webp", "portrait_table.webp", "portrait_minimal.webp",
         "vol_sprite.png", "vol_sprite_portrait.png", "preview.webp",
+        "night_unfolded.webp", "night_full.webp", "night_close.webp", "night_table.webp",
     )
     private val REQUIRED_FILES = setOf("skin.json", "plate_unfolded.webp")
 
@@ -68,6 +69,28 @@ object SkinStore {
     /** The known skins plus any other id listed in the repository's index.json (cached in app storage). */
     @Volatile
     private var remoteCatalog: List<SkinInfo> = emptyList()
+
+    /** sizeBytes per skin from the repository's index.json; a change means the pack was updated. */
+    private val remoteSizes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Bumped whenever a pack is (re)downloaded, so an open room reloads its updated art. */
+    val packVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    private fun stampFile(context: Context, id: String): File = File(dir(context, id), ".pack_size")
+
+    /**
+     * Installed packs whose repository copy changed (new art, fixes) are fetched again quietly, on Wi-Fi only.
+     * Packs downloaded by older versions have no stamp and are refreshed once.
+     */
+    private fun updateOutdated(context: Context) {
+        if (isMetered(context)) return
+        for ((id, size) in remoteSizes) {
+            if (id == BUILT_IN || id in RETIRED || size <= 0L) continue
+            if (!File(dir(context, id), "skin.json").exists()) continue
+            val local = runCatching { stampFile(context, id).readText().trim().toLong() }.getOrDefault(-1L)
+            if (local != size) download(context, id)
+        }
+    }
 
     val catalog: List<SkinInfo>
         get() {
@@ -133,6 +156,7 @@ object SkinStore {
                 listOf(Color(0xFF14161C), Color(0xFFC9A35B), Color(0xFFFFB35C))
             }
             out += SkinInfo(id, o.optString("name").ifBlank { id.replaceFirstChar { it.uppercase() } }, o.optString("tagline"), swatch)
+            remoteSizes[id] = o.optLong("sizeBytes", 0L)
         }
         out
     }.getOrDefault(emptyList())
@@ -156,6 +180,7 @@ object SkinStore {
             }
             remoteCatalog = list
             refresh(app)
+            runCatching { updateOutdated(app) }
         }
     }
 
@@ -335,6 +360,7 @@ object SkinStore {
                 if (result.isSuccess) {
                     setState(id, DownloadState(1f, running = false))
                     refresh(app)
+                    packVersion.value = packVersion.value + 1
                 } else {
                     val msg = result.exceptionOrNull()?.message ?: "Download failed"
                     setState(id, DownloadState(0f, running = false, error = msg))
@@ -413,6 +439,8 @@ object SkinStore {
         synchronized(bitmaps) {
             bitmaps.keys.filter { it.startsWith("$id/") || it.startsWith("thumb/$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
         }
+        val size = remoteSizes[id] ?: 0L
+        if (size > 0L) runCatching { stampFile(context, id).writeText(size.toString()) }
     }
 
     /** GET with redirects followed by hand (also across protocols), reporting progress. */

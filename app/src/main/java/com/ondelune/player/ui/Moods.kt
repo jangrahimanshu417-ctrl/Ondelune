@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -52,9 +53,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,12 +83,16 @@ import com.ondelune.player.audio.OutputPath
 import com.ondelune.player.audio.StudioControl
 import com.ondelune.player.audio.khz
 import com.ondelune.player.lyrics.Lyrics
+import com.ondelune.player.skin.NightPool
+import com.ondelune.player.skin.Palette
+import com.ondelune.player.skin.SkinSpec
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -179,12 +188,15 @@ object SoundPath {
     }
 }
 
-/** Classic hi-fi pilot colours: green for pure Direct, amber for Android, soft blue for Android + Samsung sound. */
-val JewelGreen = Color(0xFF7BE495)
-val JewelAmber = Color(0xFFFFB65C)
-val JewelBlue = Color(0xFF7FB6FF)
+/**
+ * The pilot light's qualities of light (v0.6.1), never traffic-light colours: a cool moonlight for pure
+ * Direct, a warm lamplight for Android, and a warm light with a slow pearly shimmer for Android + Samsung sound.
+ */
+val PilotMoonlight = Color(0xFFEEF3FF)
+val PilotLamplight = Color(0xFFFFC98A)
+val PilotShimmer = Color(0xFFFFD6A8)
 
-/** The whisper line under the jewel, built only from what AudioBus, DirectEngine and StudioInfo already know. */
+/** The whisper line beside the pilot light, built only from what AudioBus, DirectEngine and StudioInfo already know. */
 fun soundPathWhisper(): String {
     val st = AudioBus.status.value
     if (st.path == OutputPath.DIRECT) {
@@ -213,9 +225,9 @@ fun soundPathWhisper(): String {
     return head + middle + tail + st.deviceName
 }
 
-// ---------------------------------------------------------------- Jewel pilot light
+// ---------------------------------------------------------------- Pilot light
 
-/** The whisper beside the jewel: its text and a fade; a tap shows it for three seconds. */
+/** The whisper beside the pilot light: its text and a fade; a tap shows it for three seconds. */
 class Whisper {
     var text by mutableStateOf("")
     val alpha = Animatable(0f)
@@ -233,30 +245,61 @@ class Whisper {
 }
 
 /**
- * A tiny jewel pilot light, centred in a 44 dp touch target: a metal bezel, a domed glass cabochon with a
- * specular highlight and the sound path's colour glowing through it, with a soft halo on the surface.
- * Playing: a gentle steady glow; paused: the same colour at about 35%. Tap for the whisper, hold for the
- * output panel.
+ * The pilot light's object for a skin: its skin.json "pilot" (a style or a skin id) or its id. Unknown skins
+ * get the modern pinhole in their own metal and palette.
+ */
+fun pilotStyle(spec: SkinSpec): String = when (spec.pilot ?: spec.id) {
+    "midnight", "moon" -> "moon"
+    "studio", "recording" -> "recording"
+    "gramophone", "caged" -> "caged"
+    "salon", "crystal" -> "crystal"
+    "kissa", "valve" -> "valve"
+    "study", "bakelite" -> "bakelite"
+    "noir", "slit" -> "slit"
+    else -> "pinhole"
+}
+
+/** The visible size of a pilot light on a plate: it scales with the plate, kept between 12 and 16 dp. */
+fun pilotSizePx(rFraction: Float, plateW: Float, density: Float): Float =
+    (rFraction * plateW * 3.4f).coerceIn(12f * density, 16f * density)
+
+/**
+ * A small, theme-native pilot light drawn entirely with gradients, centred in a 44 dp touch target:
+ * a moon-phase window in brass (midnight), a pinhole behind frosted acrylic (modern and unknown skins), a
+ * brass recording lamp with a visible filament (studio), a caged brass lamp (gramophone), a cut-crystal
+ * octagon in a stepped Deco bezel (salon), a glowing valve lying on the plinth (kissa), a green enamel lamp
+ * in bakelite (study) or a hairline slit cut into steel (noir). The sound path shows in the light's quality:
+ * crisp moonlight with a fine glint (pure Direct), soft lamplight (Android), lamplight with a slow ±7%
+ * shimmer over about 5 s and a pearly edge (Android + Samsung sound); about 35% when paused. Materials with
+ * their own colour (the moon, the green glass, the orange filament) keep it and take on the light inside.
+ * At night the object is tinted with the room. Tap for the whisper, hold for the output panel.
  */
 @Composable
-fun JewelLight(state: AppState, metal: Metal, radius: Dp, whisper: Whisper, modifier: Modifier = Modifier) {
+fun PilotLight(state: AppState, visible: Dp, whisper: Whisper, modifier: Modifier = Modifier) {
+    val skin = LocalSkin.current
+    val spec = skin.spec
+    val style = remember(spec.id, spec.pilot) { pilotStyle(spec) }
     val status by AudioBus.status.collectAsState()
     val samsung by AudioBus.samsungEffects.collectAsState()
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val direct = status.path == OutputPath.DIRECT
     val target = when {
-        status.path == OutputPath.DIRECT -> JewelGreen
-        samsung -> JewelBlue
-        else -> JewelAmber
+        direct -> PilotMoonlight
+        samsung -> PilotShimmer
+        else -> PilotLamplight
     }
-    val col by animateColorAsState(target, tween(700), label = "jewel")
-    val lit by animateFloatAsState(if (state.now.isPlaying) 1f else 0.35f, tween(900), label = "jewelLit")
+    val col by animateColorAsState(target, tween(700), label = "pilot")
+    val lit by animateFloatAsState(if (state.now.isPlaying) 1f else 0.35f, tween(900), label = "pilotLit")
+    val crisp by animateFloatAsState(if (direct) 1f else 0f, tween(700), label = "pilotCrisp")
+    val pearl by animateFloatAsState(if (samsung && !direct) 1f else 0f, tween(700), label = "pilotPearl")
     val ui = state.ui
     val motion = state.motion
-    Canvas(
+    val layer = remember { Paint() }
+    Spacer(
         modifier
             .size(44.dp)
-            // The run-out inscription (the easter egg) darkens the room; the jewel fades with it.
+            // The easter egg darkens the room; the pilot light fades with it.
             .graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -269,36 +312,324 @@ fun JewelLight(state: AppState, metal: Metal, radius: Dp, whisper: Whisper, modi
                         ui.outputOpen = true
                     },
                 )
+            }
+            .drawWithCache {
+                val look = PilotLook(style, Offset(size.width / 2f, size.height / 2f), visible.toPx(), col, metalFor(spec.arm.style), spec.palette, density)
+                onDrawBehind {
+                    val sh = pearl
+                    val shimmer = if (sh > 0.01f) 1f + 0.07f * sh * sin(motion.time * (2f * PI.toFloat() / 5f)) else 1f
+                    val glow = (lit * shimmer).coerceIn(0f, 1.1f)
+                    look.halo(this, glow)
+                    val d = motion.dim
+                    val tinted = d > 0.002f
+                    if (tinted) drawIntoCanvas { it.saveLayer(look.bounds, layer) }
+                    look.body(this, glow, lit, crisp, sh)
+                    if (tinted) {
+                        drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)
+                        drawIntoCanvas { it.restore() }
+                    }
+                }
             },
-    ) {
-        val c = Offset(size.width / 2f, size.height / 2f)
-        val r = max(radius.toPx(), 2.6.dp.toPx())
-        // The light on the surface around it.
-        drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.30f * lit), col.copy(alpha = 0.08f * lit), Color.Transparent), c, r * 5f), r * 5f, c)
-        // Bezel ring in the skin's metal.
-        drawCircle(Color.Black.copy(alpha = 0.45f), r * 1.5f, c + Offset(r * 0.1f, r * 0.22f))
-        drawCircle(Brush.sweepGradient(listOf(metal.mid, metal.light, metal.dark, metal.mid, metal.spec, metal.mid), c), r * 1.42f, c)
-        drawCircle(metal.dark, r * 1.1f, c)
-        // The domed cabochon: the colour glows through it, darker towards its rim.
-        val glass = lerp(col.shade(0.32f), col, 0.25f + 0.75f * lit)
-        drawCircle(
-            Brush.radialGradient(
-                0f to lerp(glass, Color.White, 0.45f * lit),
-                0.45f to glass,
-                1f to glass.shade(0.45f),
-                center = c - Offset(r * 0.22f, r * 0.25f),
-                radius = r * 1.15f,
-            ),
-            r,
-            c,
+    )
+}
+
+/** Brushes and paths of one pilot light for one size and light colour, built once (never per frame). */
+private class PilotLook(
+    private val style: String,
+    private val c: Offset,
+    s: Float,
+    private val col: Color,
+    skinMetal: Metal,
+    pal: Palette,
+    density: Float,
+) {
+    private val r = s / 2f
+    private val hair = max(0.6f, 0.5f * density)
+    val bounds = Rect(c, s * 1.2f)
+    private val metal: Metal = when (style) {
+        "recording", "caged" -> metalFor("brass")
+        "crystal" -> metalFor("gold")
+        "slit" -> metalFor("steel")
+        else -> skinMetal
+    }
+    private val bright = lerp(col, Color.White, 0.6f)
+    private val haloBrush = Brush.radialGradient(
+        0f to col.copy(alpha = 0.30f), 0.4f to col.copy(alpha = 0.09f), 1f to Color.Transparent,
+        center = c, radius = r * 2.6f,
+    )
+    private val bezel = Brush.sweepGradient(listOf(metal.mid, metal.light, metal.dark, metal.mid, metal.spec, metal.mid), c)
+    private val pearlRing = Brush.sweepGradient(
+        listOf(Color(0xFFFFE6EE), Color(0xFFE6F0FF), Color(0xFFFFF4DC), Color(0xFFE4F6EE), Color(0xFFFFE6EE)), c,
+    )
+    private val ringStroke = Stroke(max(hair, r * 0.07f))
+    private val hairStroke = Stroke(hair)
+    private val thinStroke = Stroke(max(hair, r * 0.05f), cap = StrokeCap.Round)
+    private val cageStroke = Stroke(max(hair, r * 0.06f))
+    private val cageStrokeThin = Stroke(max(hair, r * 0.05f))
+
+    // midnight: the moon in its window
+    private val moonR = r * 0.5f
+    private val moonCream = Color(0xFFF3ECD9)
+    private val window = Brush.radialGradient(listOf(Color(0xFF1C2C58), Color(0xFF070B1A)), c - Offset(r * 0.2f, r * 0.2f), r * 0.9f)
+    private val moonFill = run {
+        val m = lerp(moonCream, col, 0.35f)
+        Brush.radialGradient(
+            0f to lerp(m, Color.White, 0.35f), 0.65f to m, 1f to m.shade(0.74f),
+            center = c - Offset(moonR * 0.2f, moonR * 0.25f), radius = moonR * 1.15f,
         )
-        // Specular highlight on the dome.
-        drawOval(Color.White.copy(alpha = 0.78f), Offset(c.x - r * 0.62f, c.y - r * 0.7f), Size(r * 0.62f, r * 0.42f))
-        drawCircle(Color.White.copy(alpha = 0.18f), r * 0.98f, c, style = Stroke(max(0.8f, r * 0.08f)))
+    }
+    private val moonPath = Path().apply { addOval(Rect(c, moonR)) }
+
+    // modern (and unknown skins): frosted acrylic and a diffused pinhole
+    private val frost = Brush.radialGradient(
+        listOf(lerp(Color(0xFFF0F3F7), pal.accent, 0.15f), lerp(Color(0xFFB9C0C8), pal.background, 0.2f), Color(0xFF7D858E)),
+        c - Offset(r * 0.15f, r * 0.2f), r * 0.95f,
+    )
+    private val pinDot = Brush.radialGradient(
+        0f to col, 0.22f to col.copy(alpha = 0.8f), 0.55f to col.copy(alpha = 0.2f), 1f to Color.Transparent,
+        center = c, radius = r * 0.8f,
+    )
+
+    // studio: a domed lens with a fine filament
+    private val lens = Brush.radialGradient(
+        0f to lerp(col, Color.White, 0.45f), 0.55f to col.shade(0.86f), 1f to col.shade(0.32f),
+        center = c - Offset(r * 0.2f, r * 0.22f), radius = r * 0.9f,
+    )
+    private val filament = Path().apply {
+        val y = c.y + r * 0.05f
+        moveTo(c.x - r * 0.36f, y)
+        for (i in 1..6) {
+            val x = c.x - r * 0.36f + r * 0.72f * i / 6f
+            lineTo(x, y + (if (i % 2 == 1) -r * 0.12f else r * 0.12f) * (if (i == 6) 0f else 1f))
+        }
+    }
+
+    // gramophone: a bulb in a brass cage
+    private val bulbRect = Rect(c.x - r * 0.5f, c.y - r * 0.74f, c.x + r * 0.5f, c.y + r * 0.42f)
+    private val bulb = Brush.radialGradient(
+        0f to lerp(col, Color.White, 0.55f), 0.6f to col, 1f to col.shade(0.5f),
+        center = c - Offset(0f, r * 0.2f), radius = r * 0.75f,
+    )
+    private val cap = Brush.verticalGradient(listOf(metal.light, metal.mid, metal.dark), c.y + r * 0.36f, c.y + r * 0.74f)
+
+    // salon: a cut-crystal octagon in a stepped Deco bezel
+    private val octOuter = octagon(c, r)
+    private val octStep = octagon(c, r * 0.86f)
+    private val octFrame = octagon(c, r * 0.74f)
+    private val octGem = octagon(c, r * 0.62f)
+    private val octTable = octagon(c, r * 0.3f)
+    private val facets = Path().apply {
+        for (k in 0 until 8 step 2) {
+            val a0 = (PI / 8 + k * PI / 4).toFloat()
+            val a1 = (PI / 8 + (k + 1) * PI / 4).toFloat()
+            moveTo(c.x, c.y)
+            lineTo(c.x + r * 0.62f * cos(a0), c.y + r * 0.62f * sin(a0))
+            lineTo(c.x + r * 0.62f * cos(a1), c.y + r * 0.62f * sin(a1))
+            close()
+        }
+    }
+    private val gold = Brush.linearGradient(listOf(metal.spec, metal.light, metal.mid, metal.dark), c - Offset(r, r), c + Offset(r, r))
+    private val gem = Brush.radialGradient(
+        0f to lerp(col, Color.White, 0.6f), 0.5f to col, 1f to col.shade(0.45f),
+        center = c - Offset(r * 0.12f, r * 0.15f), radius = r * 0.7f,
+    )
+
+    // kissa: a valve lying on its side, with an orange filament
+    private val tubeW = s * 1.2f
+    private val tubeH = s * 0.56f
+    private val tube = Rect(c.x - tubeW / 2f + tubeW * 0.16f, c.y - tubeH / 2f, c.x + tubeW / 2f, c.y + tubeH / 2f)
+    private val tubeBase = Rect(c.x - tubeW / 2f, c.y - tubeH * 0.36f, c.x - tubeW / 2f + tubeW * 0.2f, c.y + tubeH * 0.36f)
+    private val fil = lerp(Color(0xFFFF7A1E), col, 0.3f)
+    private val tubeGlow = Brush.radialGradient(
+        0f to lerp(fil, Color.White, 0.35f), 0.3f to fil.copy(alpha = 0.85f), 1f to Color.Transparent,
+        center = tube.center, radius = tube.width * 0.5f,
+    )
+    private val glass = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.White.copy(alpha = 0.03f), 1f to Color.White.copy(alpha = 0.08f),
+        startY = tube.top, endY = tube.bottom,
+    )
+    private val tubeCorner = CornerRadius(tubeH / 2f)
+    private val getter = Brush.linearGradient(listOf(Color(0xFFE6E8EC), Color(0xFF6E7278)), Offset(tube.right - tubeW * 0.2f, tube.top), Offset(tube.right, tube.top + tubeH * 0.3f))
+    private val bakeliteCap = Brush.verticalGradient(listOf(Color(0xFF3A2A1E), Color(0xFF0D0806)), tubeBase.top, tubeBase.bottom)
+
+    // study: domed green glass in a black bakelite ring
+    private val green = Color(0xFF2E9A5A)
+    private val bakelite = Brush.radialGradient(listOf(Color(0xFF3A322C), Color(0xFF15100D), Color(0xFF050403)), c - Offset(r * 0.25f, r * 0.3f), r * 1.15f)
+    private val greenLit = run {
+        val g = lerp(green, col, 0.28f)
+        Brush.radialGradient(
+            0f to lerp(g, Color.White, 0.4f), 0.6f to g, 1f to green.shade(0.32f),
+            center = c - Offset(r * 0.18f, r * 0.2f), radius = r * 0.78f,
+        )
+    }
+    private val greenWhite = Brush.radialGradient(
+        listOf(lerp(green, PilotMoonlight, 0.75f), Color.Transparent),
+        c - Offset(r * 0.1f, r * 0.12f), r * 0.5f,
+    )
+
+    // noir: a hairline slit cut into steel
+    private val slitL = s * 0.72f
+    private val slitH = max(hair * 1.6f, s * 0.085f)
+    private val slit = Rect(c.x - slitL / 2f, c.y - slitH / 2f, c.x + slitL / 2f, c.y + slitH / 2f)
+    private val slitLight = Brush.horizontalGradient(
+        0f to Color.Transparent, 0.12f to lerp(col, Color.White, 0.35f), 0.88f to lerp(col, Color.White, 0.35f), 1f to Color.Transparent,
+        startX = slit.left, endX = slit.right,
+    )
+    private val spill = Brush.radialGradient(
+        0f to col.copy(alpha = 0.42f), 0.35f to col.copy(alpha = 0.14f), 1f to Color.Transparent,
+        center = c, radius = slitL * 0.85f,
+    )
+
+    fun halo(scope: DrawScope, glow: Float) {
+        with(scope) {
+            if (style == "slit") {
+                withTransform({ scale(1f, 0.3f, c) }) { drawCircle(spill, slitL * 0.85f, c, alpha = glow.coerceIn(0f, 1f)) }
+            } else {
+                drawCircle(haloBrush, r * 2.6f, c, alpha = (0.85f * glow).coerceIn(0f, 1f))
+            }
+            Unit
+        }
+    }
+
+    fun body(scope: DrawScope, glow: Float, lit: Float, crisp: Float, pearl: Float) {
+        with(scope) { drawBody(glow.coerceIn(0f, 1f), lit, crisp, pearl) }
+    }
+
+    private fun DrawScope.drawBody(g: Float, lit: Float, crisp: Float, pearl: Float) {
+        when (style) {
+            "moon" -> {
+                drawCircle(Color.Black.copy(alpha = 0.45f), r * 1.02f, c + Offset(r * 0.08f, r * 0.18f))
+                drawCircle(bezel, r, c)
+                drawCircle(metal.dark, r * 0.8f, c)
+                drawCircle(window, r * 0.76f, c)
+                drawCircle(moonFill, moonR, c, alpha = 0.25f + 0.75f * g)
+                drawCircle(moonCream.shade(0.7f).copy(alpha = 0.35f * g), moonR * 0.17f, c + Offset(-moonR * 0.28f, -moonR * 0.08f))
+                drawCircle(moonCream.shade(0.7f).copy(alpha = 0.3f * g), moonR * 0.11f, c + Offset(-moonR * 0.02f, moonR * 0.34f))
+                drawCircle(moonCream.shade(0.7f).copy(alpha = 0.25f * g), moonR * 0.08f, c + Offset(-moonR * 0.4f, moonR * 0.3f))
+                // The crescent's shadow: the night sky slides over the moon's right side.
+                clipPath(moonPath) { drawCircle(Color(0xFF0A1226).copy(alpha = 0.8f), moonR * 0.9f, c + Offset(moonR * 0.52f, -moonR * 0.12f)) }
+                drawOval(Color.White.copy(alpha = 0.28f), Offset(c.x - r * 0.56f, c.y - r * 0.64f), Size(r * 0.6f, r * 0.34f))
+                drawCircle(Color.White.copy(alpha = 0.14f), r * 0.76f, c, style = hairStroke)
+                glint(c + Offset(-moonR * 0.32f, -moonR * 0.36f), r * 0.5f, crisp * lit)
+            }
+            "recording" -> {
+                drawCircle(Color.Black.copy(alpha = 0.45f), r * 1.02f, c + Offset(r * 0.08f, r * 0.18f))
+                drawCircle(bezel, r, c)
+                drawCircle(metal.dark, r * 0.78f, c)
+                drawCircle(Color(0xFF1A120A), r * 0.72f, c)
+                drawCircle(lens, r * 0.72f, c, alpha = 0.3f + 0.7f * g)
+                drawPath(filament, bright.copy(alpha = (0.35f + 0.65f * g).coerceIn(0f, 1f)), style = thinStroke)
+                drawLine(Color(0xFF6B5A45).copy(alpha = 0.8f), Offset(c.x - r * 0.36f, c.y + r * 0.05f), Offset(c.x - r * 0.3f, c.y + r * 0.6f), hair)
+                drawLine(Color(0xFF6B5A45).copy(alpha = 0.8f), Offset(c.x + r * 0.36f, c.y + r * 0.05f), Offset(c.x + r * 0.3f, c.y + r * 0.6f), hair)
+                drawOval(Color.White.copy(alpha = 0.42f), Offset(c.x - r * 0.48f, c.y - r * 0.56f), Size(r * 0.5f, r * 0.28f))
+                drawCircle(Color.White.copy(alpha = 0.16f), r * 0.72f, c, style = hairStroke)
+                glint(c + Offset(-r * 0.1f, -r * 0.05f), r * 0.45f, crisp * lit)
+            }
+            "caged" -> {
+                drawOval(Color(0xFF1A1006), bulbRect.topLeft, bulbRect.size)
+                drawOval(bulb, bulbRect.topLeft, bulbRect.size, alpha = 0.3f + 0.7f * g)
+                drawLine(bright.copy(alpha = g), Offset(c.x - r * 0.14f, c.y - r * 0.12f), Offset(c.x + r * 0.14f, c.y - r * 0.12f), max(hair, r * 0.06f), StrokeCap.Round)
+                drawRoundRect(cap, Offset(c.x - r * 0.42f, c.y + r * 0.36f), Size(r * 0.84f, r * 0.38f), CornerRadius(r * 0.08f))
+                // Three thin brass bars: the middle one and the two halves of a meridian.
+                drawLine(metal.light, Offset(c.x, c.y - r * 0.84f), Offset(c.x, c.y + r * 0.38f), max(hair, r * 0.06f))
+                drawOval(metal.mid, Offset(c.x - r * 0.4f, c.y - r * 0.84f), Size(r * 0.8f, r * 1.22f), style = cageStroke)
+                drawOval(metal.mid, Offset(c.x - r * 0.58f, c.y - r * 0.84f), Size(r * 1.16f, r * 1.22f), style = cageStrokeThin)
+                drawCircle(metal.light, max(hair, r * 0.1f), Offset(c.x, c.y - r * 0.88f))
+                glint(c + Offset(-r * 0.18f, -r * 0.34f), r * 0.4f, crisp * lit)
+            }
+            "crystal" -> {
+                drawPath(octOuter, Color.Black.copy(alpha = 0.4f))
+                drawPath(octOuter, gold)
+                drawPath(octStep, metal.dark)
+                drawPath(octFrame, bezel)
+                drawPath(octGem, Color(0xFF1A1410))
+                drawPath(octGem, gem, alpha = 0.3f + 0.7f * g)
+                drawPath(facets, Color.Black.copy(alpha = 0.14f))
+                drawPath(octTable, Color.White.copy(alpha = 0.10f * g + 0.06f))
+                drawPath(octTable, Color.White.copy(alpha = 0.45f), style = hairStroke)
+                drawPath(octGem, Color.White.copy(alpha = 0.3f), style = hairStroke)
+                glint(c + Offset(-r * 0.2f, -r * 0.24f), r * 0.45f, crisp * lit)
+            }
+            "valve" -> {
+                drawRoundRect(Color.Black.copy(alpha = 0.4f), tube.topLeft + Offset(0f, tubeH * 0.18f), tube.size, tubeCorner)
+                drawRoundRect(bakeliteCap, tubeBase.topLeft, tubeBase.size, CornerRadius(tubeH * 0.12f))
+                drawLine(Color(0xFFB9BDC2), Offset(tubeBase.left, c.y - tubeH * 0.14f), Offset(tubeBase.left - tubeW * 0.06f, c.y - tubeH * 0.14f), hair)
+                drawLine(Color(0xFFB9BDC2), Offset(tubeBase.left, c.y + tubeH * 0.14f), Offset(tubeBase.left - tubeW * 0.06f, c.y + tubeH * 0.14f), hair)
+                drawRoundRect(Color(0xFF140C08).copy(alpha = 0.8f), tube.topLeft, tube.size, tubeCorner)
+                withTransform({ scale(1f, 0.62f, tube.center) }) {
+                    drawCircle(tubeGlow, tube.width * 0.5f, tube.center, alpha = g)
+                }
+                drawLine(Color(0xFF7A7A80).copy(alpha = 0.7f), Offset(tube.left + tube.width * 0.2f, c.y - tubeH * 0.24f), Offset(tube.right - tube.width * 0.22f, c.y - tubeH * 0.24f), hair)
+                drawLine(Color(0xFF7A7A80).copy(alpha = 0.7f), Offset(tube.left + tube.width * 0.2f, c.y + tubeH * 0.24f), Offset(tube.right - tube.width * 0.22f, c.y + tubeH * 0.24f), hair)
+                drawLine(lerp(fil, Color.White, 0.5f).copy(alpha = (0.3f + 0.7f * g).coerceIn(0f, 1f)), Offset(tube.left + tube.width * 0.22f, c.y), Offset(tube.right - tube.width * 0.24f, c.y), max(hair, tubeH * 0.08f), StrokeCap.Round)
+                drawOval(getter, Offset(tube.right - tube.width * 0.2f, tube.top + tubeH * 0.1f), Size(tube.width * 0.14f, tubeH * 0.3f), alpha = 0.8f)
+                drawRoundRect(glass, tube.topLeft, tube.size, tubeCorner)
+                drawLine(Color.White.copy(alpha = 0.38f), Offset(tube.left + tubeH * 0.4f, tube.top + tubeH * 0.16f), Offset(tube.right - tubeH * 0.5f, tube.top + tubeH * 0.16f), hair, StrokeCap.Round)
+                drawRoundRect(Color.White.copy(alpha = 0.18f), tube.topLeft, tube.size, tubeCorner, style = hairStroke)
+                glint(Offset(c.x, c.y), tubeH * 0.6f, crisp * lit)
+            }
+            "bakelite" -> {
+                drawCircle(Color.Black.copy(alpha = 0.45f), r * 1.02f, c + Offset(r * 0.08f, r * 0.18f))
+                drawCircle(bakelite, r, c)
+                drawArc(Color.White.copy(alpha = 0.18f), 200f, 70f, false, Offset(c.x - r * 0.86f, c.y - r * 0.86f), Size(r * 1.72f, r * 1.72f), style = thinStroke)
+                drawCircle(Color(0xFF0E2A1A), r * 0.64f, c)
+                drawCircle(greenLit, r * 0.64f, c, alpha = 0.3f + 0.7f * g)
+                drawCircle(greenWhite, r * 0.5f, c - Offset(r * 0.1f, r * 0.12f), alpha = 0.55f * crisp * g)
+                drawOval(Color.White.copy(alpha = 0.4f), Offset(c.x - r * 0.42f, c.y - r * 0.5f), Size(r * 0.44f, r * 0.24f))
+                drawCircle(Color.White.copy(alpha = 0.12f), r * 0.64f, c, style = hairStroke)
+            }
+            "slit" -> {
+                drawRoundRect(Color.Black.copy(alpha = 0.6f), Offset(slit.left - slitH, slit.top - slitH * 0.6f), Size(slit.width + slitH * 2f, slit.height + slitH * 1.2f), CornerRadius(slitH))
+                drawRoundRect(slitLight, slit.topLeft, slit.size, CornerRadius(slitH / 2f), alpha = (0.25f + 0.75f * g).coerceIn(0f, 1f))
+                drawLine(Color.White.copy(alpha = 0.2f), Offset(slit.left - slitH * 0.6f, slit.bottom + slitH * 0.75f), Offset(slit.right + slitH * 0.6f, slit.bottom + slitH * 0.75f), hair)
+                if (crisp > 0.01f) drawLine(Color.White.copy(alpha = 0.75f * crisp * lit), Offset(c.x - slitL * 0.12f, c.y), Offset(c.x + slitL * 0.12f, c.y), max(hair, slitH * 0.5f), StrokeCap.Round)
+                if (pearl > 0.01f) {
+                    drawRoundRect(pearlRing, Offset(slit.left - slitH, slit.top - slitH * 0.6f), Size(slit.width + slitH * 2f, slit.height + slitH * 1.2f), CornerRadius(slitH), alpha = 0.35f * pearl * lit, style = hairStroke)
+                }
+                return
+            }
+            else -> {
+                drawCircle(Color.Black.copy(alpha = 0.4f), r * 1.02f, c + Offset(r * 0.08f, r * 0.16f))
+                drawCircle(bezel, r, c)
+                drawCircle(frost, r * 0.8f, c)
+                drawCircle(pinDot, r * 0.8f, c, alpha = g)
+                drawCircle(bright, r * (0.1f + 0.06f * (1f - crisp)), c, alpha = (g * (0.75f + 0.25f * crisp)).coerceIn(0f, 1f))
+                drawCircle(Color.Black.copy(alpha = 0.22f), r * 0.8f, c, style = ringStroke)
+                glint(c + Offset(-r * 0.05f, -r * 0.05f), r * 0.55f, crisp * lit)
+            }
+        }
+        if (pearl > 0.01f) {
+            if (style == "valve") {
+                drawRoundRect(pearlRing, tube.topLeft, tube.size, tubeCorner, alpha = 0.4f * pearl * lit, style = ringStroke)
+            } else {
+                drawCircle(pearlRing, r * 1.02f, c, alpha = 0.38f * pearl * lit, style = ringStroke)
+            }
+        }
+    }
+
+    /** A fine four-point specular glint: the crispness of pure Direct's moonlight. */
+    private fun DrawScope.glint(at: Offset, len: Float, a: Float) {
+        if (a <= 0.01f) return
+        val gc = Color.White.copy(alpha = (0.85f * a).coerceIn(0f, 1f))
+        drawLine(gc, Offset(at.x - len * 0.5f, at.y), Offset(at.x + len * 0.5f, at.y), hair, StrokeCap.Round)
+        drawLine(gc, Offset(at.x, at.y - len * 0.5f), Offset(at.x, at.y + len * 0.5f), hair, StrokeCap.Round)
+        drawCircle(gc, hair * 1.2f, at)
+    }
+
+    private companion object {
+        fun octagon(c: Offset, rr: Float): Path = Path().apply {
+            for (k in 0 until 8) {
+                val a = (PI / 8 + k * PI / 4).toFloat()
+                val x = c.x + rr * cos(a)
+                val y = c.y + rr * sin(a)
+                if (k == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
     }
 }
 
-/** The whisper text near a jewel, in the skin's quiet italic. */
+/** The whisper text near a pilot light, in the skin's quiet italic. */
 @Composable
 fun WhisperText(whisper: Whisper, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
     val skin = LocalSkin.current
@@ -319,18 +650,18 @@ fun WhisperText(whisper: Whisper, modifier: Modifier = Modifier, align: TextAlig
 }
 
 /**
- * A jewel at [center] (screen pixels of the enclosing full-size box) with its whisper above it (below it
- * when there is no room), kept inside the box's width.
+ * A pilot light at [center] (screen pixels of the enclosing full-size box), [sizePx] visible, with its
+ * whisper above it (below it when there is no room), kept inside the box's width.
  */
 @Composable
-fun JewelAt(state: AppState, center: Offset, radiusPx: Float, metal: Metal, boxW: Float, topLimit: Float) {
+fun PilotAt(state: AppState, center: Offset, sizePx: Float, boxW: Float, topLimit: Float) {
     val dens = LocalDensity.current
     val whisper = remember { Whisper() }
     val half = with(dens) { 22.dp.toPx() }
-    val rDp = with(dens) { radiusPx.toDp() }
+    val visible = with(dens) { sizePx.toDp() }
     Box(Modifier.fillMaxSize()) {
-        JewelLight(
-            state, metal, rDp, whisper,
+        PilotLight(
+            state, visible, whisper,
             Modifier.offset { IntOffset((center.x - half).roundToInt(), (center.y - half).roundToInt()) },
         )
         val gap = with(dens) { 30.dp.toPx() }
@@ -350,23 +681,78 @@ fun JewelAt(state: AppState, center: Offset, radiusPx: Float, metal: Metal, boxW
     }
 }
 
-// ---------------------------------------------------------------- Lamp: the dimmed room
+// ---------------------------------------------------------------- Lamp: the hotel night
 
-/** Where the lamp, its record and its light pool are, in the layer's pixels. */
-data class DimScene(
+/** The app-drawn parts at night (record, arm, sleeve, volume sprite, pilot light): about 0.62 with a slight 2700 K bias. */
+val NIGHT_TINT = Color(0.62f, 0.575f, 0.52f)
+
+/** The skin's night shadow: its palette shadow (or background, when the shadow is black), kept dark and never pure black. */
+fun nightShade(p: Palette): Color {
+    val base = if (max(p.shadow.red, max(p.shadow.green, p.shadow.blue)) > 0.02f) p.shadow else p.background
+    val m = max(base.red, max(base.green, base.blue))
+    return when {
+        m < 0.03f -> Color(0.035f, 0.04f, 0.06f)
+        m > 0.16f -> Color(base.red * 0.16f / m, base.green * 0.16f / m, base.blue * 0.16f / m)
+        else -> base.copy(alpha = 1f)
+    }
+}
+
+/** The synthesised night's colour-matrix multiply: brightness ×0.55 with a cool tint from the skin's shadow. */
+fun nightRelight(p: Palette): Color {
+    val s = nightShade(p)
+    val m = max(s.red, max(s.green, s.blue)).coerceAtLeast(0.001f)
+    val cool = lerp(Color(0.78f, 0.86f, 1f), Color(s.red / m, s.green / m, s.blue / m), 0.4f)
+    return Color(cool.red * 0.55f, cool.green * 0.55f, cool.blue * 0.55f)
+}
+
+/**
+ * Where the night's light is, in the layer's pixels. [pool] and [poolR] are the night plate's measured lamp
+ * pool (or, for a night synthesised in code, the lamp with a 0.45-width pool); they give only the candle's
+ * amber bias and the motes' cone. The Candlelit vignette is centred at [candle], 35% of the way from the
+ * platter toward the pool, with a radius [candleR] of at least the pool and 0.6 of the platter, and never
+ * under 0.28 of the plate width, so the record, the arm and the tabletop stay lit.
+ */
+data class NightScene(
+    val pool: Offset,
+    val poolR: Float,
     val lamp: Offset?,
     val lampR: Float,
     val record: Offset,
     val recRx: Float,
     val recRy: Float,
-    val topDown: Boolean = false,
+    val candle: Offset,
+    val candleR: Float,
+    val plateW: Float,
+    /** No night plate: the room is relit in code. */
+    val synth: Boolean,
+    /** The minimal views: a gentle global dim only (the egg alone gathers the light around the record). */
+    val minimal: Boolean = false,
 ) {
     companion object {
-        fun of(geo: RoomGeo, topDown: Boolean = false): DimScene = DimScene(geo.lamp, geo.lampR, geo.center, geo.recRx, geo.recRy, topDown)
+        fun room(geo: RoomGeo, pool: NightPool?, nightPlate: Boolean): NightScene {
+            val w = geo.fit.dstW
+            val lamp = geo.lamp
+            val atLamp = lamp ?: Offset(geo.center.x - geo.platRx * 0.55f, geo.center.y - geo.platRy * 1.6f)
+            val p = if (nightPlate && pool != null) geo.fit.pt(pool.x, pool.y) else atLamp
+            val pr = when {
+                !nightPlate -> 0.45f * w
+                pool != null -> pool.r * w
+                else -> max(geo.lampR * 1.2f, 0.12f * w)
+            }
+            val candle = Offset(geo.center.x + (p.x - geo.center.x) * 0.35f, geo.center.y + (p.y - geo.center.y) * 0.35f)
+            val candleR = max(max(pr, 0.6f * geo.platRx), 0.28f * w)
+            return NightScene(p, pr, lamp, geo.lampR, geo.center, geo.recRx, geo.recRy, candle, candleR, w, synth = !nightPlate)
+        }
+
+        fun minimal(record: Offset, r: Float): NightScene = NightScene(
+            pool = Offset(record.x, record.y - r * 0.6f), poolR = r, lamp = null, lampR = 0f,
+            record = record, recRx = r, recRy = r, candle = record, candleR = r * 1.05f, plateW = r * 2.4f,
+            synth = true, minimal = true,
+        )
     }
 }
 
-/** Pre-seeded dust motes; their drift is a smooth function of time, so drawing allocates nothing. */
+/** Eight pre-seeded dust motes; their drift is a slow, smooth function of time, so drawing allocates nothing. */
 private class Motes(n: Int) {
     val u = FloatArray(n)
     val v = FloatArray(n)
@@ -378,131 +764,206 @@ private class Motes(n: Int) {
     init {
         val rnd = java.util.Random(0x0DE1L)
         for (i in 0 until n) {
-            u[i] = 0.12f + 0.8f * rnd.nextFloat()
-            v[i] = -0.85f + 1.7f * rnd.nextFloat()
+            u[i] = 0.25f + 0.7f * rnd.nextFloat()
+            v[i] = -0.8f + 1.6f * rnd.nextFloat()
             for (k in 0 until 4) {
                 p[i * 4 + k] = rnd.nextFloat() * 6.283f
-                f[i * 4 + k] = 0.05f + 0.16f * rnd.nextFloat()
+                f[i * 4 + k] = 0.03f + 0.07f * rnd.nextFloat()
             }
-            r[i] = 0.5f + 0.5f * rnd.nextFloat()
-            a[i] = 0.22f + 0.22f * rnd.nextFloat()
+            r[i] = 0.45f + 0.35f * rnd.nextFloat()
+            a[i] = 0.10f + 0.10f * rnd.nextFloat()
         }
     }
 }
 
+/** A warm, gaussian-like radial light of many stops, [peak] alpha at its centre. */
+private fun gaussianLight(color: Color, peak: Float, center: Offset, radius: Float): Brush {
+    val stops = Array(10) { i ->
+        val x = i / 9f
+        val a = if (i == 9) 0f else peak * kotlin.math.exp(-3.4f * x * x) * (1f - x * x * x * x)
+        x to color.copy(alpha = a.coerceIn(0f, 1f))
+    }
+    return Brush.radialGradient(*stops, center = center, radius = radius.coerceAtLeast(1f))
+}
+
 /**
- * "Lights down", drawn over a scene: the room darkens to about 18% in its far corners while a soft,
- * slightly warm elliptical pool of light below the lamp keeps the deck and the tabletop lit; the bulb gets
- * a slowly breathing halo (±6% over about 6 s); a few dust motes drift inside the light cone and small
- * glints travel along the record's grooves as it turns. Everything follows [DeckMotion.dim] (900 ms in,
- * 600 ms out). With [reduceMotion] the dim is static and nothing moves. Brushes, paths and motes are built
- * once per size and light colour; a frame allocates nothing.
+ * The lamp's night, drawn over the deck (the record, the arm and the volume control are below it):
+ * - Suite ([DeckMotion.dim]): with a night plate, only a faint pool of the chosen light colour, the bulb's glow,
+ *   the existing travelling groove glints and eight very faint, slow dust motes inside the pool; the plate
+ *   cross-fade and the tint of the app-drawn parts happen in [RoomDeck]. Without a night plate, a classy night
+ *   in code: a smooth relight (×0.55 with a cool shadow tint, a multiply) and a soft warm additive pool at the
+ *   lamp, 0.45 of the width, with a gaussian-like falloff.
+ * - Candlelit ([DeckMotion.deep]): a radial vignette in the skin's shadow colour (clear to 0.8 of the candle
+ *   radius, rising to about 0.55 at the edges, never pure black), a warmer amber multiply inside the pool, and
+ *   the bulb breathes like a candle (about ±4% over 7 s, with a tiny irregularity).
+ * - The minimal views: a gentle global dim only (a little deeper at Candlelit).
+ * - The egg: the vignette gathers around the record's run-out as the camera moves in.
+ * With [reduceMotion] the same states are drawn still: no motes, glints or breathing. Brushes are built once
+ * per size, scene and light colour; a frame allocates nothing.
  */
 @Composable
-fun LampDimLayer(motion: DeckMotion, scene: DimScene, reduceMotion: Boolean, modifier: Modifier = Modifier) {
-    val motes = remember { Motes(14) }
+fun NightLayer(motion: DeckMotion, scene: NightScene, reduceMotion: Boolean, modifier: Modifier = Modifier) {
+    val skin = LocalSkin.current
+    val pal = skin.spec.palette
+    val motes = remember { Motes(8) }
     Spacer(
         modifier
             .fillMaxSize()
             .drawWithCache {
                 val w = size.width
                 val h = size.height
+                // The chosen light colour tints only the pool and the candle step.
                 val warm = motion.warmth
-                val rec = scene.record
-                val lamp = scene.lamp ?: Offset(w * 0.16f, h * 0.18f)
-                val lampR = if (scene.lamp != null) scene.lampR else 28.dp.toPx()
-                val follow = if (scene.topDown) 0.7f else 0.5f
-                val pc = Offset(lamp.x + (rec.x - lamp.x) * follow, lamp.y + (rec.y - lamp.y) * 0.95f)
-                val prx = max(scene.recRx * 1.2f, w * 0.52f)
-                val pry = prx * if (scene.topDown) 0.86f else 0.6f
-                val squash = (pry / prx).coerceIn(0.2f, 1f)
-                val bounds = Rect(Offset.Zero, size)
-                val layer = Paint()
-                val pool = Brush.radialGradient(
-                    0f to Color.Black.copy(alpha = 0.93f),
-                    0.3f to Color.Black.copy(alpha = 0.74f),
-                    0.6f to Color.Black.copy(alpha = 0.40f),
-                    0.85f to Color.Black.copy(alpha = 0.12f),
-                    1f to Color.Transparent,
-                    center = pc,
-                    radius = prx,
+                val shade = nightShade(pal)
+                val relight = nightRelight(pal)
+                val pool = scene.pool
+                val poolTintR = max(scene.poolR * 1.4f, scene.plateW * 0.1f)
+                val poolTint = gaussianLight(warm, 0.10f, pool, poolTintR)
+                val synthPool = gaussianLight(lerp(pal.glow, warm, 0.6f), 0.22f, pool, scene.poolR)
+                val amber = lerp(Color.White, lerp(Color(0xFFFFB35C), warm, 0.6f), 0.36f)
+                val amberR = max(scene.poolR * 1.6f, scene.plateW * 0.16f)
+                val amberBrush = Brush.radialGradient(
+                    0f to amber, 0.45f to amber.copy(alpha = 0.75f), 0.75f to amber.copy(alpha = 0.3f), 1f to amber.copy(alpha = 0f),
+                    center = pool, radius = amberR,
                 )
-                val tint = Brush.radialGradient(
-                    0f to warm.copy(alpha = 0.20f),
-                    0.55f to warm.copy(alpha = 0.07f),
-                    1f to Color.Transparent,
-                    center = pc,
-                    radius = prx,
-                )
-                val haloR = max(lampR * 1.5f, 26.dp.toPx())
-                val halo = Brush.radialGradient(
-                    0f to warm.copy(alpha = 0.75f),
-                    0.25f to warm.copy(alpha = 0.32f),
-                    1f to Color.Transparent,
-                    center = lamp,
-                    radius = haloR,
-                )
-                // The cone from the lamp to the pool, for the motes.
-                val axX = pc.x - lamp.x
-                val axY = pc.y - lamp.y
+                val cc = scene.candle
+                val far = max(max(hypot(cc.x, cc.y), hypot(w - cc.x, cc.y)), max(hypot(cc.x, h - cc.y), hypot(w - cc.x, h - cc.y)))
+                    .coerceAtLeast(scene.candleR * 1.25f)
+                val inner = (0.8f * scene.candleR / far).coerceIn(0.01f, 0.9f)
+                val vStops = Array(8) { i ->
+                    if (i == 0) {
+                        0f to shade.copy(alpha = 0f)
+                    } else {
+                        val t = (i - 1) / 6f
+                        (inner + (1f - inner) * t) to shade.copy(alpha = 0.55f * t * t * (3f - 2f * t))
+                    }
+                }
+                val vignette = Brush.radialGradient(*vStops, center = cc, radius = far)
+                val lamp = scene.lamp
+                val bulbR = max(scene.lampR * 1.3f, 26.dp.toPx())
+                val bulb = lamp?.let {
+                    Brush.radialGradient(0f to warm.copy(alpha = 0.7f), 0.25f to warm.copy(alpha = 0.3f), 1f to Color.Transparent, center = it, radius = bulbR)
+                }
+                // The motes' cone: from the lamp (or just above the pool) down into the pool, never outside it.
+                val moteR = min(scene.poolR, scene.plateW * 0.18f)
+                val apex = if (lamp != null && hypot(lamp.x - pool.x, lamp.y - pool.y) > moteR * 0.6f) lamp else Offset(pool.x, pool.y - moteR * 1.6f)
+                val axX = pool.x - apex.x
+                val axY = pool.y - apex.y
                 val axL = hypot(axX, axY).coerceAtLeast(1f)
                 val nX = -axY / axL
                 val nY = axX / axL
-                val coneEnd = prx * 0.75f
                 val moteBase = 0.55f.dp.toPx()
-                val glint = Stroke(max(1f, 1.3f.dp.toPx()), cap = StrokeCap.Round)
+                val glintCol = pal.glow
+                val glint = Stroke(max(1f, 1.2f.dp.toPx()), cap = StrokeCap.Round)
                 val recSquash = (scene.recRy / scene.recRx.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
                 val glintR = floatArrayOf(0.56f, 0.73f, 0.88f)
                 val glintA = floatArrayOf(18f, 148f, 262f)
+                // The egg: where the vignette gathers (the record, or the centred etching with Remove animations).
+                val eggScale = eggScaleFor(w, h, scene.recRx)
+                val focus = if (reduceMotion) Offset(w / 2f, h / 2f) else scene.record
+                val focusR = if (reduceMotion) scene.recRx * eggScale else scene.recRx
+                val focusScale = (DEAD_WAX_OUTER + 0.06f) * focusR / (0.8f * scene.candleR).coerceAtLeast(1f)
                 onDrawBehind {
                     val d = motion.dim
-                    if (d <= 0.002f) return@onDrawBehind
-                    drawIntoCanvas { canvas ->
-                        canvas.saveLayer(bounds, layer)
-                        drawRect(Color.Black.copy(alpha = 0.82f * d))
-                        withTransform({ scale(1f, squash, pc) }) {
-                            drawCircle(pool, prx, pc, alpha = d, blendMode = BlendMode.DstOut)
-                        }
-                        canvas.restore()
-                    }
-                    withTransform({ scale(1f, squash, pc) }) {
-                        drawCircle(tint, prx, pc, alpha = d, blendMode = BlendMode.Screen)
-                    }
+                    val k = motion.deep
+                    if (d <= 0.002f && k <= 0.002f) return@onDrawBehind
+                    val e = motion.eggAlpha.coerceIn(0f, 1f)
                     val t = if (reduceMotion) 0f else motion.time
-                    val breathe = if (reduceMotion) 1f else 1f + 0.06f * sin(t * (2f * PI.toFloat() / 6f))
-                    drawCircle(halo, haloR, lamp, alpha = (d * 0.85f * breathe).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
-                    if (reduceMotion) return@onDrawBehind
-                    // Glints riding the grooves; they turn with the record.
-                    val spin = motion.velocity / 200f
-                    if (spin > 0.05f) {
-                        withTransform({ scale(1f, recSquash, rec) }) {
-                            for (k in 0 until 3) {
-                                val rr = scene.recRx * glintR[k]
-                                drawArc(
-                                    warm.copy(alpha = 0.55f), motion.rotation + glintA[k], 7f, false,
-                                    Offset(rec.x - rr, rec.y - rr), Size(rr * 2f, rr * 2f),
-                                    alpha = (d * spin.coerceAtMost(1f) * 0.8f).coerceIn(0f, 1f),
-                                    style = glint,
-                                    blendMode = BlendMode.Screen,
-                                )
+                    when {
+                        scene.minimal -> drawRect(shade, alpha = (0.30f * d + 0.12f * k).coerceIn(0f, 1f))
+                        scene.synth -> {
+                            drawRect(lerp(Color.White, relight, d), blendMode = BlendMode.Multiply)
+                            drawCircle(synthPool, scene.poolR, pool, alpha = d, blendMode = BlendMode.Screen)
+                        }
+                        else -> drawCircle(poolTint, poolTintR, pool, alpha = d, blendMode = BlendMode.Screen)
+                    }
+                    if (bulb != null && lamp != null) {
+                        val breath = if (reduceMotion) {
+                            1f
+                        } else {
+                            1f + k * (0.03f * sin(t * (2f * PI.toFloat() / 7f)) + 0.008f * sin(t * (2f * PI.toFloat() / 2.9f) + 1.3f) + 0.004f * sin(t * (2f * PI.toFloat() / 1.1f) + 0.4f))
+                        }
+                        val ba = d * (if (scene.synth) 0.6f else 0.3f) * breath
+                        drawCircle(bulb, bulbR, lamp, alpha = ba.coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                    }
+                    if (!reduceMotion && !scene.minimal) {
+                        val quiet = (1f - e) * (1f - motion.eggZoom)
+                        // Glints riding the grooves; they turn with the record.
+                        val spin = motion.velocity / 200f
+                        if (spin > 0.05f && quiet > 0.01f) {
+                            val rec = scene.record
+                            withTransform({ scale(1f, recSquash, rec) }) {
+                                for (i in 0 until 3) {
+                                    val rr = scene.recRx * glintR[i]
+                                    drawArc(
+                                        glintCol.copy(alpha = 0.5f), motion.rotation + glintA[i], 7f, false,
+                                        Offset(rec.x - rr, rec.y - rr), Size(rr * 2f, rr * 2f),
+                                        alpha = (d * quiet * spin.coerceAtMost(1f) * 0.7f).coerceIn(0f, 1f),
+                                        style = glint,
+                                        blendMode = BlendMode.Screen,
+                                    )
+                                }
                             }
                         }
+                        // Very faint dust, slowly drifting in the lamp's cone, only inside the pool.
+                        for (i in motes.u.indices) {
+                            val q = i * 4
+                            val uu = (motes.u[i] + 0.06f * sin(t * motes.f[q] + motes.p[q]) + 0.03f * sin(t * motes.f[q + 1] * 2.3f + motes.p[q + 1])).coerceIn(0.1f, 1f)
+                            val vv = (motes.v[i] + 0.14f * sin(t * motes.f[q + 2] + motes.p[q + 2]) + 0.06f * sin(t * motes.f[q + 3] * 2.7f + motes.p[q + 3])).coerceIn(-1f, 1f)
+                            val half = moteR * uu * 0.9f
+                            val x = apex.x + axX * uu + nX * vv * half
+                            val y = apex.y + axY * uu + nY * vv * half
+                            val edge = (1f - vv * vv) * sin(PI.toFloat() * uu.coerceAtMost(0.98f))
+                            val a = motes.a[i] * edge * d * quiet
+                            if (a > 0.005f) drawCircle(warm, moteBase * (1f + motes.r[i]), Offset(x, y), alpha = a.coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                        }
                     }
-                    // Dust motes drifting in the light cone, fading towards its edges.
-                    for (i in motes.u.indices) {
-                        val q = i * 4
-                        val uu = (motes.u[i] + 0.07f * sin(t * motes.f[q] + motes.p[q]) + 0.035f * sin(t * motes.f[q + 1] * 2.3f + motes.p[q + 1])).coerceIn(0.05f, 0.98f)
-                        val vv = (motes.v[i] + 0.16f * sin(t * motes.f[q + 2] + motes.p[q + 2]) + 0.07f * sin(t * motes.f[q + 3] * 2.7f + motes.p[q + 3])).coerceIn(-1f, 1f)
-                        val half = (lampR * 0.35f + coneEnd * uu) * 0.5f
-                        val x = lamp.x + axX * uu + nX * vv * half
-                        val y = lamp.y + axY * uu + nY * vv * half
-                        val edge = (1f - vv * vv) * sin(PI.toFloat() * uu)
-                        val a = motes.a[i] * edge * d
-                        if (a > 0.01f) drawCircle(warm, moteBase * (1f + motes.r[i]), Offset(x, y), alpha = a.coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                    if (k > 0.002f && (!scene.minimal || e > 0.002f)) {
+                        if (!scene.minimal) drawCircle(amberBrush, amberR, pool, alpha = k.coerceIn(0f, 1f), blendMode = BlendMode.Multiply)
+                        if (e > 0.002f) {
+                            // The egg: the candle's light gathers around the run-out.
+                            val sv = 1f + (focusScale - 1f) * e
+                            val dx = (focus.x - cc.x) * e
+                            val dy = (focus.y - cc.y) * e
+                            val l = cc.x + (0f - dx - cc.x) / sv
+                            val tp = cc.y + (0f - dy - cc.y) / sv
+                            val rr = cc.x + (w - dx - cc.x) / sv
+                            val bb = cc.y + (h - dy - cc.y) / sv
+                            withTransform({
+                                translate(dx, dy)
+                                scale(sv, sv, cc)
+                            }) {
+                                drawRect(vignette, Offset(l, tp), Size(rr - l, bb - tp), alpha = k.coerceIn(0f, 1f))
+                            }
+                        } else {
+                            drawRect(vignette, alpha = k.coerceIn(0f, 1f))
+                        }
                     }
                 }
             },
     )
+}
+
+/**
+ * The easter egg's camera on a deck layer: it zooms and moves so the record's run-out fills about 85% of the
+ * smaller side, centred, around the record at [center] (radius [recR]); [DeckMotion.eggZoom] eases it in over
+ * about 1.6 s and back over 1.2 s. Remove animations keeps it still.
+ */
+fun Modifier.eggCamera(motion: DeckMotion, center: Offset, recR: Float): Modifier = this.graphicsLayer {
+    val z = motion.eggZoom
+    if (z > 0.0005f && size.width > 1f && size.height > 1f) {
+        val s = 1f + (eggScaleFor(size.width, size.height, recR) - 1f) * z
+        transformOrigin = TransformOrigin(center.x / size.width, center.y / size.height)
+        scaleX = s
+        scaleY = s
+        translationX = (size.width / 2f - center.x) * z
+        translationY = (size.height / 2f - center.y) * z
+    } else {
+        scaleX = 1f
+        scaleY = 1f
+        translationX = 0f
+        translationY = 0f
+    }
 }
 
 // ---------------------------------------------------------------- Lyrics overlay

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -11,20 +12,21 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.max
-
-const val INSCRIPTION = "pressed by hand  ·  Himanshu Jangra  ·  aka Ansh"
-const val INSCRIPTION_DELAY = 1.2f
-const val INSCRIPTION_CHAR_SECONDS = 0.085f
 
 /** Callbacks for touches on the deck and its record. */
 class DeckActions(
@@ -42,10 +44,14 @@ class DeckActions(
 
 /** Canvas-only resources reused across frames. */
 class DeckPaints {
-    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    val etch = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    val circle = android.graphics.Path()
     val arm = ArmPaths()
+    val egg = EggEtch()
+
+    /** The layer the app-drawn parts are tinted in at night. */
+    val night = Paint()
+
+    /** The arm and the sleeve fade out of the egg's close-up through this layer. */
+    val fade = Paint()
 }
 
 /**
@@ -123,10 +129,15 @@ fun Modifier.deckGestures(plane: State<(Offset) -> Offset>, actions: State<DeckA
     }
 
 /**
- * The deck on a plate (the unfolded room, or a portrait hero): plate, record box, lamp glow, record, arm,
- * inscription and the inscription's darkness (lights down is [LampDimLayer], drawn above). [procedural]
- * replaces the unfolded room's drawn fallback when there is no plate (it then draws its own record box);
- * [overRecord] is drawn between the record and the arm (the "table" view's sleeve).
+ * The deck on a plate (the unfolded room, or a portrait hero): plate, record box, lamp glow, record, arm and
+ * the easter egg's smooth dead-wax ring. [procedural] replaces the unfolded room's drawn fallback when there is
+ * no plate (it then draws its own record box); [overRecord] is drawn between the record and the arm (the
+ * "table" view's sleeve).
+ *
+ * The lamp's night: [nightPlate] cross-fades over the day plate with [DeckMotion.dim] (same fit and crop, so
+ * nothing moves), and the app-drawn parts (record box, record, sleeve, arm) are tinted toward the night in a
+ * layer, about 0.62 brightness with a slight 2700 K bias, keeping the record's own groove sheen. Without a
+ * night plate the room is relit in code by [NightLayer] instead, so nothing is tinted twice.
  */
 @Composable
 fun RoomDeck(
@@ -140,6 +151,7 @@ fun RoomDeck(
     actions: DeckActions,
     procedural: (DrawScope.() -> Unit)? = null,
     overRecord: (DrawScope.() -> Unit)? = null,
+    nightPlate: ImageBitmap? = null,
 ) {
     val paints = remember { DeckPaints() }
     val planeFn: (Offset) -> Offset = { p -> geo.toRecordPlane(p) }
@@ -150,7 +162,8 @@ fun RoomDeck(
             .drawWithCache {
                 val spec = skin.spec
                 val metal = metalFor(spec.arm.style)
-                val warm = motion.warmth
+                // The day lamp keeps the skin's own light; the chosen light colour tints only the night's pool and candle.
+                val warm = skin.glow
                 val rec = RecordCache(geo.center, geo.recRx, skin.accent, warm)
                 val lamp = geo.lamp
                 val glow = lamp?.let {
@@ -163,9 +176,7 @@ fun RoomDeck(
                     )
                 }
                 val tint = if (spec.recordTint != Color.Black) ColorFilter.lighting(Color.White, spec.recordTint) else null
-                val layerPaint = Paint()
-                val recordPool = Brush.radialGradient(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent, center = geo.center, radius = geo.recRx * 1.5f)
-                val lampPool = lamp?.let { Brush.radialGradient(0f to Color.Black, 0.45f to Color.Black.copy(alpha = 0.8f), 1f to Color.Transparent, center = it, radius = geo.lampR * 2.4f) }
+                val bounds = Rect(Offset.Zero, size)
                 val ySquash = (geo.recRy / geo.recRx).coerceIn(0.1f, 1f)
                 val lampAngle = if (lamp != null) {
                     Math.toDegrees(atan2(((lamp.y - geo.center.y) / geo.recRy).toDouble(), ((lamp.x - geo.center.x) / geo.recRx).toDouble())).toFloat() - 4f
@@ -174,19 +185,32 @@ fun RoomDeck(
                 }
                 val label = skin.accent.shade(0.35f)
                 onDrawBehind {
+                    val night = nightPlate?.takeIf { it.isAlive() }
+                    val d = motion.dim
+                    val zoom = motion.eggZoom
+                    val eggOn = motion.egg >= 0f
                     when {
-                        plate != null -> drawPlate(plate, geo.fit)
+                        plate != null -> {
+                            drawPlate(plate, geo.fit)
+                            if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
+                        }
                         procedural != null -> procedural.invoke(this)
                         else -> drawProceduralRoom(geo, spec.palette, metal)
                     }
+                    val lampI = motion.lampOn * motion.sleepDim * (0.62f + 0.2f * motion.breath())
+                    // The night plate has its own lit lamp; the drawn glow steps back under it.
+                    if (glow != null && lamp != null) drawLampGlow(lamp, geo.lampR * 2.6f, glow, lampI * (1f - 0.6f * d))
+                    val tinted = night != null && plate != null && d > 0.002f
+                    if (tinted) drawIntoCanvas { it.saveLayer(bounds, paints.night) }
                     if ((plate == null && procedural == null) || (plate != null && !geo.hasRecordBox)) drawProceduralRecordBox(geo.recordBox, spec.palette)
-                    val dark = motion.eggAlpha * 0.92f
-                    val lampI = motion.lampOn * motion.sleepDim * (0.62f + 0.2f * motion.breath()) * (1f - motion.eggAlpha * 0.85f)
-                    if (glow != null && lamp != null) drawLampGlow(lamp, geo.lampR * 2.6f, glow, lampI)
-                    if (spec.strobeDots) drawStrobe(geo.center, geo.platRx * 0.985f, ySquash, motion.rotation, motion.velocity)
+                    // The egg's camera looks down onto the record: its perspective relaxes as the camera moves in.
+                    val sq = ySquash + (1f - ySquash) * zoom
+                    if (spec.strobeDots) drawStrobe(geo.center, geo.platRx * 0.985f, sq, motion.rotation, motion.velocity)
                     // The quiet dissolve: the leaving label and the groove sheen cross-fade while the platter turns.
                     val change = motion.change
                     val fade = change.crossfade
+                    val sheenAngle = 32f + motion.tiltX * 14f
+                    val lampStrength = if (lamp != null) lampI * 0.9f else 0.25f
                     drawRecord(
                         cache = rec,
                         rotation = motion.rotation,
@@ -194,23 +218,82 @@ fun RoomDeck(
                         art = art,
                         tint = tint,
                         labelColor = label,
-                        ySquash = ySquash,
-                        sheenAngle = 32f + motion.tiltX * 14f,
+                        ySquash = sq,
+                        sheenAngle = sheenAngle,
                         lampAngle = lampAngle,
-                        lampStrength = if (lamp != null) lampI * 0.9f else 0.25f,
+                        lampStrength = lampStrength,
                         overArt = if (fade > 0f) change.outArt else null,
                         overAlpha = fade,
                         sheenAlpha = change.sheen,
                     )
-                    if (motion.egg >= 0f) {
-                        val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
-                        drawInscription(geo.center, geo.recRx * 0.36f, ySquash, motion.rotation, INSCRIPTION, chars, motion.eggAlpha, skin.accentBright, paints.etch, paints.circle, skin.canvasDisplayItalic)
+                    // The egg: the run-out becomes a smooth, glossy dead-wax ring (its etching is [EggEtchLayer]).
+                    if (eggOn && !motion.reduceMotion) {
+                        paints.egg.prepare(geo.center, geo.recRx, skin.canvasDisplayItalic, skin.canvasBody)
+                        drawDeadWax(paints.egg, geo.center, sq, sheenAngle, motion.eggAlpha)
                     }
-                    overRecord?.invoke(this)
-                    drawRoomArm(geo, motion.armPos, motion.armLift, metal, spec.arm.thickness, spec.arm.shape == "s", paints.arm, motion.tiltX * 2f)
-                    drawDarkness(dark, geo.center, geo.recRx, geo.recRy, lamp, geo.lampR, layerPaint, recordPool, lampPool)
+                    // The arm and the sleeve step out of the egg's close-up.
+                    if (zoom < 0.995f) {
+                        val fadeOut = zoom > 0.003f
+                        if (fadeOut) {
+                            paints.fade.alpha = (1f - zoom).coerceIn(0f, 1f)
+                            drawIntoCanvas { it.saveLayer(bounds, paints.fade) }
+                        }
+                        overRecord?.invoke(this)
+                        drawRoomArm(geo, motion.armPos, motion.armLift, metal, spec.arm.thickness, spec.arm.shape == "s", paints.arm, motion.tiltX * 2f)
+                        if (fadeOut) drawIntoCanvas { it.restore() }
+                    }
+                    if (tinted) {
+                        drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)
+                        drawIntoCanvas { it.restore() }
+                        // The record keeps its own shine under the night tint.
+                        drawGrooveSheen(rec, sq, sheenAngle, lampAngle, lampStrength, 0.45f * d)
+                    }
                 }
             }
             .deckGestures(plane, acts),
+    )
+}
+
+/**
+ * The easter egg's etched inscription and raking light, drawn above the night (so the room's dim never dulls
+ * them) inside the same camera layer as the record at [center] (radii [recRx], [recRy]; the perspective relaxes
+ * as the camera moves in). With Remove animations there is no camera: the etched ring fades in at its full
+ * size, centred over the dimmed deck. Draws nothing outside the egg.
+ */
+@Composable
+fun EggEtchLayer(motion: DeckMotion, center: Offset, recRx: Float, recRy: Float, lamp: Offset?) {
+    val skin = LocalSkin.current
+    val etch = remember { EggEtch() }
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val ySquash = (recRy / recRx.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
+                val boxC = Offset(size.width / 2f, size.height / 2f)
+                val eggScale = eggScaleFor(size.width, size.height, recRx)
+                val lampDir = if (lamp != null) {
+                    val dx = lamp.x - center.x
+                    val dy = lamp.y - center.y
+                    val l = hypot(dx, dy).coerceAtLeast(1f)
+                    Offset(dx / l, dy / l)
+                } else {
+                    Offset(-0.7f, -0.7f)
+                }
+                onDrawBehind {
+                    if (motion.egg < 0f) return@onDrawBehind
+                    if (!motion.reduceMotion) {
+                        val zoom = motion.eggZoom
+                        etch.prepare(center, recRx, skin.canvasDisplayItalic, skin.canvasBody)
+                        drawEtching(
+                            etch, center, ySquash + (1f - ySquash) * zoom, motion.rotation, motion.egg, motion.eggAlpha,
+                            1f + (eggScale - 1f) * zoom, size.width, sweep = true, lampDir = lampDir,
+                        )
+                    } else {
+                        etch.prepare(boxC, recRx * eggScale, skin.canvasDisplayItalic, skin.canvasBody)
+                        drawDeadWax(etch, boxC, 1f, 32f, motion.eggAlpha, medallion = true)
+                        drawEtching(etch, boxC, 1f, 0f, motion.egg, motion.eggAlpha, 1f, size.width, sweep = false, lampDir = lampDir)
+                    }
+                }
+            },
     )
 }

@@ -155,7 +155,15 @@ class UiState {
     var mixtape by mutableStateOf<String?>(null)
     var smartEdit by mutableStateOf<SmartList?>(null)
     var sleepDial by mutableStateOf(false)
-    var lightsDown by mutableStateOf(false)
+    /** The lamp (v0.6.1): 0 = lights on, 1 = "Suite" (the night plate), 2 = "Candlelit" (deeper still). Never saved. */
+    var lampStep by mutableIntStateOf(0)
+
+    /** Any lamp night is on. Setting it true goes to "Suite", false turns the lights back on. */
+    var lightsDown: Boolean
+        get() = lampStep > 0
+        set(value) {
+            lampStep = if (value) (if (lampStep > 0) lampStep else 1) else 0
+        }
     var choice by mutableStateOf<ChoiceRequest?>(null)
     var toast by mutableStateOf<String?>(null)
     var eggOpen by mutableStateOf(false)

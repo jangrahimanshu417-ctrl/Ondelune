@@ -263,5 +263,27 @@
     "minimal": {
       "backdrop": "portrait_minimal.webp"
     }
+  },
+  "night": {
+    "unfolded": {
+      "poolX": 0.1013,
+      "poolY": 0.5136,
+      "poolR": 0.0885
+    },
+    "full": {
+      "poolX": 0.125,
+      "poolY": 0.509,
+      "poolR": 0.0958
+    },
+    "close": {
+      "poolX": 0.0204,
+      "poolY": 0.359,
+      "poolR": 0.08
+    },
+    "table": {
+      "poolX": 0.4657,
+      "poolY": 0.216,
+      "poolR": 0.087
+    }
   }
 }

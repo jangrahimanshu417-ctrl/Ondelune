@@ -68,9 +68,9 @@ fun OutputPanel(state: AppState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(16.dp)) {
                     val c = when {
-                        status.path == OutputPath.DIRECT -> if (status.directActive) JewelGreen else JewelGreen.copy(alpha = 0.55f)
-                        samsung -> JewelBlue
-                        else -> JewelAmber
+                        status.path == OutputPath.DIRECT -> if (status.directActive) PilotMoonlight else PilotMoonlight.copy(alpha = 0.55f)
+                        samsung -> PilotShimmer
+                        else -> PilotLamplight
                     }
                     drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.6f), Color.Transparent)), size.minDimension)
                     drawCircle(c, size.minDimension / 3)
@@ -228,7 +228,7 @@ fun OutputPanel(state: AppState) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "The jewel on the deck shows the path: green for pure Direct, amber for Android, blue for Android + Samsung sound. A clean Direct session shows 0 underruns and 0 errors.",
+                "The pilot light on the deck shows the path by its light: cool moonlight for pure Direct, warm lamplight for Android, a slow pearly shimmer for Android + Samsung sound. A clean Direct session shows 0 underruns and 0 errors.",
                 color = skin.textDim.copy(alpha = 0.8f), fontSize = 12.sp, fontFamily = skin.body,
             )
             Spacer(Modifier.height(12.dp))

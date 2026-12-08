@@ -383,21 +383,21 @@ private fun LookPanel(state: AppState, prefsVersion: Int) {
             Prefs.portraitHero = Prefs.PORTRAIT_VIEWS[it]
         }
     }
-    PanelRow("Lights down", "The room dims; the lamp's pool keeps the deck lit") {
-        MetalToggle(ui.lightsDown) {
-            if (it && com.ondelune.player.audio.AudioBus.carConnected.value) {
+    PanelRow("Lamp", "Suite: the room at night. Candlelit: deeper still. Also: tap the lamp") {
+        RotaryDial(listOf("Lights on", "Suite", "Candlelit"), ui.lampStep.coerceIn(0, 2)) {
+            if (it > 0 && com.ondelune.player.audio.AudioBus.carConnected.value) {
                 state.toast("Lights stay up while Android Auto is connected")
             } else {
-                ui.lightsDown = it
-                if (it) ui.rearOpen = false
+                ui.lampStep = it
+                if (it > 0) ui.rearOpen = false
             }
         }
     }
-    PanelRow("Lamp warmth", "Also: double-tap the lamp") {
+    PanelRow("Lamp warmth", "Tints the night's pool and the candlelight. Also: double-tap the lamp") {
         RotaryDial(listOf("Amber", "Candle", "Moonlight"), remember(prefsVersion) { Prefs.lampWarmth } % 3) { Prefs.lampWarmth = it }
     }
     PanelRow("Tilt effects", "Light moves across the record as you tilt") { MetalToggle(p[0]) { Prefs.tilt = it } }
-    PanelRow("Haptics", "Soft ticks and detents") {
+    PanelRow("Haptics", "Soft ticks and detents · strength follows the phone's touch vibration setting") {
         MetalToggle(p[1]) {
             Prefs.haptics = it
             if (it) view.haptic(HapticFeedbackConstants.CONFIRM)

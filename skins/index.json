@@ -18,9 +18,13 @@
         "portrait_full.webp",
         "portrait_close.webp",
         "portrait_table.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1181584
+      "sizeBytes": 1522029
     },
     {
       "id": "studio",
@@ -40,9 +44,13 @@
         "vol_sprite_portrait.png",
         "portrait_close.webp",
         "portrait_table.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1431768
+      "sizeBytes": 1969358
     },
     {
       "id": "gramophone",
@@ -62,9 +70,13 @@
         "portrait_full.webp",
         "portrait_close.webp",
         "portrait_table.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1788226
+      "sizeBytes": 2581050
     },
     {
       "id": "salon",
@@ -82,9 +94,13 @@
         "portrait_close.webp",
         "portrait_table.webp",
         "portrait_minimal.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1334664
+      "sizeBytes": 2110961
     },
     {
       "id": "kissa",
@@ -102,9 +118,13 @@
         "portrait_close.webp",
         "portrait_table.webp",
         "portrait_minimal.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1402659
+      "sizeBytes": 1910529
     },
     {
       "id": "study",
@@ -122,9 +142,13 @@
         "portrait_close.webp",
         "portrait_table.webp",
         "portrait_minimal.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1597827
+      "sizeBytes": 2337990
     },
     {
       "id": "noir",
@@ -142,9 +166,13 @@
         "portrait_close.webp",
         "portrait_table.webp",
         "portrait_minimal.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1495303
+      "sizeBytes": 2175945
     }
   ]
 }

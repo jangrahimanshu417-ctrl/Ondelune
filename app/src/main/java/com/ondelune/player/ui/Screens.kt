@@ -203,6 +203,7 @@ fun RoomScreen(
     lowerStyle: String,
     lowerArt: ImageBitmap?,
     volSprite: ImageBitmap?,
+    nightPlate: ImageBitmap? = null,
 ) {
     val skin = LocalSkin.current
     val motion = state.motion
@@ -254,14 +255,18 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(deckHdp)
                 .clipToBounds()
-                .volumeGestures(volCtrl) { !ui.lightsDown && !ui.lookOpen },
+                .volumeGestures(volCtrl) { !ui.lightsDown && !ui.lookOpen }
+                .eggCamera(motion, geo.center, geo.recRx),
         ) {
-            RoomDeck(Modifier.fillMaxSize(), geo, plate, vinyl, art, motion, skin, deckActions)
+            // The night plate is only drawn over a real plate; otherwise the night is synthesised in code.
+            val night = nightPlate.nightFor(plate)
+            RoomDeck(Modifier.fillMaxSize(), geo, plate, vinyl, art, motion, skin, deckActions, nightPlate = night)
             RecordBoxHighlight(box, { pop.value }, skin)
-            if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plate == null)
-            val dimScene = remember(geo) { DimScene.of(geo) }
-            LampDimLayer(motion, dimScene, reduce)
-            LyricsScrim { reveal.value }
+            if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plate == null, nightTint = night != null)
+            val nightScene = remember(geo, spec.night.unfolded, night != null) { NightScene.room(geo, spec.night.unfolded, night != null) }
+            NightLayer(motion, nightScene, reduce)
+            EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)
+            LyricsScrim(motion) { reveal.value }
             if (!ui.lightsDown) {
                 Box(
                     Modifier
@@ -301,7 +306,7 @@ fun RoomScreen(
                 .offset { IntOffset(0, (deckH - above).roundToInt()) }
                 .fillMaxWidth()
                 .height(with(density) { (above + half).toDp() })
-                .graphicsLayer { alpha = (1f - max(0.5f * reveal.value, 0.5f * motion.dim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
+                .graphicsLayer { alpha = (1f - max(0.5f * reveal.value, motion.panelDim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
         ) {
             SeekLine(
                 state,
@@ -316,7 +321,7 @@ fun RoomScreen(
                 }
             }
         }
-        // The jewel pilot light on the plinth's front face: the skin's spot, else one near the front-left corner.
+        // The pilot light on the plinth's front face: the skin's spot, else one near the front-left corner.
         val jw = u.jewel
         val jewelC = if (jw != null) {
             geo.fit.pt(jw.x, jw.y)
@@ -326,9 +331,9 @@ fun RoomScreen(
                 geo.plinthFrontY + geo.fit.dstH * 0.012f,
             )
         }
-        val jewelR = max((jw?.r ?: 0.007f) * geo.fit.dstW, with(density) { 3.dp.toPx() })
+        val pilotPx = pilotSizePx(jw?.r ?: 0.007f, geo.fit.dstW, density.density)
         if (jewelC.y in 0f..(deckH - with(density) { 8.dp.toPx() }) && jewelC.x in 0f..wPx) {
-            JewelAt(state, jewelC, jewelR, metalFor(spec.arm.style), wPx, with(density) { statusTop.toPx() })
+            PilotAt(state, jewelC, pilotPx, wPx, with(density) { statusTop.toPx() })
         }
         // The lyrics, in the upper-middle of the deck, over the dimmed scene.
         val lyricsTop = statusTop + 118.dp

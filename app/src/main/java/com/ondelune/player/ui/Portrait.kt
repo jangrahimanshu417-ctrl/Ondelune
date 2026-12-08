@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,6 +81,7 @@ import com.ondelune.player.audio.OutputStatus
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.rememberLargeAlbumArt
 import com.ondelune.player.skin.HeroSpec
+import com.ondelune.player.skin.NightSpec
 import com.ondelune.player.skin.Palette
 import com.ondelune.player.skin.PortraitSpec
 import com.ondelune.player.skin.SkinSpec
@@ -184,13 +186,21 @@ fun PortraitWordmark(modifier: Modifier = Modifier, lyrics: () -> Float, onTap: 
     }
 }
 
-/** The lyrics' dim over a scene: about 25% brightness (an overlay; the record keeps turning). */
+/**
+ * The lyrics' dim over a scene: about 25% brightness (an overlay; the record keeps turning). Over the lamp's
+ * night it is a little lighter and takes the night's shadow colour, so the two dims never crush to black.
+ */
 @Composable
-fun LyricsScrim(reveal: () -> Float) {
+fun LyricsScrim(motion: DeckMotion, reveal: () -> Float) {
+    val pal = LocalSkin.current.spec.palette
+    val shade = remember(pal) { nightShade(pal) }
     Spacer(
         Modifier.fillMaxSize().drawBehind {
             val a = reveal().coerceIn(0f, 1f)
-            if (a > 0.002f) drawRect(Color.Black.copy(alpha = 0.75f * a))
+            if (a > 0.002f) {
+                val d = motion.dim
+                drawRect(lerp(Color.Black, shade, d), alpha = 0.75f * a * (1f - 0.3f * d))
+            }
         },
     )
 }
@@ -216,6 +226,7 @@ fun PortraitScreen(
     lampActions: LampActions,
     lowerStyle: String,
     lowerArt: ImageBitmap?,
+    nightPlate: ImageBitmap? = null,
 ) {
     val skin = LocalSkin.current
     val reduce = rememberReduceMotion()
@@ -231,7 +242,7 @@ fun PortraitScreen(
         } else {
             HeroPortrait(
                 state, spec, view, plate, heroSprite, vinyl, art, status, lyricLine, lyrics, reveal,
-                deckActions, lampActions, lowerStyle, lowerArt, reduce, wPx, hPx, statusTop, navBottom,
+                deckActions, lampActions, lowerStyle, lowerArt, reduce, wPx, hPx, statusTop, navBottom, nightPlate,
             )
         }
     }
@@ -261,6 +272,7 @@ private fun HeroPortrait(
     hPx: Float,
     statusTop: Dp,
     navBottom: Dp,
+    nightPlate: ImageBitmap?,
 ) {
     val skin = LocalSkin.current
     val motion = state.motion
@@ -269,6 +281,8 @@ private fun HeroPortrait(
     val dens = LocalDensity.current
     val hs = remember(spec, view) { portraitHero(spec, view) }
     val plateImg = if (hs.plate != null) plate?.takeIf { it.isAlive() } else null
+    // The hero's night plate, drawn only over its own plate; otherwise the night is synthesised in code.
+    val night = if (NightSpec.heroPlate(view) != null) nightPlate.nightFor(plateImg) else null
     val heroH = (hPx * (1f - PORTRAIT_LOWER)).coerceAtLeast(1f)
     val imgW = plateImg?.width?.toFloat() ?: hs.imageW.toFloat()
     val imgH = plateImg?.height?.toFloat() ?: hs.imageH.toFloat()
@@ -311,14 +325,17 @@ private fun HeroPortrait(
                 .fillMaxWidth()
                 .height(heroHdp)
                 .clipToBounds()
-                .volumeGestures(volCtrl) { !ui.lightsDown && !ui.lookOpen },
+                .volumeGestures(volCtrl) { !ui.lightsDown && !ui.lookOpen }
+                .eggCamera(motion, geo.center, geo.recRx),
         ) {
-            RoomDeck(Modifier.fillMaxSize(), geo, plateImg, vinyl, art, motion, skin, deckActions, procedural = procedural, overRecord = overRecord)
+            RoomDeck(Modifier.fillMaxSize(), geo, plateImg, vinyl, art, motion, skin, deckActions, procedural = procedural, overRecord = overRecord, nightPlate = night)
             RecordBoxHighlight(box, { pop.value }, skin)
-            if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plateImg == null)
-            val dimScene = remember(geo, hs.topDown) { DimScene.of(geo, hs.topDown) }
-            LampDimLayer(motion, dimScene, reduce)
-            LyricsScrim { reveal.value }
+            if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plateImg == null, nightTint = night != null)
+            val pool = spec.night.hero(view)
+            val nightScene = remember(geo, pool, night != null) { NightScene.room(geo, pool, night != null) }
+            NightLayer(motion, nightScene, reduce)
+            EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)
+            LyricsScrim(motion) { reveal.value }
             if (!ui.lightsDown) {
                 // The visible part of the record box, at least 44 dp.
                 val minPx = with(dens) { 44.dp.toPx() }
@@ -368,7 +385,7 @@ private fun HeroPortrait(
                 .offset { IntOffset(0, (heroH - above).roundToInt()) }
                 .fillMaxWidth()
                 .height(with(dens) { (above + half).toDp() })
-                .graphicsLayer { alpha = (1f - max(0.5f * reveal.value, 0.5f * motion.dim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
+                .graphicsLayer { alpha = (1f - max(0.5f * reveal.value, motion.panelDim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
         ) {
             SeekLine(state, Modifier.fillMaxSize(), lineFromTop = with(dens) { above.toDp() }) { up, startY ->
                 // Vertical swipes keep working here: up opens the crate, down on the hero opens search.
@@ -402,13 +419,13 @@ private fun HeroPortrait(
             GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 4.dp, end = 10.dp))
         }
 
-        // The jewel pilot light on the plinth (or on the table, near the platter).
+        // The pilot light on the plinth (or on the table, near the platter).
         val jw = hs.jewel
         val jRaw = if (jw != null) geo.fit.pt(jw.x, jw.y) else jewelFallback(geo, hs)
         val jm = with(dens) { 18.dp.toPx() }
         val jc = Offset(jRaw.x.coerceIn(jm, max(jm, wPx - jm)), jRaw.y.coerceIn(statusPx + jm, max(statusPx + jm, heroH - jm)))
-        val jr = max((jw?.r ?: 0.008f) * geo.fit.dstW, with(dens) { 3.dp.toPx() })
-        JewelAt(state, jc, jr, metal, wPx, statusPx + with(dens) { 48.dp.toPx() })
+        val jPx = pilotSizePx(jw?.r ?: 0.008f, geo.fit.dstW, dens.density)
+        PilotAt(state, jc, jPx, wPx, statusPx + with(dens) { 48.dp.toPx() })
 
         Box(Modifier.graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
             PortraitWordmark(
@@ -428,7 +445,7 @@ private fun HeroPortrait(
     }
 }
 
-/** A spot for the jewel when the skin gave none: the plinth's front-left, or the table near the platter's lower-left. */
+/** A spot for the pilot light when the skin gave none: the plinth's front-left, or the table near the platter's lower-left. */
 private fun jewelFallback(geo: RoomGeo, hs: HeroSpec): Offset =
     if (hs.topDown) {
         Offset(geo.center.x - geo.platRx * 0.78f, geo.center.y + geo.platRy * 1.02f)
@@ -653,151 +670,162 @@ private fun MinimalPortrait(
     val cover = Rect(coverCx - side / 2f, cy - side / 2f, coverCx + side / 2f, cy + side / 2f)
     val peekC = Offset(coverCx + side * 0.15f, cy)
     val peekR = side * 0.47f
-    val glowAt = Offset(wPx - with(dens) { 32.dp.toPx() }, statusPx + with(dens) { 28.dp.toPx() })
 
     val plane = rememberUpdatedState(if (album) rectPlane(cover) else circlePlane(recC, recR))
     val acts = rememberUpdatedState(deckActions)
     val paints = remember { DeckPaints() }
+    // The record the egg's camera moves onto: the big record, or the one peeking out of the album.
+    val eggC = if (album) peekC else recC
+    val eggR = if (album) peekR else recR
 
     Box(Modifier.fillMaxSize()) {
-        // Backdrop: the skin's material, else a velvet gradient with a warm glow and a vignette.
-        Spacer(
-            Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val b = backdrop?.takeIf { it.isAlive() }
-                    val fit = b?.let { CoverFit.of(size.width, size.height, it.width.toFloat(), it.height.toFloat()) }
-                    val bg = pal.background
-                    val velvet = Brush.verticalGradient(0f to bg.shade(1.3f), 0.5f to bg, 1f to bg.shade(0.45f))
-                    val glow = Brush.radialGradient(listOf(pal.glow.copy(alpha = 0.16f), Color.Transparent), Offset(size.width / 2f, size.height * 0.3f), size.width * 0.9f)
-                    val vignette = Brush.radialGradient(
-                        0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f),
-                        center = Offset(size.width / 2f, size.height * 0.42f), radius = max(size.width, size.height) * 0.75f,
-                    )
-                    onDrawBehind {
-                        drawRect(bg)
-                        val drawn = b != null && fit != null && drawCovered(b, fit)
-                        if (!drawn) {
-                            drawRect(velvet)
-                            drawRect(glow)
-                            drawRect(vignette)
-                        }
-                    }
-                },
-        )
-        // The record (or the album with its record peeking out), with the deck's gestures.
-        Spacer(
-            Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val tint = if (spec.recordTint != Color.Black) ColorFilter.lighting(Color.White, spec.recordTint) else null
-                    val label = skin.accent.shade(0.35f)
-                    val metal = metalFor(spec.arm.style)
-                    val layer = Paint()
-                    val rc = if (album) peekC else recC
-                    val rr = if (album) peekR else recR
-                    val rec = RecordCache(rc, rr, skin.accent, motion.warmth)
-                    val pool = Brush.radialGradient(0f to Color.Black, 0.6f to Color.Black, 1f to Color.Transparent, center = rc, radius = rr * 1.5f)
-                    // The slim arm from the right edge to the record's rim (minimal record).
-                    val head = Offset(recC.x + recR * 0.93f, recC.y + recR * 0.12f)
-                    val ctrl = Offset(min(size.width - 2f, recC.x + recR * 1.13f), recC.y - recR * 0.02f)
-                    val pivot = Offset(size.width + 8.dp.toPx(), recC.y - recR * 0.32f)
-                    val arm = Path().apply {
-                        moveTo(pivot.x, pivot.y)
-                        // The quadratic curve pivot -> ctrl -> head, written as a cubic.
-                        cubicTo(
-                            pivot.x + (ctrl.x - pivot.x) * 2f / 3f, pivot.y + (ctrl.y - pivot.y) * 2f / 3f,
-                            head.x + (ctrl.x - head.x) * 2f / 3f, head.y + (ctrl.y - head.y) * 2f / 3f,
-                            head.x, head.y,
+        Box(Modifier.fillMaxSize().eggCamera(motion, eggC, eggR)) {
+            // Backdrop: the skin's material, else a velvet gradient with a warm glow and a vignette.
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val b = backdrop?.takeIf { it.isAlive() }
+                        val fit = b?.let { CoverFit.of(size.width, size.height, it.width.toFloat(), it.height.toFloat()) }
+                        val bg = pal.background
+                        val velvet = Brush.verticalGradient(0f to bg.shade(1.3f), 0.5f to bg, 1f to bg.shade(0.45f))
+                        val glow = Brush.radialGradient(listOf(pal.glow.copy(alpha = 0.16f), Color.Transparent), Offset(size.width / 2f, size.height * 0.3f), size.width * 0.9f)
+                        val vignette = Brush.radialGradient(
+                            0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f),
+                            center = Offset(size.width / 2f, size.height * 0.42f), radius = max(size.width, size.height) * 0.75f,
                         )
-                    }
-                    val tubeW = max(2f, recR * 0.022f)
-                    val tube = Stroke(tubeW, cap = StrokeCap.Round)
-                    val tubeHi = Stroke(tubeW * 0.35f, cap = StrokeCap.Round)
-                    val headDeg = Math.toDegrees(atan2((head.y - ctrl.y).toDouble(), (head.x - ctrl.x).toDouble())).toFloat()
-                    val shellL = recR * 0.15f
-                    val shellW = recR * 0.065f
-                    val shell = Brush.verticalGradient(listOf(metal.light, metal.mid, metal.dark), head.y - shellW / 2f, head.y + shellW / 2f)
-                    // The album: rounded cover, soft shadow and a warm glow behind it.
-                    val corner = CornerRadius(side * 0.035f)
-                    val round = Path().apply { addRoundRect(RoundRect(cover, corner)) }
-                    val warmGlow = Brush.radialGradient(
-                        listOf(pal.glow.copy(alpha = 0.30f), pal.glow.copy(alpha = 0.08f), Color.Transparent),
-                        Offset(cover.center.x, cover.center.y - side * 0.06f), side * 0.95f,
-                    )
-                    val sheet = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.16f)), cover.topLeft, cover.bottomRight)
-                    val placeholder = placeholderBrush(track?.album ?: "Ondelune")
-                    val rim = Stroke(max(1f, 1.2.dp.toPx()))
-                    val edge = Stroke(1f)
-                    onDrawBehind {
-                        val fade = motion.change.crossfade
-                        if (album) drawCircle(warmGlow, side * 0.95f, Offset(cover.center.x, cover.center.y - side * 0.06f))
-                        drawRecord(
-                            cache = rec,
-                            rotation = motion.rotation,
-                            vinyl = vinyl?.takeIf { it.isAlive() },
-                            art = art,
-                            tint = tint,
-                            labelColor = label,
-                            ySquash = 1f,
-                            sheenAngle = 30f + motion.tiltX * 12f + 9f * sin(motion.time * 0.28f),
-                            lampAngle = 160f + motion.tiltY * 8f,
-                            lampStrength = 0.4f * motion.lampOn * motion.sleepDim,
-                            overArt = if (fade > 0f) motion.change.outArt else null,
-                            overAlpha = fade,
-                            sheenAlpha = motion.change.sheen,
-                        )
-                        drawCircle(skin.accent.copy(alpha = 0.5f), rr, rc, style = rim)
-                        if (album) {
-                            for (i in 1..5) {
-                                val g = side * 0.012f * i
-                                drawRoundRect(
-                                    Color.Black.copy(alpha = 0.08f),
-                                    Offset(cover.left - g * 0.5f, cover.top + g * 0.9f),
-                                    Size(side + g, side + g * 0.6f),
-                                    CornerRadius(corner.x + g),
-                                )
+                        onDrawBehind {
+                            drawRect(bg)
+                            val drawn = b != null && fit != null && drawCovered(b, fit)
+                            if (!drawn) {
+                                drawRect(velvet)
+                                drawRect(glow)
+                                drawRect(vignette)
                             }
-                            clipPath(round) {
-                                val img = bigArt
-                                if (img != null && img.isAlive()) {
-                                    drawSquareInto(img, cover, 1f)
-                                } else {
-                                    drawRect(placeholder, cover.topLeft, cover.size)
+                        }
+                    },
+            )
+            // The record (or the album with its record peeking out), with the deck's gestures.
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val tint = if (spec.recordTint != Color.Black) ColorFilter.lighting(Color.White, spec.recordTint) else null
+                        val label = skin.accent.shade(0.35f)
+                        val metal = metalFor(spec.arm.style)
+                        val bounds = Rect(Offset.Zero, size)
+                        val rc = eggC
+                        val rr = eggR
+                        val rec = RecordCache(rc, rr, skin.accent, skin.glow)
+                        // The slim arm from the right edge to the record's rim (minimal record).
+                        val head = Offset(recC.x + recR * 0.93f, recC.y + recR * 0.12f)
+                        val ctrl = Offset(min(size.width - 2f, recC.x + recR * 1.13f), recC.y - recR * 0.02f)
+                        val pivot = Offset(size.width + 8.dp.toPx(), recC.y - recR * 0.32f)
+                        val arm = Path().apply {
+                            moveTo(pivot.x, pivot.y)
+                            // The quadratic curve pivot -> ctrl -> head, written as a cubic.
+                            cubicTo(
+                                pivot.x + (ctrl.x - pivot.x) * 2f / 3f, pivot.y + (ctrl.y - pivot.y) * 2f / 3f,
+                                head.x + (ctrl.x - head.x) * 2f / 3f, head.y + (ctrl.y - head.y) * 2f / 3f,
+                                head.x, head.y,
+                            )
+                        }
+                        val tubeW = max(2f, recR * 0.022f)
+                        val tube = Stroke(tubeW, cap = StrokeCap.Round)
+                        val tubeHi = Stroke(tubeW * 0.35f, cap = StrokeCap.Round)
+                        val headDeg = Math.toDegrees(atan2((head.y - ctrl.y).toDouble(), (head.x - ctrl.x).toDouble())).toFloat()
+                        val shellL = recR * 0.15f
+                        val shellW = recR * 0.065f
+                        val shell = Brush.verticalGradient(listOf(metal.light, metal.mid, metal.dark), head.y - shellW / 2f, head.y + shellW / 2f)
+                        // The album: rounded cover, soft shadow and a warm glow behind it.
+                        val corner = CornerRadius(side * 0.035f)
+                        val round = Path().apply { addRoundRect(RoundRect(cover, corner)) }
+                        val warmGlow = Brush.radialGradient(
+                            listOf(pal.glow.copy(alpha = 0.30f), pal.glow.copy(alpha = 0.08f), Color.Transparent),
+                            Offset(cover.center.x, cover.center.y - side * 0.06f), side * 0.95f,
+                        )
+                        val sheet = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.16f)), cover.topLeft, cover.bottomRight)
+                        val placeholder = placeholderBrush(track?.album ?: "Ondelune")
+                        val rim = Stroke(max(1f, 1.2.dp.toPx()))
+                        val edge = Stroke(1f)
+                        onDrawBehind {
+                            val fade = motion.change.crossfade
+                            val zoom = motion.eggZoom
+                            val etchOnRecord = motion.egg >= 0f && !motion.reduceMotion
+                            if (album) drawCircle(warmGlow, side * 0.95f, Offset(cover.center.x, cover.center.y - side * 0.06f), alpha = 1f - zoom)
+                            drawRecord(
+                                cache = rec,
+                                rotation = motion.rotation,
+                                vinyl = vinyl?.takeIf { it.isAlive() },
+                                art = art,
+                                tint = tint,
+                                labelColor = label,
+                                ySquash = 1f,
+                                sheenAngle = 30f + motion.tiltX * 12f + 9f * sin(motion.time * 0.28f),
+                                lampAngle = 160f + motion.tiltY * 8f,
+                                lampStrength = 0.4f * motion.lampOn * motion.sleepDim,
+                                overArt = if (fade > 0f) motion.change.outArt else null,
+                                overAlpha = fade,
+                                sheenAlpha = motion.change.sheen,
+                            )
+                            drawCircle(skin.accent.copy(alpha = 0.5f), rr, rc, style = rim)
+                            if (etchOnRecord) {
+                                paints.egg.prepare(rc, rr, skin.canvasDisplayItalic, skin.canvasBody)
+                                drawDeadWax(paints.egg, rc, 1f, 30f + motion.tiltX * 12f, motion.eggAlpha)
+                            }
+                            // The cover (or the arm) steps out of the egg's close-up.
+                            val fadeOut = zoom > 0.003f
+                            if (fadeOut) {
+                                paints.fade.alpha = (1f - zoom).coerceIn(0f, 1f)
+                                drawIntoCanvas { it.saveLayer(bounds, paints.fade) }
+                            }
+                            if (zoom >= 0.995f) {
+                                // Fully in the close-up: nothing else to draw over the record.
+                            } else if (album) {
+                                for (i in 1..5) {
+                                    val g = side * 0.012f * i
+                                    drawRoundRect(
+                                        Color.Black.copy(alpha = 0.08f),
+                                        Offset(cover.left - g * 0.5f, cover.top + g * 0.9f),
+                                        Size(side + g, side + g * 0.6f),
+                                        CornerRadius(corner.x + g),
+                                    )
                                 }
-                                val out = motion.change.outArt
-                                if (fade > 0.01f && out != null && out.isAlive()) drawSquareInto(out, cover, fade)
-                                drawRect(sheet, cover.topLeft, cover.size)
+                                clipPath(round) {
+                                    val img = bigArt
+                                    if (img != null && img.isAlive()) {
+                                        drawSquareInto(img, cover, 1f)
+                                    } else {
+                                        drawRect(placeholder, cover.topLeft, cover.size)
+                                    }
+                                    val out = motion.change.outArt
+                                    if (fade > 0.01f && out != null && out.isAlive()) drawSquareInto(out, cover, fade)
+                                    drawRect(sheet, cover.topLeft, cover.size)
+                                }
+                                drawPath(round, Color.White.copy(alpha = 0.14f), style = edge)
+                            } else {
+                                drawPath(arm, Color.Black.copy(alpha = 0.35f), style = tube)
+                                drawPath(arm, metal.mid, style = tube)
+                                drawPath(arm, metal.light.copy(alpha = 0.8f), style = tubeHi)
+                                rotate(headDeg, head) {
+                                    drawRoundRect(shell, Offset(head.x - shellL * 0.25f, head.y - shellW / 2f), Size(shellL, shellW), CornerRadius(shellW * 0.25f))
+                                    drawRect(Color(0xFF0C0C0E), Offset(head.x + shellL * 0.15f, head.y + shellW * 0.35f), Size(shellL * 0.45f, shellW * 0.45f))
+                                }
                             }
-                            drawPath(round, Color.White.copy(alpha = 0.14f), style = edge)
-                        } else {
-                            drawPath(arm, Color.Black.copy(alpha = 0.35f), style = tube)
-                            drawPath(arm, metal.mid, style = tube)
-                            drawPath(arm, metal.light.copy(alpha = 0.8f), style = tubeHi)
-                            rotate(headDeg, head) {
-                                drawRoundRect(shell, Offset(head.x - shellL * 0.25f, head.y - shellW / 2f), Size(shellL, shellW), CornerRadius(shellW * 0.25f))
-                                drawRect(Color(0xFF0C0C0E), Offset(head.x + shellL * 0.15f, head.y + shellW * 0.35f), Size(shellL * 0.45f, shellW * 0.45f))
-                            }
+                            if (fadeOut) drawIntoCanvas { it.restore() }
                         }
-                        if (motion.egg >= 0f) {
-                            val chars = ((motion.egg - INSCRIPTION_DELAY) / INSCRIPTION_CHAR_SECONDS).toInt()
-                            val ic = if (album) cover.center else recC
-                            drawInscription(ic, (if (album) side * 0.3f else recR * 0.36f), 1f, motion.rotation, INSCRIPTION, chars, motion.eggAlpha, skin.accentBright, paints.etch, paints.circle, skin.canvasDisplayItalic)
-                        }
-                        drawDarkness(motion.eggAlpha * 0.92f, rc, rr, rr, null, 0f, layer, pool, null)
                     }
-                }
-                .deckGestures(plane, acts),
-        )
-        val dimScene = remember(album, recC, recR, cover, glowAt) {
-            if (album) DimScene(glowAt, 22f, cover.center, side * 0.62f, side * 0.62f, topDown = true) else DimScene(glowAt, 22f, recC, recR, recR, topDown = true)
+                    .deckGestures(plane, acts),
+            )
+            val nightScene = remember(eggC, eggR) { NightScene.minimal(eggC, eggR) }
+            NightLayer(motion, nightScene, reduce)
+            EggEtchLayer(motion, eggC, eggR, eggR, null)
         }
-        LampDimLayer(motion, dimScene, reduce)
-        LyricsScrim { reveal.value }
+        LyricsScrim(motion) { reveal.value }
 
         // Title, artist, seek line, transport and the volume arc.
-        val dimText = { (1f - max(0.75f * reveal.value, 0.55f * motion.dim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }
-        val dimControls = { (1f - max(0.5f * reveal.value, 0.55f * motion.dim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }
+        val dimText = { (1f - max(0.75f * reveal.value, motion.panelDim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }
+        val dimControls = { (1f - max(0.5f * reveal.value, motion.panelDim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }
         Column(
             Modifier
                 .offset { IntOffset(0, controlsTop.roundToInt()) }
@@ -849,9 +877,8 @@ private fun MinimalPortrait(
                 .height(with(dens) { (controlsTop - statusPx).toDp() - 70.dp }.coerceAtLeast(140.dp)),
         )
 
-        // The wordmark (lyrics) with the jewel pilot light small at its right; the whisper below them.
+        // The wordmark (lyrics) with the pilot light small at its right; the whisper below them.
         val whisper = remember { Whisper() }
-        val metal = remember(spec.arm.style) { metalFor(spec.arm.style) }
         Row(
             Modifier
                 .padding(start = 12.dp, top = statusTop + 6.dp)
@@ -869,7 +896,7 @@ private fun MinimalPortrait(
                     ui.rearOpen = true
                 },
             )
-            JewelLight(state, metal, 3.5.dp, whisper)
+            PilotLight(state, 13.dp, whisper)
         }
         WhisperText(whisper, Modifier.padding(start = 22.dp, top = statusTop + 52.dp, end = 22.dp))
         SideEffect { state.lampAnchor = null }

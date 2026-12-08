@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -347,9 +349,10 @@ fun Modifier.volumeGestures(ctrl: VolumeController?, enabled: () -> Boolean): Mo
 
 /** The skin's volume control drawn over its art: dial indicator and tick scale, fader cap or crank handle. */
 @Composable
-fun VolumeLayer(ctrl: VolumeController, motion: DeckMotion, drawBase: Boolean) {
+fun VolumeLayer(ctrl: VolumeController, motion: DeckMotion, drawBase: Boolean, nightTint: Boolean = false) {
     val skin = LocalSkin.current
     val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val layer = remember { androidx.compose.ui.graphics.Paint() }
     val vg = ctrl.geo
     val sprite = ctrl.sprite
     val sv = ctrl.sv
@@ -361,17 +364,25 @@ fun VolumeLayer(ctrl: VolumeController, motion: DeckMotion, drawBase: Boolean) {
                 val bright = skin.accentBright
                 val glow = skin.glow
                 val tickStroke = max(1f, 1.1f * density)
+                val bounds = androidx.compose.ui.geometry.Rect(Offset.Zero, size)
                 onDrawBehind {
-                    // Lights down darkens the control with the room (LampDimLayer is drawn above it).
+                    // The lamp's night: over a night plate the sprite is tinted with the room; without one,
+                    // NightLayer (drawn above) relights the control with everything else.
                     val vis = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
                     if (vis <= 0.01f) return@onDrawBehind
                     val f = ctrl.shown.value.coerceIn(0f, 1f)
                     val t = ctrl.touch.value
+                    val d = if (nightTint) motion.dim else 0f
+                    if (d > 0.002f) drawIntoCanvas { it.saveLayer(bounds, layer) }
                     if (drawBase) drawVolumeBase(vg, vis)
                     when (vg.spec.type) {
                         "fader" -> drawFader(vg, sprite, f, t, vis, accent, bright, glow, tickStroke)
                         "crank" -> drawCrank(vg, sprite, f, t, vis, accent, bright, tickStroke)
                         else -> drawDial(vg, f, t, vis, accent, bright, tickStroke)
+                    }
+                    if (d > 0.002f) {
+                        drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)
+                        drawIntoCanvas { it.restore() }
                     }
                     val la = ctrl.label.value * vis
                     if (la > 0.01f) {
