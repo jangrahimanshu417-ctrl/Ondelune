@@ -160,6 +160,8 @@ fun LookOverlay(
     val current = remember(prefsVersion) { Prefs.skinId }
     val lower = remember(prefsVersion) { Prefs.lowerStyle }
     val portraitView = remember(prefsVersion) { Prefs.portraitHero }
+    val browse = remember(prefsVersion) { Prefs.browseStyle } // v0.9 A
+    val nowSlip = remember(prefsVersion) { Prefs.nowSlip } // v0.9 A: B's next-track slip
     var pending by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(installed, pending) {
@@ -294,8 +296,10 @@ fun LookOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SmallCaps("View", skin.textDim, size = 9.sp, spacing = 2.sp)
-                    Prefs.PORTRAIT_VIEWS.forEachIndexed { i, id ->
-                        Chip(Prefs.PORTRAIT_LABELS[i], id == portraitView) {
+                    // v0.9 A: the Lounge only in rooms with its art (the room's own choice falls back to the full deck).
+                    portraitViewChoices(skin.spec).forEach { i ->
+                        val id = Prefs.PORTRAIT_VIEWS[i]
+                        Chip(Prefs.PORTRAIT_LABELS[i], id == effectivePortraitView(skin.spec, portraitView)) {
                             view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                             Prefs.portraitHero = id
                         }
@@ -315,6 +319,27 @@ fun LookOverlay(
                         view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                         Prefs.lowerStyle = id
                     }
+                }
+            }
+            // v0.9 A: "Browse style" lives here now (it left Settings › Room): what the record box opens.
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SmallCaps("Browse", skin.textDim, size = 9.sp, spacing = 2.sp)
+                Prefs.BROWSE_STYLES.forEachIndexed { i, id ->
+                    Chip(Prefs.BROWSE_LABELS[i], id == browse) {
+                        view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                        Prefs.browseStyle = id
+                    }
+                }
+                // v0.9 A (for B's now-playing slip): the small "Next ·" paper note on the table.
+                Spacer(Modifier.width(6.dp))
+                Chip("Next-track slip", nowSlip) {
+                    view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                    Prefs.nowSlip = !nowSlip
                 }
             }
         }

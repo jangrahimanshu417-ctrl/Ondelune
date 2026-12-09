@@ -190,7 +190,7 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
     val keepOn = remember(prefsVersion) { Prefs.keepScreenOn }
 
     SettingGroup("The room", first = true) {
-        SettingStack(RowIcon.THEME, "Theme", "${skin.spec.name}. Rooms and decks to download, or try them live (also: pinch the deck)") {
+        SettingStack(RowIcon.THEME, "Theme", "${skin.spec.name}. Rooms and decks to download, or try them live in Look, with the view and the browse style (also: pinch the deck)" /* v0.9 A */) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // v0.8: the rooms (skins) gallery; it is a setting, not a way into the music, so it stays here.
                 GoldButton("Skins") { ui.galleryOpen = true }
@@ -212,17 +212,8 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
                 Prefs.lowerStyle = Prefs.LOWER_STYLES[it]
             }
         }
-        // v0.8: how the record box opens your music.
-        SettingStack(
-            RowIcon.PLAYLIST,
-            "Browse style",
-            "What opens when you touch the record box. Room's choice: Music cards in Midnight, Studio and Modern; the Record crate in Kissa, The Study and the Gramophone; The wall in Salon and Noir",
-        ) {
-            val cur = remember(prefsVersion) { Prefs.browseStyle }
-            Pills(Prefs.BROWSE_LABELS, Prefs.BROWSE_STYLES.indexOf(cur).coerceAtLeast(0)) {
-                Prefs.browseStyle = Prefs.BROWSE_STYLES[it]
-            }
-        }
+        // v0.9 A: "Browse style" moved to Look (pinch the deck, or the Look button above).
+        NowSlipRow(prefsVersion) // v0.9 B: the next-track slip (also a chip in Look)
     }
     SettingGroup("The lamp") {
         SettingStack(RowIcon.LAMP, "Lamp", "Suite: the room at night. Candlelit: deeper still. Also: tap the lamp") {
@@ -413,6 +404,7 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
             color = skin.textDim, fontSize = 11.sp, fontFamily = skin.body, modifier = Modifier.padding(start = 38.dp, top = 2.dp),
         )
     }
+    SettingGroup("Your listening") { OndeluneYearRow(state) } // v0.9 B: The Ondelune Year
 }
 
 // ---------------------------------------------------------------- Lyrics
@@ -439,6 +431,7 @@ private fun LyricsSection(state: AppState, prefsVersion: Int) {
         SettingRow(RowIcon.ART, "Artwork cache", "Covers are read again from the files and folders") {
             GoldButton("Clear") {
                 ArtCache.clear()
+                SleeveArt.clear() // v0.9 A: the browse screens' larger sleeves too
                 state.toast("Artwork will be fetched again")
             }
         }
@@ -498,6 +491,7 @@ private fun CareSection(state: AppState) {
             GoldButton("Import") { importer.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }
         }
     }
+    ListeningHistoryCare(state) // v0.9 B: your name, the Year, clear the listening history
     SettingGroup("Once more") {
         SettingRow(RowIcon.REPLAY, "Replay intro", "The dust cover and the gesture hints, once more") {
             GoldButton("Replay") {

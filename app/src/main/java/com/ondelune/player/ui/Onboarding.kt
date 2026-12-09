@@ -366,7 +366,9 @@ private fun ViewStep(onFinish: () -> Unit) {
                 )
             }
         }
-        Prefs.PORTRAIT_VIEWS.forEachIndexed { i, id ->
+        // v0.9 A: the Lounge is offered only in rooms with its art.
+        portraitViewChoices(skin.spec).forEach { i ->
+            val id = Prefs.PORTRAIT_VIEWS[i]
             item(key = id) {
                 val selected = chosen == id
                 val pop by androidx.compose.animation.core.animateFloatAsState(

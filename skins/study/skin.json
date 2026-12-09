@@ -2,7 +2,7 @@
   "id": "study",
   "name": "The Study",
   "tagline": "Leather, mahogany and a green lamp",
-  "version": 3,
+  "version": 4,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -254,6 +254,53 @@
     },
     "minimal": {
       "backdrop": "portrait_minimal.webp"
+    },
+    "lounge": {
+      "plate": "portrait_lounge.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.5014,
+        "cy": 0.5348,
+        "rx": 0.2801,
+        "ry": 0.0766
+      },
+      "spindle": {
+        "x": 0.4957,
+        "y": 0.517
+      },
+      "armBase": {
+        "x": 0.867,
+        "y": 0.521
+      },
+      "armTop": {
+        "x": 0.867,
+        "y": 0.43
+      },
+      "lamp": {
+        "x": 0.14,
+        "y": 0.235,
+        "r": 0.13
+      },
+      "recordBox": {
+        "x": 0.9,
+        "y": 0.0,
+        "w": 0.1,
+        "h": 0.06
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.815,
+        "cy": 0.637,
+        "r": 0.032,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.12,
+        "y": 0.63,
+        "r": 0.008
+      }
     }
   },
   "night": {
@@ -276,22 +323,29 @@
       "poolX": 0.4815,
       "poolY": 0.2263,
       "poolR": 0.112
+    },
+    "lounge": {
+      "poolX": 0.167,
+      "poolY": 0.4,
+      "poolR": 0.16
     }
   },
   "browse": {
     "style": "crate",
     "crate": {
       "phone": {
-        "innerL": 0.17,
-        "innerR": 0.83,
-        "backY": 0.615,
-        "frontY": 0.66
+        "innerL": 0.1096,
+        "innerR": 0.8895,
+        "backY": 0.5714,
+        "frontY": 0.622,
+        "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.225,
-        "innerR": 0.775,
-        "backY": 0.5474,
-        "frontY": 0.65
+        "innerL": 0.2221,
+        "innerR": 0.7777,
+        "backY": 0.576,
+        "frontY": 0.6367,
+        "labelY": 0.8
       }
     },
     "wall": {
@@ -306,6 +360,6 @@
         "ledgeY": 0.78
       }
     },
-    "ink": "#E6CB8A"
+    "ink": "#E2BE7A"
   }
 }

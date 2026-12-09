@@ -2,6 +2,63 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.9
+
+<!-- v0.9 A -->
+### The room, the crate and smoothness
+- **A Settings button.** A small coin in the top-right corner of every view (all portrait views and the unfolded room): a thin brass rim, three tiny faders and "Settings" beneath. Holding the wordmark still works. It hides while the music, Look or the settings are open and dims with the lamp at night.
+- **Browse style moved to Look** (pinch the deck): *Room's choice*, *Music cards*, *Record crate* or *The wall*, next to the view and the shelf. Look also has the *Next-track slip* switch.
+- **The hero crate.** One large crate with the front sleeve tipped towards you and the others behind it, their tops showing. The name of the front record or playlist is printed below the crate in the room's serif with a small caption ("Playlist · 24 songs", "Album · Artist"). It fades while you flip or riffle and comes back when the crate settles.
+- **Lounge**, a fifth portrait view: the whole screen is the room, the deck low and wide, a quiet title, the seek line and three small buttons on the cabinet. It appears in Look and setup for rooms that have its art. Without the art it plays as *Full deck*.
+- **Smoother browsing**, also with about 1,400 songs:
+  - covers are decoded off the main thread at the size they are drawn, cached and shared, and fade in;
+  - sleeves and frames draw a pre-rendered shadow;
+  - the wall pans and the listening room scrolls by moving layers;
+  - the room behind the browse screen and the settings is held as a still, so the blur is not recomputed on every frame.
+
+**Skin art for v0.9 (all optional).**
+- `portrait_lounge.webp` is an EMPTY full-height scene of about 1080×2340, and `night_lounge.webp` is its night.
+- In `skin.json`, `"portrait":{"lounge":{…}}` takes the same keys as `"full"`: `plate`, `imageW`, `imageH`, `platter`, `armBase`, `armTop`, `lamp`, `recordBox`, `volume` and `jewel`. `"night":{"lounge":{"poolX","poolY","poolR"}}` gives its night pool.
+- `"browse":{"crate":{"phone":{…,"labelY":0.78},"unfolded":{…,"labelY":0.80}}}` sets the centre line of the name printed below the crate. It is a fraction of the plate's height and must be below `frontY`.
+
+### Your listening: the Year, the needle, the light and the slip
+<!-- v0.9 B -->
+- **The Ondelune Year.** Open it from Settings › Library (or Care). It is a recap in seven quiet scenes:
+  1. a record slides out of a cream sleeve, pressed for you;
+  2. the hours you listened, written in gold ink;
+  3. your record of the year, settling on a shelf and turning;
+  4. your top five songs, handwritten;
+  5. the hour you listen most ("A 1 a.m. listener"), with the room lit to match;
+  6. your artist and the records new to your shelf;
+  7. a framed print you can save (Pictures/Ondelune) or share.
+- **Moving through the Year.** Choose *This year*, *This month* or *All time* on the first scene. Tap the right side for the next scene and the left side to go back; Back closes it.
+- **Sample data.** Long-press the title, or tap *Preview with sample data* when your history is still short.
+- **The Year's music.** Real years play their songs softly through the player:
+  - each song fades in to at most 85% of your own volume, and nothing ever plays louder than you set it;
+  - in Ondelune Direct and in the car the Year stays silent;
+  - when you close it, your queue and position come back, paused.
+- **Listening history.** Ondelune now keeps its own listening history on the phone (`listen_history.db`, private to the app).
+  - A play counts after half the song or 30 seconds, whichever comes first, counting only time actually played (paused time does not count).
+  - Settings › Care sets the name on the label and can clear the history after you confirm.
+- **Needle drop.** Touch the tonearm and the camera glides in toward the record.
+  - Drag the arm across the grooves: a brass plate shows "2:41 / 4:58", a warm arc lights the groove under the needle, and you feel a tick every 10 seconds.
+  - Release: the needle lowers with its soft drop, the music jumps there (and plays), and the camera glides back out.
+  - Drag the arm off the record to cancel.
+  - It works in every deck view (Close-up, Full deck, Table, Lounge, and unfolded). With Remove animations, the camera stays still.
+- **Light that follows your hand.** With *Tilt effects*, the record's sheen swings wider and a soft glint glides over the grooves as you tilt the phone.
+  - The sensor runs at 30 Hz and is smoothed at the screen's own rate.
+  - It sleeps whenever the app is paused, the room is covered, Remove animations is on, or Battery saver is on.
+- **Record wear.** Records you love show it:
+  - from 10, 25 and 50 plays, a softer, warmer sheen, fine scuffs that turn with the record, and a glossier label;
+  - on the browse sleeves, worn corners and a ring rubbed through the sleeve;
+  - the play counts kept since v0.2 count too.
+- **Next-track slip.** A small paper note on the table reads "Next · …" with the artist.
+  - On each track change it slides away and the new one springs in. Tap it for the queue.
+  - It hides in the lamp's night, while browsing, and when nothing comes next.
+  - It sits wherever the table is free in each view, and is not shown when no spot is free.
+  - Turn it off in Look or Settings › Room (*Next-track slip*).
+- **Optional art.** These files may sit in a room's folder or in `app/src/main/assets/recap/`: `sleeve_plain.webp` (the Year's cream sleeve, square), `velvet_dark.webp` (the Year's backdrop, drawn to cover the screen) and `paper_slip.png` (the slip's paper, stretched to 176×52 dp). Without them, each is drawn in code.
+
 ## What's new in v0.8
 
 ### The record is the only door to your music
@@ -25,7 +82,7 @@ Optional `crate_phone.webp` and `wall_phone.webp` (1080×2340, the phone and cov
 - **Hi-res only.** A chip at the top of the crate's Albums, Artists and Songs.
 
 ### The hi-fi (proof, badges, tilt, time of day, widget)
-- **Signal certificate.** In Ondelune Direct, the *Signal certificate* button (Settings › Sound) listens to 8 seconds of exactly what is handed to the DAC (the packed bytes, copied after they enter the USB ring, never touching the stream), then decodes the same stretch of the file again with the phone's own integer decoder, packs it the same way and compares every byte, with SHA-256 of both. Only an identical window, with the DAC's clock read back and no USB errors or underruns, earns the **Bit-perfect ✓** seal on a cream *Certificate of Pressing* you can share as a PNG. Otherwise it says exactly what differed. Lossless files only; 24-bit needs a phone whose decoder gives 24-bit integers (it says so when not). On the Android path it shows honestly why that path is not bit-perfect (the mixer, and the HQ resampler when it is working).
+- **Signal certificate.** In Ondelune Direct, the *Signal certificate* button (Settings › Sound) listens to 8 seconds of exactly what is handed to the DAC (the packed bytes, copied after they enter the USB ring, never touching the stream), then decodes the same stretch of the file again with the phone's own integer decoder, packs it the same way and compares every byte, with SHA-256 of both. Only an identical window, with the DAC's clock read back and no USB errors or underruns, earns the **Bit-perfect ✓** seal on a cream *Certificate of Pressing* you can share as a PNG. Otherwise it says exactly what differed. Lossless files only. FLAC is re-decoded by Ondelune's own integer FLAC decoder (exact times from the frame headers, so 24-bit FLAC no longer depends on the phone's decoder or its seeking); other formats, and FLAC as a fallback, use the phone's integer decoder (every integer encoding is tried, near the expected time and then once from the very start). The stretch is looked for within ±6 s, anchored at several points of the capture; when it is not identical the certificate says where it aligned, how many frames differ and by how many LSBs (or that it could not be located). On the Android path it shows honestly why that path is not bit-perfect (the mixer, and the HQ resampler when it is working).
 - **Hi-res badges.** The library now reads MediaStore's bit depth, sample rate and bitrate. A tiny engraved plaque shows "24/96" in the skin's metal for hi-res (lossless with 24 bits or 88.2 kHz and more), a quieter silver one for 16-bit lossless and an outline for lossy files ("Lossy 320"). It sits on the centre sleeve of the lower panel and next to the artist in the now-playing line.
 - **Tilt-reactive light.** With *Tilt effects* on, the record's groove sheen, its glint and rim, the tonearm's and the knob's highlights move as you tilt the phone (±25°, smoothed), and the plate shifts a few pixels against the deck. A held angle slowly becomes the new centre. Off with Remove animations; the sensor runs only while the room is on screen.
 - **Room follows the clock** (on by default). Morning is cooler and softer with a faint window streak, golden hour warm with a low streak across the table, evening about a third of the way to the night plate with a warmer lamp, late night about 60%. Changes fade over 20 seconds. The lamp always wins: *Lights on* shows the time-of-day light, Suite and Candlelit go to night as before.

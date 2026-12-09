@@ -338,6 +338,18 @@ fun RoomScreen(
         if (jewelC.y in 0f..(deckH - with(density) { 8.dp.toPx() }) && jewelC.x in 0f..wPx) {
             PilotAt(state, jewelC, pilotPx, wPx, with(density) { statusTop.toPx() })
         }
+        // v0.9 B: the next-track slip, on a free part of the table (hidden when there is none).
+        val slipPx = rememberSlipSizePx()
+        val slipTop = with(density) { statusTop.toPx() + 120.dp.toPx() }
+        val slipBottom = deckH - with(density) { SEEK_HALF.toPx() + 4.dp.toPx() }
+        val slipMargin = with(density) { 20.dp.toPx() }
+        val slipAt = remember(geo, jewelC, wPx, slipTop, slipBottom, slipPx) {
+            val extra = ArrayList<Rect>(2)
+            volumeArea(geo, u.volume)?.let { extra += it }
+            extra += rectAround(jewelC, with(density) { 24.dp.toPx() })
+            deckSlipSpot(geo, wPx, slipTop, slipBottom, slipPx.width, slipPx.height, slipMargin, extra)
+        }
+        NowSlipLayer(state, slipAt) { reveal.value }
         // The lyrics, in the upper-middle of the deck, over the dimmed scene.
         val lyricsTop = statusTop + 118.dp
         LyricsOverlay(
@@ -361,8 +373,9 @@ fun RoomScreen(
         if (lamp != null && lamp.y < deckH) {
             LampHotspot(lamp, geo.lampR, lampActions)
         } else {
-            GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 14.dp, end = 14.dp))
+            GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 14.dp, end = 14.dp + COIN_CLEARANCE)) // v0.9 A: left of the coin
         }
+        SettingsCoinCorner(state, top = statusTop + 14.dp, end = 14.dp) // v0.9 A: the Settings coin
         RightEdgeLyricsZone { ui.lyricsOpen = true }
     }
 }

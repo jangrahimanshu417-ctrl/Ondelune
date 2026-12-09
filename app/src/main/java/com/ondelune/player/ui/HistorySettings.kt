@@ -1,0 +1,91 @@
+package com.ondelune.player.ui
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ondelune.player.Prefs
+import com.ondelune.player.history.ListenHistory
+import kotlinx.coroutines.launch
+
+/*
+ * v0.9 B: the settings rows for the listening history, The Ondelune Year and the next-track slip. RearPanel.kt
+ * calls each with one line.
+ */
+
+/** Settings › Library: opens The Ondelune Year. */
+@Composable
+fun OndeluneYearRow(state: AppState) {
+    SettingRow(RowIcon.MOOD, "The Ondelune Year", "Your listening, pressed into a few quiet scenes. Any time of the year") {
+        GoldButton("Open", filled = true) { openRecap(state) }
+    }
+}
+
+/** Settings › Room: the small paper note naming the next track. */
+@Composable
+fun NowSlipRow(prefsVersion: Int) {
+    val on = remember(prefsVersion) { Prefs.nowSlip }
+    SettingRow(RowIcon.PLAYLIST, "Next-track slip", "A paper note on the table names the next song. Tap it for the queue") {
+        MetalToggle(on) { Prefs.nowSlip = it }
+    }
+}
+
+/** Settings › Care: the name on the Year's label, the Year itself, and clearing the history (with a confirm). */
+@Composable
+fun ListeningHistoryCare(state: AppState) {
+    val scope = rememberCoroutineScope()
+    SettingGroup("Listening history") {
+        SettingStack(RowIcon.TITLE, "Your name", "Pressed on the label of The Ondelune Year") {
+            var text by remember { mutableStateOf(Prefs.listenerName) }
+            // Saved when leaving the page or pressing Done, not on every letter (each save redraws the room).
+            val latest = remember { arrayOf(text) }
+            latest[0] = text
+            DisposableEffect(Unit) {
+                onDispose {
+                    val v = latest[0].trim()
+                    if (v.isNotEmpty() && v != Prefs.listenerName) Prefs.listenerName = v
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FieldText(
+                    value = text,
+                    onValueChange = { text = it.take(40) },
+                    placeholder = "Ansh",
+                    modifier = Modifier.weight(1f),
+                    fontSize = 18.sp,
+                    onDone = {
+                        val v = text.trim()
+                        if (v.isNotEmpty()) Prefs.listenerName = v
+                    },
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+        }
+        SettingRow(RowIcon.MOOD, "The Ondelune Year", "Your listening on this phone, recapped") {
+            GoldButton("Open") { openRecap(state) }
+        }
+        SettingRow(RowIcon.CACHE, "Clear listening history", "Forgets every recorded play on this phone. The Year starts again; play counts and favourites stay") {
+            GoldButton("Clear") {
+                state.ui.choice = ChoiceRequest("Clear the listening history?", listOf("Clear it", "Keep it"), -1) { i ->
+                    if (i == 0) {
+                        scope.launch {
+                            ListenHistory.clear()
+                            state.toast("Listening history cleared")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

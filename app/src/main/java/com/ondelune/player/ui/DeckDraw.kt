@@ -178,6 +178,29 @@ class RecordCache(val center: Offset, val r: Float, accent: Color, warmth: Color
     val spindle: Brush = Brush.radialGradient(listOf(Color(0xFFF4F4F6), Color(0xFF8A8A90)), center - Offset(r * 0.008f, r * 0.008f), r * 0.03f)
     val accentRing: Color = accent.copy(alpha = 0.55f)
     val grooveRadii: FloatArray = FloatArray(40) { r * (0.37f + 0.60f * it / 39f) }
+
+    // v0.9 B: a well-played record's softer, warmer sheen, its glossier label, and the tilt's moving glint.
+    val wornSheen: Brush = Brush.sweepGradient(
+        0.00f to Color.Transparent,
+        0.05f to warmth.copy(alpha = 0.10f),
+        0.11f to Color.Transparent,
+        0.50f to Color.Transparent,
+        0.55f to warmth.copy(alpha = 0.07f),
+        0.61f to Color.Transparent,
+        1.00f to Color.Transparent,
+        center = center,
+    )
+    val labelGloss: Brush = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.12f), Color.Transparent),
+        center - Offset(r * 0.12f, r * 0.14f),
+        r * 0.3f,
+    )
+    val glintCenter: Offset = center - Offset(r * 0.42f, r * 0.42f)
+    val glint: Brush = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f), Color.Transparent),
+        glintCenter,
+        r * 0.42f,
+    )
 }
 
 /** Draws a record with rotating texture and label, a fixed sheen and an edge rim. [ySquash] tilts it into perspective. */
@@ -197,9 +220,16 @@ fun DrawScope.drawRecord(
     overAlpha: Float = 0f,
     sheenAlpha: Float = 1f,
     rimShift: Float = 0f,
+    wear: Int = 0,
+    wearArt: ImageBitmap? = null,
+    glintX: Float = 0f,
+    glintY: Float = 0f,
 ) {
     val c = cache.center
     val r = cache.r
+    // v0.9 B: wear (0..3) softens the white sheen and warms it; the tilt (glintX/Y, -1..1) moves a soft glint.
+    val worn = wear.coerceIn(0, 3)
+    val whiteSheen = sheenAlpha * (1f - 0.16f * worn)
     // The contact shadow on the mat.
     withTransform({
         translate(offset.x, offset.y)
@@ -269,10 +299,30 @@ fun DrawScope.drawRecord(
                     )
                 }
             }
+            // v0.9 B: the scuffs turn with the record (rendered once per level, see RecordWear.kt).
+            if (worn > 0 && wearArt != null && wearArt.isAlive()) {
+                drawImage(
+                    image = wearArt,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(wearArt.width, wearArt.height),
+                    dstOffset = IntOffset((c.x - r).roundToInt(), (c.y - r).roundToInt()),
+                    dstSize = IntSize((r * 2).roundToInt(), (r * 2).roundToInt()),
+                    alpha = 0.55f + 0.15f * worn,
+                    filterQuality = FilterQuality.Low,
+                )
+            }
         }
         clipPath(cache.annulus) {
-            rotate(sheenAngle, c) { drawCircle(cache.sheen, r, c, alpha = sheenAlpha.coerceIn(0f, 1f)) }
+            rotate(sheenAngle, c) { drawCircle(cache.sheen, r, c, alpha = whiteSheen.coerceIn(0f, 1f)) }
+            if (worn > 0) rotate(sheenAngle + 5f, c) { drawCircle(cache.wornSheen, r, c, alpha = (sheenAlpha * 0.45f * worn).coerceIn(0f, 1f)) }
             if (lampStrength > 0.01f) rotate(lampAngle, c) { drawCircle(cache.lampSheen, r, c, alpha = lampStrength.coerceIn(0f, 1f)) }
+            // v0.9 B: the tilt's glint glides over the grooves, like a lamp's reflection when the record is turned to it.
+            val gm = kotlin.math.abs(glintX) + kotlin.math.abs(glintY)
+            if (gm > 0.02f) {
+                translate(glintX * r * 0.55f, glintY * r * 0.55f) {
+                    drawCircle(cache.glint, r * 0.42f, cache.glintCenter, alpha = (gm * 1.6f).coerceIn(0f, 1f) * sheenAlpha.coerceIn(0f, 1f))
+                }
+            }
         }
         drawCircle(Color.White.copy(alpha = 0.10f), r, c, style = Stroke(max(1f, r * 0.007f)))
         drawArc(
@@ -281,6 +331,8 @@ fun DrawScope.drawRecord(
             style = Stroke(max(1f, r * 0.006f), cap = StrokeCap.Round),
         )
         drawCircle(cache.labelShade, r * 0.336f, c)
+        // v0.9 B: a much-played label is a little glossier, from the hands.
+        if (worn > 0) clipPath(cache.labelClip) { drawCircle(cache.labelGloss, r * 0.3f, c - Offset(r * 0.12f, r * 0.14f), alpha = 0.06f * worn) }
         drawCircle(cache.spindle, r * 0.024f, c)
     }
 }

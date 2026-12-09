@@ -963,6 +963,15 @@ fun Modifier.eggCamera(motion: DeckMotion, center: Offset, recR: Float): Modifie
         scaleY = s
         translationX = (size.width / 2f - center.x) * z
         translationY = (size.height / 2f - center.y) * z
+    } else if (motion.needleZoom > 0.0005f && size.width > 1f && size.height > 1f) {
+        // v0.9 B: the needle drop's camera glides in toward the record (about 1.5×); see NeedleDrop.kt.
+        val n = motion.needleZoom
+        val s = 1f + NEEDLE_ZOOM_EXTRA * n
+        transformOrigin = TransformOrigin(center.x / size.width, center.y / size.height)
+        scaleX = s
+        scaleY = s
+        translationX = (size.width / 2f - center.x) * NEEDLE_CENTRE_PULL * n
+        translationY = (size.height / 2f - center.y) * NEEDLE_CENTRE_PULL * n
     } else {
         scaleX = 1f
         scaleY = 1f

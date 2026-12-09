@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import kotlin.math.abs
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,6 +101,13 @@ private const val FLIP_SIGN = -1f
 /** Sleeves visible behind the front one. */
 private const val CRATE_DEPTH = 10
 
+/** v0.9 A: how far the settled front sleeve leans towards you (degrees about its bottom edge). */
+private const val FRONT_TIP = 13f
+
+/** v0.9 A: where the name is printed below the crate when the plate gives no "labelY" (fraction of the plate's height). */
+private const val LABEL_Y_PHONE = 0.78f
+private const val LABEL_Y_UNFOLDED = 0.80f
+
 private sealed class CrateItem(val key: String, val title: String) {
     class Record(val album: Album) : CrateItem("a:" + album.id, album.title)
     class Mix(val playlist: Playlist) : CrateItem("p:" + playlist.id, playlist.name)
@@ -143,24 +157,36 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         val innerR: Float
         val backY: Float
         val frontY: Float
+        val labelRaw: Float
         if (fit != null && geo != null) {
             innerL = fit.ox + geo.innerL * fit.dw
             innerR = fit.ox + geo.innerR * fit.dw
             backY = fit.oy + geo.backY * fit.dh
             frontY = fit.oy + geo.frontY * fit.dh
+            val ly = if (geo.labelY.isNaN()) (if (wide) LABEL_Y_UNFOLDED else LABEL_Y_PHONE) else geo.labelY
+            labelRaw = fit.oy + ly * fit.dh
         } else {
-            val span = if (wide) min(wPx * 0.62f, hPx * 0.78f) else wPx * 0.84f
+            // v0.9 A: the hero crate drawn in code: wide and higher, its front panel ending well above the name.
+            val span = if (wide) min(wPx * 0.56f, hPx * 0.7f) else wPx * 0.8f
             innerL = (wPx - span) / 2f
             innerR = (wPx + span) / 2f
-            frontY = hPx * (if (wide) 0.83f else 0.8f)
+            frontY = hPx * (if (wide) 0.64f else 0.62f)
             backY = frontY - span * 0.5f
+            labelRaw = frontY + span * 0.36f + with(dens) { 34.dp.toPx() }
         }
-        val layout = remember(innerL, innerR, backY, frontY, headerPx) {
+        val navPx = WindowInsets.navigationBars.getBottom(dens).toFloat()
+        val labelY = labelRaw.coerceAtMost(hPx - navPx - with(dens) { 40.dp.toPx() }).coerceAtLeast(frontY)
+        val peekGap = with(dens) { 12.dp.toPx() }
+        // v0.9 A: one large hero sleeve at the front, the others behind it with only their tops showing.
+        val layout = remember(innerL, innerR, backY, frontY, headerPx, peekGap) {
             val inner = (innerR - innerL).coerceAtLeast(10f)
-            val w0 = min(inner * 0.9f, ((frontY - headerPx) / 1.5f).coerceAtLeast(inner * 0.3f))
-            val bottom0 = frontY + w0 * 0.16f
-            val rise = ((bottom0 - (backY + w0 * 0.05f)) / CRATE_DEPTH).coerceIn(w0 * 0.035f, w0 * 0.085f)
-            CrateLayout((innerL + innerR) / 2f, w0, frontY, bottom0, rise, 0.028f)
+            val w0 = min(inner * 0.9f, ((frontY - headerPx) / 1.12f).coerceAtLeast(inner * 0.3f))
+            val bottom0 = frontY + w0 * 0.14f
+            val shrink = 0.022f
+            val frontTop = bottom0 - w0
+            val peek = min(w0 * 0.26f, (frontTop - headerPx - peekGap).coerceAtLeast(w0 * 0.04f))
+            val rise = peek / CRATE_DEPTH + shrink * w0
+            CrateLayout((innerL + innerR) / 2f, w0, frontY, bottom0, rise, shrink)
         }
 
         // ---- The art
@@ -205,7 +231,7 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         if (lib == null || lib.isEmpty) {
             Box(Modifier.fillMaxSize().padding(top = with(dens) { headerPx.toDp() })) { BrowseEmpty(lib == null, look) }
         } else {
-            CrateSleeves(state, look, items, contentKey, layout, wPx, hPx, headerPx, ink, railOn)
+            CrateSleeves(state, look, items, contentKey, layout, wPx, hPx, headerPx, ink, railOn, labelY, wide, !cardOpen)
         }
 
         // ---- The header: the top bar, the brass strip of sections and a caption line
@@ -343,7 +369,7 @@ private fun CrateCaption(
     }
 }
 
-/** The standing sleeves, the flip gesture, the riffle tick and the alphabet rail. */
+/** The standing sleeves, the flip gesture, the riffle tick, the alphabet rail and the name printed below the crate. */
 @Composable
 private fun CrateSleeves(
     state: AppState,
@@ -356,6 +382,9 @@ private fun CrateSleeves(
     headerPx: Float,
     ink: Color,
     railOn: Boolean,
+    labelY: Float,
+    wide: Boolean,
+    labelOn: Boolean,
 ) {
     val ui = state.ui
     val view = LocalView.current
@@ -370,6 +399,8 @@ private fun CrateSleeves(
     val lastSound = remember { longArrayOf(0L) }
     val stepPx = (layout.w0 * 0.42f).coerceAtLeast(1f)
     val w0Dp = with(dens) { layout.w0.toDp() }
+    // v0.9 A: true while a finger is on the sleeves (the name below fades while anything moves).
+    var dragging by remember { mutableStateOf(false) }
 
     // A new content (another section, an artist…) starts at its first sleeve.
     LaunchedEffect(contentKey) { pos.snapTo(0f) }
@@ -450,13 +481,18 @@ private fun CrateSleeves(
                     onDragStart = {
                         tracker.resetTracking()
                         dragPos[0] = pos.value
+                        dragging = true
                         scope.launch { pos.stop() }
                     },
                     onDragEnd = {
+                        dragging = false
                         val v = tracker.calculateVelocity().y / stepPx
                         settle(dragPos[0] + v * 0.32f, v)
                     },
-                    onDragCancel = { settle(dragPos[0], 0f) },
+                    onDragCancel = {
+                        dragging = false
+                        settle(dragPos[0], 0f)
+                    },
                     onVerticalDrag = { change, dy ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
@@ -484,11 +520,117 @@ private fun CrateSleeves(
             Box(Modifier.fillMaxSize().padding(top = with(dens) { headerPx.toDp() }), contentAlignment = Alignment.Center) {
                 Text("Nothing in this crate yet.", color = look.inkDim, fontFamily = LocalSkin.current.displayItalic, fontStyle = FontStyle.Italic, fontSize = 17.sp)
             }
+        } else if (labelOn) {
+            CrateLabel(state, items, pos, { dragging }, labelY, wide, ink, reduce)
         }
     }
 }
 
-/** One sleeve standing in the crate at depth i - pos, cut at the front panel; past it, it tips forward unclipped. */
+/**
+ * v0.9 A: the name of the settled front sleeve, printed below the crate at [labelY] (concept 2): the title in the
+ * room's serif and a small letter-spaced caption ("Playlist · 24 songs", "Album · Artist"). While a flip, a fling
+ * or a riffle is moving it fades out (about 150 ms); once the crate settles it fades in for the new sleeve
+ * (about 260 ms) with a slight 6 dp rise.
+ */
+@Composable
+private fun CrateLabel(
+    state: AppState,
+    items: List<CrateItem>,
+    pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    dragging: () -> Boolean,
+    labelY: Float,
+    wide: Boolean,
+    ink: Color,
+    reduce: Boolean,
+) {
+    val skin = LocalSkin.current
+    val dens = LocalDensity.current
+    val lib = state.library
+    val isDragging by rememberUpdatedState(dragging)
+    val moving by remember {
+        derivedStateOf { isDragging() || pos.isRunning || abs(pos.value - pos.value.roundToInt()) > 0.02f }
+    }
+    val settledIndex by remember { derivedStateOf { pos.value.roundToInt() } }
+    val alpha = remember { Animatable(0f) }
+    val rise = remember { Animatable(1f) }
+    var shownIndex by remember { mutableStateOf(-1) }
+    val itemsKey = items.firstOrNull()?.key + "|" + items.size
+    LaunchedEffect(moving, settledIndex, itemsKey) {
+        if (moving) {
+            if (reduce) alpha.snapTo(0f) else alpha.animateTo(0f, tween(150))
+        } else {
+            if (shownIndex != settledIndex && alpha.value > 0.01f) {
+                if (reduce) alpha.snapTo(0f) else alpha.animateTo(0f, tween(150))
+            }
+            shownIndex = settledIndex
+            if (reduce) {
+                rise.snapTo(0f)
+                alpha.snapTo(1f)
+            } else if (alpha.value < 0.99f) {
+                rise.snapTo(1f)
+                launch { rise.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                alpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+    val item = items.getOrNull(shownIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))) ?: return
+    val title: String
+    val caption: String
+    when (item) {
+        is CrateItem.Record -> {
+            title = item.album.title
+            caption = "Album · " + item.album.artist
+        }
+        is CrateItem.Mix -> {
+            title = item.playlist.name.ifBlank { "Untitled" }
+            val count = if (lib != null) item.playlist.trackIds.count { lib.byId.containsKey(it) } else item.playlist.trackIds.size
+            caption = "Playlist · $count song" + (if (count == 1) "" else "s")
+        }
+    }
+    val boxH = with(dens) { 96.dp.toPx() }
+    val risePx = with(dens) { 6.dp.toPx() }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .graphicsLayer {
+                translationY = labelY - boxH / 2f + risePx * rise.value
+                this.alpha = alpha.value
+            }
+            .padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            title,
+            color = ink,
+            fontFamily = skin.display,
+            fontSize = if (wide) 34.sp else 30.sp,
+            lineHeight = if (wide) 38.sp else 34.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 2f), 8f)),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            caption.uppercase(),
+            color = ink.copy(alpha = 0.78f),
+            fontFamily = skin.body,
+            fontSize = 10.sp,
+            letterSpacing = 3.2.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f)),
+        )
+    }
+}
+
+/**
+ * One sleeve standing in the crate at depth i - pos, cut at the front panel; past it, it tips forward unclipped.
+ * v0.9 A: the settled front sleeve leans towards you ([FRONT_TIP]) and is drawn from art decoded at its size.
+ */
 @Composable
 private fun CrateSleeve(
     state: AppState,
@@ -503,6 +645,9 @@ private fun CrateSleeve(
 ) {
     val lib = state.library
     val jitter = wobble(i)
+    // The two front sleeves use art decoded at the hero size; the ones behind, the smaller shared size.
+    val near by remember(i) { derivedStateOf { i - pos.value < 1.5f } }
+    val artPx = if (near) layout.w0.roundToInt() else (layout.w0 * 0.5f).roundToInt()
     Box(
         Modifier
             .size(w0Dp)
@@ -525,23 +670,25 @@ private fun CrateSleeve(
                 if (d >= 0f) {
                     val wd = layout.width(d)
                     val s = wd / w0
+                    // The settled front sleeve leans towards you; the next one straightens as it comes forward.
+                    val tip = FRONT_TIP * (1f - d).coerceIn(0f, 1f)
                     translationX = layout.cx - w0 / 2f + jitter * w0 * 0.025f * min(d, 1f)
                     translationY = layout.bottom(d) - w0
                     scaleX = s
                     scaleY = s
-                    rotationX = 0f
-                    rotationZ = jitter * 1.2f * min(d, 1f)
+                    rotationX = FLIP_SIGN * tip
+                    rotationZ = jitter * 1.2f * min(d, 1f) - 1.6f * (1f - d).coerceIn(0f, 1f)
                     alpha = (CRATE_DEPTH + 1f - d).coerceIn(0f, 1f)
                 } else {
-                    // Falling away: it tips forward about its bottom edge, comes closer and fades.
+                    // Falling away: it tips further forward about its bottom edge, comes closer and fades.
                     val t = (-d).coerceIn(0f, 1f)
                     val s = 1f + 0.12f * t
                     translationX = layout.cx - w0 / 2f
                     translationY = layout.bottom(0f) - w0 + w0 * 0.22f * t
                     scaleX = s
                     scaleY = s
-                    rotationX = FLIP_SIGN * 86f * t
-                    rotationZ = 0f
+                    rotationX = FLIP_SIGN * (FRONT_TIP + (86f - FRONT_TIP) * t)
+                    rotationZ = -1.6f * (1f - t)
                     alpha = (1f - ((t - 0.55f) / 0.45f).coerceIn(0f, 1f))
                 }
             }
@@ -554,7 +701,7 @@ private fun CrateSleeve(
             },
     ) {
         when (item) {
-            is CrateItem.Record -> ArtSleeve(item.album.id, item.album.tracks.firstOrNull(), item.album.title, Modifier.fillMaxSize(), corner = 1.dp)
+            is CrateItem.Record -> CachedSleeve(item.album.id, item.album.tracks.firstOrNull(), item.album.title, Modifier.fillMaxSize().sleeveWear(item.album.id), corner = 1.dp, px = artPx) // v0.9 B: wear
             is CrateItem.Mix -> if (lib != null) {
                 Box(Modifier.fillMaxSize().brassFrame(look, 4.dp)) { PlaylistCover(item.playlist, lib, Modifier.fillMaxSize()) }
             }

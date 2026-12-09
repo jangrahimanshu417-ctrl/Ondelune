@@ -51,6 +51,8 @@ object SkinStore {
         "night_unfolded.webp", "night_full.webp", "night_close.webp", "night_table.webp",
         // v0.8: the browse plates (an empty crate, an empty wall); optional.
         BrowseSpec.CRATE_PHONE, BrowseSpec.CRATE_UNFOLDED, BrowseSpec.WALL_PHONE, BrowseSpec.WALL_UNFOLDED,
+        // v0.9 A: the Lounge view and its night; optional (a 404 is skipped, the view then plays as "full").
+        "portrait_lounge.webp", "night_lounge.webp",
     )
     private val REQUIRED_FILES = setOf("skin.json", "plate_unfolded.webp")
 

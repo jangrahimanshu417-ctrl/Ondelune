@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="certificates" path="certificates/" />
+    <!-- v0.9 B: the Ondelune Year's print, for the share sheet. -->
+    <cache-path name="recap" path="recap/" />
 </paths>

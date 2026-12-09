@@ -54,6 +54,8 @@ import com.ondelune.player.audio.StudioAudioSink
 import com.ondelune.player.audio.StudioControl
 import com.ondelune.player.audio.TrackFormat
 import com.ondelune.player.audio.UsbDirectAudioSink
+import com.ondelune.player.history.HistoryRecorder // v0.9 B
+import com.ondelune.player.history.RecapAudio // v0.9 B
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +119,9 @@ class PlaybackService : MediaLibraryService() {
     private var counted = false
     private var lastTick = 0L
 
+    // v0.9 B: the on-device listening history (The Ondelune Year, record wear).
+    private var history: HistoryRecorder? = null
+
     // Fade and sleep state (Android path only).
     private var fadeGain = 1f
     private var sleepGain = 1f
@@ -155,6 +160,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
+                history?.onEnded() // v0.9 B
                 finishStats(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 statId = -1L
                 val sleep = AudioBus.sleep.value
@@ -173,6 +179,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        history = HistoryRecorder(this) // v0.9 B
         // Hearing safety: a mixer preference left by v0.3 must not linger.
         AndroidOutput.clearAllMixerPreferences()
         val p = buildPlayer(kindFor(AudioBus.path.value, AudioBus.engine.value, AudioBus.studioFallback.value))
@@ -646,6 +653,7 @@ class PlaybackService : MediaLibraryService() {
         val keptListened = listenedMs
         val keptCounted = counted
         statId = -1L
+        val keptHistory = history?.detach() // v0.9 B: the same play goes on in the new player
 
         val p = buildPlayer(kind)
         p.repeatMode = repeat
@@ -657,6 +665,7 @@ class PlaybackService : MediaLibraryService() {
         statId = keptId
         listenedMs = keptListened
         counted = keptCounted
+        history?.attach(keptHistory) // v0.9 B
         s.setPlayer(sessionPlayerFor(p))
         player = p
         updateCustomLayout()
@@ -726,12 +735,14 @@ class PlaybackService : MediaLibraryService() {
         // The player's own volume always stays at 1. On the Android path, fades are a smooth float gain inside
         // the sink; Direct is sample-exact and has none.
         if (p.volume != 1f) p.volume = 1f
-        StudioControl.targetGain = if (builtPath == OutputPath.DIRECT) 1f else (fadeGain * sleepGain).coerceIn(0f, 1f)
+        // v0.9 B: RecapAudio only ever lowers the gain (0..1, back to 1 when the Ondelune Year stops); Direct is untouched.
+        StudioControl.targetGain = if (builtPath == OutputPath.DIRECT) 1f else (fadeGain * sleepGain * RecapAudio.effectiveGain()).coerceIn(0f, 1f)
     }
 
     // ---------- Statistics ----------
 
     private fun onTransition(item: MediaItem?, reason: Int) {
+        history?.onTransition(item, reason) // v0.9 B
         val previous = statId
         val previousAlbum = currentAlbum
         finishStats(reason)
@@ -739,7 +750,7 @@ class PlaybackService : MediaLibraryService() {
         listenedMs = 0L
         counted = false
         currentAlbum = item?.mediaMetadata?.albumTitle?.toString()
-        if (statId >= 0 && (statId == previous || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
+        if (statId >= 0 && !RecapAudio.isActive() && (statId == previous || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) { // v0.9 B: not the Year's songs
             Store.recordReplay(statId)
         }
         if (fadeInFromContent && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -766,6 +777,7 @@ class PlaybackService : MediaLibraryService() {
     private fun finishStats(reason: Int) {
         val id = statId
         if (id < 0) return
+        if (RecapAudio.isActive()) return // v0.9 B: the Ondelune Year's songs are not plays or skips
         val natural = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
         if (natural) {
             Store.recordCompleted(id)
@@ -787,7 +799,8 @@ class PlaybackService : MediaLibraryService() {
         val dt = if (lastTick == 0L) 0L else (now - lastTick).coerceAtMost(1000L)
         lastTick = now
 
-        if (p.isPlaying && statId >= 0) {
+        history?.tick(p, dt) // v0.9 B
+        if (p.isPlaying && statId >= 0 && !RecapAudio.isActive()) { // v0.9 B: not during the Ondelune Year
             listenedMs += dt
             if (!counted) {
                 val dur = p.duration
@@ -880,6 +893,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         if (current === this) current = null
+        history?.onStop() // v0.9 B
         Store.flush()
         val s = session
         if (s != null) {

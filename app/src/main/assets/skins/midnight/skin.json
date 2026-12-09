@@ -1,7 +1,7 @@
 {
   "id": "midnight",
   "name": "Midnight",
-  "version": 3,
+  "version": 4,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -246,6 +246,53 @@
     },
     "minimal": {
       "backdrop": "portrait_minimal.webp"
+    },
+    "lounge": {
+      "plate": "portrait_lounge.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.5365,
+        "cy": 0.5312,
+        "rx": 0.2647,
+        "ry": 0.077
+      },
+      "spindle": {
+        "x": 0.5319,
+        "y": 0.5154
+      },
+      "armBase": {
+        "x": 0.887,
+        "y": 0.54
+      },
+      "armTop": {
+        "x": 0.887,
+        "y": 0.469
+      },
+      "lamp": {
+        "x": 0.19,
+        "y": 0.245,
+        "r": 0.14
+      },
+      "recordBox": {
+        "x": 0.0,
+        "y": 0.13,
+        "w": 0.14,
+        "h": 0.29
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.8295,
+        "cy": 0.641,
+        "r": 0.0335,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.15,
+        "y": 0.62,
+        "r": 0.008
+      }
     }
   },
   "night": {
@@ -268,22 +315,29 @@
       "poolX": 0.4907,
       "poolY": 0.7019,
       "poolR": 0.1484
+    },
+    "lounge": {
+      "poolX": 0.185,
+      "poolY": 0.43,
+      "poolR": 0.17
     }
   },
   "browse": {
     "style": "cards",
     "crate": {
       "phone": {
-        "innerL": 0.17,
-        "innerR": 0.83,
-        "backY": 0.6085,
-        "frontY": 0.66
+        "innerL": 0.1101,
+        "innerR": 0.8899,
+        "backY": 0.5857,
+        "frontY": 0.6348,
+        "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.225,
-        "innerR": 0.775,
-        "backY": 0.5428,
-        "frontY": 0.65
+        "innerL": 0.2332,
+        "innerR": 0.7665,
+        "backY": 0.5704,
+        "frontY": 0.6331,
+        "labelY": 0.8
       }
     },
     "wall": {
@@ -298,6 +352,6 @@
         "ledgeY": 0.78
       }
     },
-    "ink": "#E8CC8E"
+    "ink": "#E6C27A"
   }
 }

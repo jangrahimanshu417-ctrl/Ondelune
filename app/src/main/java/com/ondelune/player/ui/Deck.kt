@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -95,15 +96,88 @@ class DeckMotion {
     var restForced = false
     var onEvent: ((DeckEvent) -> Unit)? = null
 
+    // ---------- v0.9 B: needle drop and record wear ----------
+
+    /** The playing track's length (written by [DeckDriver]). */
+    var durationMs = 0L
+
+    /** The listener holds the tonearm ([NeedleDrop]): the arm follows [needlePos] at the cue height. */
+    var needleActive = false
+
+    /** Where the held arm points: 0..1 from the outer groove (0:00) to the inner one (the end); below 0 towards rest. */
+    var needlePos by mutableFloatStateOf(0f)
+
+    /** The held arm has been taken off the record: releasing it there cancels. */
+    var needleOff by mutableStateOf(false)
+
+    /** "2:41 / 4:58", written by the gesture only when the shown second changes. */
+    var needleLabel by mutableStateOf("")
+
+    /** The brass plate and the warm groove arc, 0..1. */
+    var needleVis by mutableFloatStateOf(0f)
+
+    /** The camera's glide toward the record, 0..1 (a critically damped spring; see [NEEDLE_ZOOM_EXTRA]). */
+    var needleZoom by mutableFloatStateOf(0f)
+    var needleZoomVel = 0f
+    var needleZoomTarget = 0f
+
+    /** [time] at which the camera glides back out after a drop (-1: not scheduled). */
+    var needleOutAt = -1f
+
+    /** Until this [time] the dropped needle stays down even before the player reports playing. */
+    var needleDropUntil = -1f
+
+    /** After a drop the arm follows this track's own length (not the album's) until the next track. */
+    var needleHold = false
+
+    /** Seeks the player to a dropped needle's moment (set by ListeningExtras). */
+    var onNeedleSeek: ((Long) -> Unit)? = null
+
+    /** The playing record's wear, 0..3 (10, 25 and 50 plays); see RecordWear.kt. */
+    var wear by mutableIntStateOf(0)
+
+    // ---------- end v0.9 B ----------
+
     /** Starts the quiet dissolve on a track change; the music has already moved on and never waits. */
     fun startChange(outgoing: ImageBitmap?) {
         change.start(outgoing)
         calmTravel = true
+        needleHold = false // v0.9 B
     }
 }
 
 private const val PLAY_SPEED = 200f // degrees per second: 33 1/3 rpm
 private const val CALM_LIFT = 0.3f
+private const val NEEDLE_LIFT = 0.72f // v0.9 B
+
+/**
+ * v0.9 B: the needle drop's camera and plate. The camera is a critically damped spring (about 380 ms in, 450 ms
+ * out, never overshooting); Remove animations keeps it still. The plate and the groove arc fade in 150 ms, out 300 ms.
+ */
+private fun stepNeedle(motion: DeckMotion, dt: Float) {
+    if (motion.needleOutAt >= 0f && motion.time >= motion.needleOutAt) {
+        motion.needleZoomTarget = 0f
+        motion.needleOutAt = -1f
+    }
+    val target = if (motion.reduceMotion) 0f else motion.needleZoomTarget
+    val x0 = motion.needleZoom
+    val v0 = motion.needleZoomVel
+    if (abs(x0 - target) < 0.0005f && abs(v0) < 0.002f) {
+        if (x0 != target) motion.needleZoom = target
+        motion.needleZoomVel = 0f
+    } else if (dt > 0f) {
+        // The exact step of a critically damped spring: no overshoot and stable at any frame rate.
+        val w = if (target > x0) 15.5f else 12.5f
+        val d = x0 - target
+        val c = v0 + w * d
+        val e = exp(-w * dt)
+        motion.needleZoom = target + (d + c * dt) * e
+        motion.needleZoomVel = (c - w * (d + c * dt)) * e
+    }
+    val visTarget = if (motion.needleActive) 1f else 0f
+    val vis = motion.needleVis
+    if (vis != visTarget) motion.needleVis = ramp(vis, visTarget, dt, 0.15f, 0.3f)
+}
 
 /** Runs the physics: platter inertia, cue lever, tonearm travel, lamp and the track-change timeline. */
 @Composable
@@ -132,6 +206,7 @@ fun DeckDriver(
                 val pos = position()
                 motion.positionMs = pos
                 val dur = duration
+                motion.durationMs = dur // v0.9 B
                 motion.progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
 
                 // Track-change timeline (it never touches playback); the platter keeps turning through it.
@@ -154,8 +229,14 @@ fun DeckDriver(
 
                 // Tonearm: across the whole album, so the next track on the same record is further in.
                 val wantRest = !media || finished || motion.restForced
+                if (wantRest) motion.needleHold = false // v0.9 B
                 val albumTotal = motion.albumTotalMs
-                val live = if (albumTotal > 0L && dur > 0) {
+                val needle = motion.needleActive // v0.9 B
+                val dropping = !needle && motion.time < motion.needleDropUntil // v0.9 B
+                val live = if (motion.needleHold && dur > 0) {
+                    // v0.9 B: after a needle drop the arm stays where it was dropped (this track's own span).
+                    ((pos + motion.scrubOffsetMs).toFloat() / dur).coerceIn(0f, 1f)
+                } else if (albumTotal > 0L && dur > 0) {
                     ((motion.albumStartMs + pos + motion.scrubOffsetMs).toFloat() / albumTotal).coerceIn(0f, 1f)
                 } else if (dur > 0) {
                     ((pos + motion.scrubOffsetMs).toFloat() / dur).coerceIn(0f, 1f)
@@ -163,17 +244,20 @@ fun DeckDriver(
                     0f
                 }
                 val target = when {
+                    needle -> motion.needlePos.coerceIn(-1f, 1f) // v0.9 B
                     wantRest -> -1f
-                    playing -> live
+                    playing || dropping -> live
                     else -> motion.armPos
                 }
                 val gap = abs(target - motion.armPos)
                 val travel = gap > 0.015f
                 val atRest = motion.armPos < -0.9f && target < -0.9f
                 // After a track change the arm only lifts slightly and glides to the new groove (no hop).
-                if (motion.calmTravel && (wantRest || motion.scrubbing || (!travel && !change.active))) motion.calmTravel = false
+                if (motion.calmTravel && (needle || wantRest || motion.scrubbing || (!travel && !change.active))) motion.calmTravel = false
                 val calm = motion.calmTravel
                 val liftTarget = when {
+                    needle -> NEEDLE_LIFT // v0.9 B: held at the cue height
+                    dropping && !travel -> 0f // v0.9 B: the dropped needle lowers at once
                     calm && travel -> CALM_LIFT
                     travel -> 1f
                     changeLift > 0f && !wantRest -> changeLift
@@ -185,7 +269,10 @@ fun DeckDriver(
                 val c = if (liftTarget > motion.armLift) 21f else 9.5f
                 motion.liftVel += (k * (liftTarget - motion.armLift) - c * motion.liftVel) * dt
                 motion.armLift = (motion.armLift + motion.liftVel * dt).coerceIn(0f, 1.08f)
-                if (!travel) {
+                if (needle) {
+                    // v0.9 B: the held arm follows the finger closely.
+                    motion.armPos += (target - motion.armPos) * (1f - exp(-dt * 26f))
+                } else if (!travel) {
                     motion.armPos += (target - motion.armPos) * (1f - exp(-dt * 10f))
                 } else if (calm && motion.armLift > CALM_LIFT * 0.6f) {
                     val step = (target - motion.armPos) * (1f - exp(-dt * 5.5f))
@@ -224,6 +311,8 @@ fun DeckDriver(
                 } else if (motion.eggAlpha < 0.01f && motion.eggZoomRaw <= 0f) {
                     motion.egg = -1f
                 }
+
+                stepNeedle(motion, dt) // v0.9 B
 
                 val sleep = AudioBus.sleep.value
                 motion.sleepDim = if (sleep == null || sleep.endOfAlbum || sleep.totalMs <= 0L) {

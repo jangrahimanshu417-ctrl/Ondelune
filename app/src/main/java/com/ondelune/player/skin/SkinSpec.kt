@@ -97,12 +97,14 @@ data class PortraitSpec(
     val close: HeroSpec? = null,
     val table: HeroSpec? = null,
     val minimalBackdrop: String? = null,
+    val lounge: HeroSpec? = null, // v0.9 A: the full-height "Lounge" view (portrait_lounge.webp)
 ) {
     /** The skin's hero for [view], or null when it has no art for it (the procedural scene is used). */
     fun hero(view: String): HeroSpec? = when (view) {
         "full" -> full
         "table" -> table
         "close" -> close
+        "lounge" -> lounge // v0.9 A
         else -> null
     }
 
@@ -133,9 +135,23 @@ data class PortraitSpec(
             plinthFrontY = 0.8f, tabletopTopY = 0.0f,
         )
 
+        /**
+         * v0.9 A: the "Lounge" composition (concept 1: the whole phone screen is the room, the deck low and wide,
+         * the lamp at the left, the record box behind), for an EMPTY 1080x2340 plate. Only the defaults for parts
+         * a pack's "portrait.lounge" leaves out; a pack without that object never shows the Lounge (it uses "full").
+         */
+        val PROCEDURAL_LOUNGE = HeroSpec(
+            plate = null, imageW = 1080, imageH = 2340,
+            platter = EllipseSpec(0.50f, 0.612f, 0.445f, 0.036f), spindle = Pt(0.50f, 0.605f),
+            armBase = Pt(0.92f, 0.565f), armTop = Pt(0.92f, 0.535f), lamp = LampSpec(0.16f, 0.30f, 0.16f),
+            recordBox = RectSpec(0.128f, 0.442f, 0.36f, 0.115f), volume = dial(0.84f, 0.735f, 0.04f),
+            jewel = LampSpec(0.12f, 0.70f, 0.008f), plinthFrontY = 0.69f, tabletopTopY = 0.56f,
+        )
+
         fun procedural(view: String): HeroSpec = when (view) {
             "full" -> PROCEDURAL_FULL
             "table" -> PROCEDURAL_TABLE
+            "lounge" -> PROCEDURAL_LOUNGE // v0.9 A: a pack without "portrait.lounge" falls back to the "full" view
             else -> PROCEDURAL_CLOSE
         }
     }
@@ -154,12 +170,14 @@ data class NightSpec(
     val full: NightPool? = null,
     val close: NightPool? = null,
     val table: NightPool? = null,
+    val lounge: NightPool? = null, // v0.9 A
 ) {
-    /** The pool for a portrait hero view ("full", "close", "table"); null for the minimal views. */
+    /** The pool for a portrait hero view ("full", "close", "table", "lounge"); null for the minimal views. */
     fun hero(view: String): NightPool? = when (view) {
         "full" -> full
         "close" -> close
         "table" -> table
+        "lounge" -> lounge // v0.9 A
         else -> null
     }
 
@@ -168,7 +186,7 @@ data class NightSpec(
 
         /** The night plate of a portrait hero view, or null for the minimal views. */
         fun heroPlate(view: String): String? = when (view) {
-            "full", "close", "table" -> "night_$view.webp"
+            "full", "close", "table", "lounge" -> "night_$view.webp" // v0.9 A: + night_lounge.webp
             else -> null
         }
     }
@@ -215,7 +233,14 @@ data class LowerSpec(
  * fractions of the plate's width ([innerL], [innerR]: the inner side walls) and height ([backY]: the top of the
  * back panel, [frontY]: the straight top edge of the front panel, which hides the sleeves' lower part).
  */
-data class CrateGeo(val innerL: Float, val innerR: Float, val backY: Float, val frontY: Float)
+data class CrateGeo(
+    val innerL: Float,
+    val innerR: Float,
+    val backY: Float,
+    val frontY: Float,
+    /** v0.9 A: the centre line of the name printed below the crate (a fraction of the plate's height); optional. */
+    val labelY: Float = Float.NaN,
+)
 
 /** v0.8: the hanging band of a wall plate (wall_phone.webp, wall_unfolded.webp) and its ledge, as fractions of its height. */
 data class WallGeo(val top: Float, val bottom: Float, val ledgeY: Float)
@@ -354,6 +379,8 @@ data class SkinSpec(
                 close = runCatching { hero(po.optJSONObject("close"), PortraitSpec.PROCEDURAL_CLOSE, false) }.getOrNull(),
                 table = runCatching { hero(po.optJSONObject("table"), PortraitSpec.PROCEDURAL_TABLE, true) }.getOrNull(),
                 minimalBackdrop = po.optJSONObject("minimal")?.let { fileName(it.optString("backdrop", "")) },
+                // v0.9 A: parsed exactly like "full" (its own plate and geometry; usually imageW 1080, imageH 2340).
+                lounge = runCatching { hero(po.optJSONObject("lounge"), PortraitSpec.PROCEDURAL_LOUNGE, false) }.getOrNull(),
             )
             val pal = o.optJSONObject("palette")
             val fp = fb.palette
@@ -392,6 +419,7 @@ data class SkinSpec(
                 full = nightPool(no.optJSONObject("full")),
                 close = nightPool(no.optJSONObject("close")),
                 table = nightPool(no.optJSONObject("table")),
+                lounge = nightPool(no.optJSONObject("lounge")), // v0.9 A
             )
             val pilot = o.optString("pilot", "").trim().lowercase().takeIf { it.isNotEmpty() && it.length <= 24 } ?: fb.pilot
             val browse: BrowseSpec = runCatching { parseBrowse(o.optJSONObject("browse"), fb.browse) }.getOrDefault(fb.browse)
@@ -448,7 +476,9 @@ data class SkinSpec(
             if (l.isNaN() || r.isNaN() || back.isNaN() || front.isNaN()) return null
             if (l !in 0f..1f || r !in 0f..1f || back !in 0f..1f || front !in 0f..1f) return null
             if (r - l < 0.1f || front - back < 0.03f) return null
-            return CrateGeo(l, r, back, front)
+            // v0.9 A: optional; a value outside the plate (or above its front edge) is ignored (the app's default is used).
+            val label = f(o, "labelY", Float.NaN).let { if (it.isNaN() || it !in 0f..1f || it <= front) Float.NaN else it }
+            return CrateGeo(l, r, back, front, label)
         }
 
         private fun wallGeo(o: JSONObject?): WallGeo? {

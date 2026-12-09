@@ -112,7 +112,7 @@ class MenuTarget(val track: Track?, val album: Album?)
 class ChoiceRequest(val title: String, val options: List<String>, val selected: Int, val onPick: (Int) -> Unit)
 
 /** What was active when Look mode opened, so leaving without keeping restores it. */
-data class LookSnapshot(val skinId: String, val lowerStyle: String, val portraitHero: String)
+data class LookSnapshot(val skinId: String, val lowerStyle: String, val portraitHero: String, val browseStyle: String = "") // v0.9 A: + browseStyle
 
 /**
  * What the queue was started from: an album, a playlist or a smart list. While it is set, the lower
@@ -253,7 +253,10 @@ class UiState {
 
     fun openLook() {
         if (lookOpen) return
-        lookSnapshot = LookSnapshot(com.ondelune.player.Prefs.skinId, com.ondelune.player.Prefs.lowerStyle, com.ondelune.player.Prefs.portraitHero)
+        lookSnapshot = LookSnapshot(
+            com.ondelune.player.Prefs.skinId, com.ondelune.player.Prefs.lowerStyle, com.ondelune.player.Prefs.portraitHero,
+            com.ondelune.player.Prefs.browseStyle, // v0.9 A: Browse style is chosen in Look too
+        )
         crateOpen = false
         lookOpen = true
     }
@@ -272,6 +275,7 @@ class UiState {
             if (p.skinId != snap.skinId) p.skinId = snap.skinId
             if (p.lowerStyle != snap.lowerStyle) p.lowerStyle = snap.lowerStyle
             if (p.portraitHero != snap.portraitHero) p.portraitHero = snap.portraitHero
+            if (snap.browseStyle.isNotEmpty() && p.browseStyle != snap.browseStyle) p.browseStyle = snap.browseStyle // v0.9 A
         }
         lookSnapshot = null
         lookOpen = false

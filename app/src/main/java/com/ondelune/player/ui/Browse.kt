@@ -540,7 +540,7 @@ private fun CardLiveFace(state: AppState, tab: CrateTab, look: SettingsLook, car
                 val side = cardW * 0.34f
                 Box(Modifier.size(cardW * 0.62f)) {
                     picks.forEachIndexed { i, a ->
-                        ArtSleeve(
+                        CachedSleeve(
                             a.id, a.tracks.firstOrNull(), a.title,
                             Modifier
                                 .align(Alignment.Center)
@@ -584,7 +584,7 @@ private fun CardLiveFace(state: AppState, tab: CrateTab, look: SettingsLook, car
                 EngravedRowIcon(RowIcon.CLOCK, Modifier.size(cardW * 0.3f))
             } else {
                 Box(Modifier.size(cardW * 0.44f).brassFrame(look, 2.dp)) {
-                    ArtSleeve(last.id, last.tracks.firstOrNull(), last.title, Modifier.fillMaxSize(), corner = 0.dp)
+                    CachedSleeve(last.id, last.tracks.firstOrNull(), last.title, Modifier.fillMaxSize(), corner = 0.dp)
                 }
             }
         }
@@ -1037,7 +1037,8 @@ private fun SleevePull(state: AppState, album: Album, look: SettingsLook, pull: 
                     ui.menu = MenuTarget(null, album)
                 }),
         ) {
-            ArtSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxSize(), corner = 1.dp)
+            // v0.9 A: the pulled sleeve's art is decoded at its own (large) size.
+            CachedSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxSize(), corner = 1.dp, px = sleeve.roundToInt())
             if (hiRes != null) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { HiResBadge(hiRes) }
             }

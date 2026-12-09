@@ -21,8 +21,9 @@ object Prefs {
     private val RETIRED_LOWER = setOf("crate", "tabletop")
 
     /** The portrait views (phones, the Fold's cover screen, split screen) in menu order; "close" is the default. */
-    val PORTRAIT_VIEWS = listOf("close", "full", "table", "minimal-record", "minimal-album")
-    val PORTRAIT_LABELS = listOf("Close-up", "Full deck", "Table", "Minimal record", "Minimal album")
+    // v0.9 A: + "lounge" (the full-height room; shown only for rooms with its art, else it plays as "full").
+    val PORTRAIT_VIEWS = listOf("close", "full", "table", "minimal-record", "minimal-album", "lounge")
+    val PORTRAIT_LABELS = listOf("Close-up", "Full deck", "Table", "Minimal record", "Minimal album", "Lounge")
     const val DEFAULT_PORTRAIT = "close"
 
     /** Skins that no longer exist; a saved choice falls back to Midnight. */
@@ -291,6 +292,20 @@ object Prefs {
         set(value) = putString("browse_style", if (value in BROWSE_STYLES) value else "room")
 
     // ---------- end v0.8 ----------
+
+    // ---------- v0.9 B: The Ondelune Year and the next-track slip ----------
+
+    /** The name pressed on the Ondelune Year's label ("Pressed for Ansh · 2026"); edited in Settings › Care. */
+    var listenerName: String
+        get() = (sp.getString("listener_name", "Ansh") ?: "Ansh").trim().ifEmpty { "Ansh" }
+        set(value) = putString("listener_name", value.trim().take(40))
+
+    /** The small paper note on the table naming the next track ("Next · …"). */
+    var nowSlip: Boolean
+        get() = sp.getBoolean("now_slip", true)
+        set(value) = putBoolean("now_slip", value)
+
+    // ---------- end v0.9 B ----------
 
     /** Everything in the preferences file, for backups. */
     fun exportJson(): JSONObject {

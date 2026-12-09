@@ -241,6 +241,9 @@ fun PortraitScreen(
         val navBottom = with(dens) { WindowInsets.navigationBars.getBottom(this).toDp() }
         if (isMinimalView(view)) {
             MinimalPortrait(state, spec, view == "minimal-album", plate, vinyl, art, lyrics, reveal, deckActions, lampActions, reduce, wPx, hPx, statusTop, navBottom)
+        } else if (view == "lounge") {
+            // v0.9 A: the full-height Lounge (LoungeView.kt); Root passes "full" for a room without its art.
+            LoungePortrait(state, spec, plate, heroSprite, vinyl, art, lyrics, reveal, deckActions, lampActions, reduce, wPx, hPx, statusTop, navBottom, nightPlate)
         } else {
             HeroPortrait(
                 state, spec, view, plate, heroSprite, vinyl, art, status, lyricLine, lyrics, reveal,
@@ -419,7 +422,7 @@ private fun HeroPortrait(
             LampHotspot(lc, min(geo.lampR, with(dens) { 60.dp.toPx() }), lampActions)
         } else {
             SideEffect { state.lampAnchor = null }
-            GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 4.dp, end = 10.dp))
+            GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 4.dp, end = 10.dp + COIN_CLEARANCE)) // v0.9 A: left of the coin
         }
 
         // The pilot light on the plinth (or on the table, near the platter).
@@ -429,6 +432,20 @@ private fun HeroPortrait(
         val jc = Offset(jRaw.x.coerceIn(jm, max(jm, wPx - jm)), jRaw.y.coerceIn(statusPx + jm, max(statusPx + jm, heroH - jm)))
         val jPx = pilotSizePx(jw?.r ?: 0.008f, geo.fit.dstW, dens.density)
         PilotAt(state, jc, jPx, wPx, statusPx + with(dens) { 48.dp.toPx() })
+
+        // v0.9 B: the next-track slip, on a free part of the table (hidden when there is none).
+        val slipPx = rememberSlipSizePx()
+        val slipTop = statusPx + with(dens) { 60.dp.toPx() }
+        val slipBottom = heroH - with(dens) { SEEK_HALF.toPx() + 4.dp.toPx() }
+        val slipMargin = with(dens) { 12.dp.toPx() }
+        val slipAt = remember(geo, hs, jc, wPx, slipTop, slipBottom, slipPx) {
+            val extra = ArrayList<Rect>(3)
+            volumeArea(geo, hs.volume)?.let { extra += it }
+            extra += rectAround(jc, jm * 1.5f)
+            hs.sleeve?.let { sl -> extra += rectAround(geo.fit.pt(sl.cx, sl.cy), sl.size * geo.fit.dstW * 0.75f) }
+            deckSlipSpot(geo, wPx, slipTop, slipBottom, slipPx.width, slipPx.height, slipMargin, extra)
+        }
+        NowSlipLayer(state, slipAt) { reveal.value }
 
         Box(Modifier.graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
             PortraitWordmark(
@@ -444,6 +461,7 @@ private fun HeroPortrait(
                 },
             )
         }
+        SettingsCoinCorner(state, top = statusTop + 4.dp) // v0.9 A: the Settings coin
         RightEdgeLyricsZone { ui.lyricsOpen = true }
     }
 }
@@ -770,6 +788,10 @@ private fun MinimalPortrait(
                                 overArt = if (fade > 0f) motion.change.outArt else null,
                                 overAlpha = fade,
                                 sheenAlpha = motion.change.sheen,
+                                wear = motion.wear, // v0.9 B: record wear and the tilt's glint
+                                wearArt = WearArt.recordFor(motion.wear),
+                                glintX = motion.tiltX,
+                                glintY = motion.tiltY,
                             )
                             drawCircle(skin.accent.copy(alpha = 0.5f), rr, rc, style = rim)
                             if (etchOnRecord) {
@@ -902,8 +924,25 @@ private fun MinimalPortrait(
             PilotLight(state, 13.dp, whisper)
         }
         WhisperText(whisper, Modifier.padding(start = 22.dp, top = statusTop + 52.dp, end = 22.dp))
+        // v0.9 B: the next-track slip, in a lower corner beside the record or the album when there is room.
+        val slipPx = rememberSlipSizePx()
+        val slipMargin = with(dens) { 12.dp.toPx() }
+        val slipBottom = controlsTop - with(dens) { 10.dp.toPx() }
+        val slipAt = remember(album, wPx, artTop, slipBottom, slipPx, recC, recR, peekC, peekR, cover) {
+            val low = slipBottom - slipPx.height
+            slipSpot(
+                listOf(Offset(slipMargin, low), Offset(wPx - slipMargin - slipPx.width, low)),
+                slipPx.width, slipPx.height,
+                Rect(0f, artTop, wPx, slipBottom),
+                if (album) listOf(cover) else emptyList(),
+                if (album) peekC else recC,
+                if (album) peekR else recR * 1.02f,
+            )
+        }
+        NowSlipLayer(state, slipAt) { reveal.value }
         SideEffect { state.lampAnchor = null }
-        GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 6.dp, end = 10.dp))
+        GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 6.dp, end = 10.dp + COIN_CLEARANCE)) // v0.9 A: left of the coin
+        SettingsCoinCorner(state, top = statusTop + 4.dp) // v0.9 A: the Settings coin
         RightEdgeLyricsZone { ui.lyricsOpen = true }
     }
 }
@@ -1039,6 +1078,10 @@ fun VolumeArc(modifier: Modifier = Modifier) {
  */
 @Composable
 fun PortraitViewPreview(spec: SkinSpec, view: String, lowerStyle: String, modifier: Modifier = Modifier) {
+    if (view == "lounge") {
+        LoungePreview(spec, modifier) // v0.9 A: the full-height Lounge
+        return
+    }
     val context = LocalContext.current
     val hs = remember(spec, view) { portraitHero(spec, view) }
     val minimal = isMinimalView(view)

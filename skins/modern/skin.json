@@ -1,7 +1,7 @@
 {
   "id": "modern",
   "name": "Modern",
-  "version": 3,
+  "version": 4,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -249,6 +249,53 @@
     },
     "minimal": {
       "backdrop": "portrait_minimal.webp"
+    },
+    "lounge": {
+      "plate": "portrait_lounge.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.5173,
+        "cy": 0.5469,
+        "rx": 0.3168,
+        "ry": 0.0783
+      },
+      "spindle": {
+        "x": 0.5137,
+        "y": 0.5317
+      },
+      "armBase": {
+        "x": 0.901,
+        "y": 0.515
+      },
+      "armTop": {
+        "x": 0.901,
+        "y": 0.462
+      },
+      "lamp": {
+        "x": 0.109,
+        "y": 0.2,
+        "r": 0.1
+      },
+      "recordBox": {
+        "x": 0.9,
+        "y": 0.0,
+        "w": 0.1,
+        "h": 0.06
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.878,
+        "cy": 0.657,
+        "r": 0.039,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.12,
+        "y": 0.645,
+        "r": 0.008
+      }
     }
   },
   "night": {
@@ -271,22 +318,29 @@
       "poolX": 0.4685,
       "poolY": 0.2205,
       "poolR": 0.1775
+    },
+    "lounge": {
+      "poolX": 0.111,
+      "poolY": 0.41,
+      "poolR": 0.15
     }
   },
   "browse": {
     "style": "cards",
     "crate": {
       "phone": {
-        "innerL": 0.17,
-        "innerR": 0.83,
-        "backY": 0.6129,
-        "frontY": 0.66
+        "innerL": 0.1098,
+        "innerR": 0.8899,
+        "backY": 0.5924,
+        "frontY": 0.6349,
+        "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.225,
-        "innerR": 0.775,
-        "backY": 0.5655,
-        "frontY": 0.65
+        "innerL": 0.24,
+        "innerR": 0.76,
+        "backY": 0.581,
+        "frontY": 0.6371,
+        "labelY": 0.8
       }
     },
     "wall": {
@@ -301,6 +355,6 @@
         "ledgeY": 0.78
       }
     },
-    "ink": "#F3EDE2"
+    "ink": "#25282D"
   }
 }

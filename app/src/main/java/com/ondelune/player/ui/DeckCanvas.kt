@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -160,6 +161,8 @@ fun RoomDeck(
     val planeFn: (Offset) -> Offset = { p -> geo.toRecordPlane(p) }
     val plane = rememberUpdatedState(planeFn)
     val acts = rememberUpdatedState(actions)
+    val geoState = rememberUpdatedState(geo) // v0.9 B: the needle drop
+    val view = LocalView.current
     Spacer(
         modifier
             .drawWithCache {
@@ -201,6 +204,7 @@ fun RoomDeck(
                 val layerShift = 0.8f * density
                 val plateScale = 1f + 2f * plateShift / min(size.width, size.height).coerceAtLeast(1f)
                 val mid = Offset(size.width / 2f, size.height / 2f)
+                val needlePaints = NeedlePaints(density, skin.canvasDisplay, DAYLIGHT_AMBER) // v0.9 B
                 onDrawBehind {
                     val night = nightPlate?.takeIf { it.isAlive() }
                     // The lamp's night, or the clock's evening (Room follows the clock); the lamp always wins.
@@ -245,8 +249,10 @@ fun RoomDeck(
                     val change = motion.change
                     val fade = change.crossfade
                     // Tilt: the groove sheen, the lamp's glint and the rim highlight move like a record held to a lamp.
-                    val sheenAngle = 32f + tx * 16f
-                    val tiltLampAngle = lampAngle + ty * 10f
+                    // v0.9 B: a wider swing and a soft glint that glides with the tilt.
+                    val sheenAngle = 32f + tx * 26f
+                    val tiltLampAngle = lampAngle + ty * 14f
+                    val wear = motion.wear
                     val lampStrength = if (lamp != null) lampI * 0.9f else 0.25f
                     drawRecord(
                         cache = rec,
@@ -264,6 +270,10 @@ fun RoomDeck(
                         overAlpha = fade,
                         sheenAlpha = change.sheen,
                         rimShift = tx * 14f,
+                        wear = wear,
+                        wearArt = WearArt.recordFor(wear),
+                        glintX = tx,
+                        glintY = ty,
                     )
                     // The egg: the run-out becomes a smooth, glossy dead-wax ring (its etching is [EggEtchLayer]).
                     if (eggOn && !motion.reduceMotion) {
@@ -292,9 +302,12 @@ fun RoomDeck(
                         // The record keeps its own shine under the night tint.
                         translate(lx, ly) { drawGrooveSheen(rec, sq, sheenAngle, tiltLampAngle, lampStrength, 0.45f * d) }
                     }
+                    // v0.9 B: the needle drop's warm groove arc and brass time plate.
+                    if (motion.needleVis > 0.01f) drawNeedleOverlay(geo, motion, needlePaints)
                 }
             }
-            .deckGestures(plane, acts),
+            .deckGestures(plane, acts)
+            .needleGestures(geoState, motion, view), // v0.9 B: after the deck's gestures, so the arm is tried first
     )
 }
 

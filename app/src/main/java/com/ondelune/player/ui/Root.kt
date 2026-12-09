@@ -121,6 +121,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     // ---------- Deck ----------
     DeckDriver(motion, now.isPlaying, now.hasMedia, now.ended, now.durationMs) { state.positionMs() }
     TiltSensor(motion, remember(prefsVersion) { Prefs.tilt })
+    ListeningExtras(state) // v0.9 B: needle-drop seek, record wear
     val reduceMotion = rememberReduceMotion()
     SideEffect {
         motion.reduceMotion = reduceMotion
@@ -214,7 +215,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         }
     }
     val lowerStyle = remember(prefsVersion) { Prefs.lowerStyle }
-    val portraitView = remember(prefsVersion) { Prefs.portraitHero }
+    // v0.9 A: the Lounge plays as the full deck in a room without its art.
+    val portraitView = remember(prefsVersion, spec) { effectivePortraitView(spec, Prefs.portraitHero) }
     val lowerArt = rememberSkinImage(spec.id, spec.lower.forStyle(lowerStyle).image, maxOf(screenW, screenH), maxOf(screenW, screenH) / 3)
     val volSprite = rememberSkinImage(spec.id, if (portrait) null else spec.unfolded.volume?.sprite, 512, 512)
     val hero = remember(spec, portraitView) { portraitHero(spec, portraitView) }
@@ -404,7 +406,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     onPinch = { ui.openLook() },
                 ),
         ) {
-            Box(Modifier.fillMaxSize().settingsBackdrop(state)) {
+            // v0.9 A: roomFreeze: once the browse screen or the settings have settled open, the blurred room is a still.
+            Box(Modifier.fillMaxSize().settingsBackdrop(state).roomFreeze(state)) {
                 run {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
                         if (isCompact) {
@@ -447,6 +450,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             if (lookShown) LookOverlay(state, compact, look, lookSwipe, prefsVersion)
             DirectOverlays(state)
             CertificateOverlay(state) // v0.7 (B)
+            RecapOverlay(state) // v0.9 B: The Ondelune Year
             Toast(ui.toast)
 
             if (onboarding && !showIntro) {

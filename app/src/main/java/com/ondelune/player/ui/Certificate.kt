@@ -448,6 +448,15 @@ private fun shareCertificate(context: Context, bmp: Bitmap) {
 
 private fun grouped(n: Long): String = String.format(Locale.US, "%,d", n)
 
+/** v0.9.1: a file time as "1:23.4". */
+private fun clockText(us: Long): String {
+    val ms = us.coerceAtLeast(0L) / 1000L
+    return String.format(Locale.US, "%d:%02d.%d", ms / 60_000L, (ms / 1000L) % 60L, (ms % 1000L) / 100L)
+}
+
+/** v0.9.1: [prefix] + "N LSB", or nothing when no size is known. */
+private fun lsbText(lsb: Long, prefix: String): String = if (lsb <= 0L) "" else "$prefix${grouped(lsb)} LSB"
+
 private fun recording(track: Track?): String = if (track == null) "Unknown" else "${track.title} · ${track.artist}"
 
 private fun directCertificate(track: Track, s: CertificateCapture.Session, cmp: Comparison, before: LongArray, after: LongArray): CertificateContent {
@@ -482,13 +491,24 @@ private fun directCertificate(track: Track, s: CertificateCapture.Session, cmp: 
     rows += "Alt setting" to "${s.altNumber} · ${s.altBits}-bit in ${s.altSubslot}-byte slot"
     rows += "Stream" to "$urb URB errors · $under underruns · $packet packet errors"
     cmp.decoderName?.let { rows += "Cross-check" to "$it, ${cmp.referenceEncoding ?: "integer"}" }
+    // v0.9.1: what the comparison found when it was not identical.
+    val near = cmp.nearUs
+    val start = cmp.startUs
+    if (cmp.unavailable == null && !cmp.identical) {
+        rows += "Diagnosis" to when {
+            start != null -> "first at frame ${grouped(cmp.firstDiffFrame)}" + lsbText(cmp.maxDiffLsb, " · up to ")
+            near != null -> "top 16 bits match at ${clockText(near)}"
+            else -> "not found within ±${cmp.searchUs / 1_000_000L} s" + (cmp.hintUs?.let { " of ${clockText(it)}" } ?: "")
+        }
+    }
     val (result, passed) = when {
         cmp.unavailable != null -> (cmp.unavailable ?: "") to false
         cmp.identical && clean && d.rateVerified -> "Bit-perfect ✓" to true
         cmp.identical && !clean -> "Samples identical, but the stream reported errors" to false
         cmp.identical -> "Samples identical; the DAC rate was not read back" to false
-        cmp.startUs == null -> "Not bit-identical: no stretch of the file matched" to false
-        else -> "Not bit-identical: frame ${grouped(cmp.firstDiffFrame)} first, ${grouped(cmp.diffFrames)} differ" to false
+        start == null && near == null -> "Not bit-identical: the captured stretch could not be located in the file" to false
+        else -> ("Not bit-identical: aligned at ${clockText(start ?: near ?: 0L)}, ${grouped(cmp.diffFrames)} of ${grouped(s.frames.toLong())} frames differ" +
+            lsbText(cmp.maxDiffLsb, " by up to ")) to false
     }
     return CertificateContent(
         subtitle = "Ondelune Direct · bit-perfect verification",
@@ -557,7 +577,15 @@ object CertificateArt {
         val rowsTop = W * 0.36f
         val rowsEnd = rowsTop + rowH * c.rows.size
         val resultY = rowsEnd + W * 0.075f
-        val h = (resultY + W * 0.36f).toInt()
+        // The result, set larger (v0.9.1: on two lines when it is long).
+        val res = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        res.typeface = display
+        res.color = if (c.passed) INK.toArgb() else OXBLOOD.toArgb()
+        res.textAlign = Paint.Align.CENTER
+        res.textSize = W * (if (c.passed) 0.05f else 0.032f)
+        val resLines = resultLines(c.result, res, W - 2 * m)
+        val extra = res.textSize * 1.3f * (resLines.size - 1)
+        val h = (resultY + extra + W * 0.36f).toInt()
         val H = h.toFloat()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = android.graphics.Canvas(bmp)
@@ -642,22 +670,15 @@ object CertificateArt {
             cv.drawText(shownValue, right, y, value)
         }
 
-        // The result, set larger.
-        val res = TextPaint(Paint.ANTI_ALIAS_FLAG)
-        res.typeface = display
-        res.color = if (c.passed) ink else OXBLOOD.toArgb()
-        res.textAlign = Paint.Align.CENTER
-        res.textSize = W * (if (c.passed) 0.05f else 0.032f)
         val resLabel = TextPaint(label)
         resLabel.textAlign = Paint.Align.CENTER
         cv.drawText("RESULT", W / 2, rowsEnd + W * 0.025f, resLabel)
-        val resText = TextUtils.ellipsize(c.result, res, W - 2 * m, TextUtils.TruncateAt.END).toString()
-        cv.drawText(resText, W / 2, resultY, res)
+        for ((li, line) in resLines.withIndex()) cv.drawText(line, W / 2, resultY + res.textSize * 1.3f * li, res)
 
         // Date, the maker's line and the seal.
         val sealR = W * 0.125f
         val sealX = W - m - sealR
-        val sealY = resultY + W * 0.06f + sealR
+        val sealY = resultY + extra + W * 0.06f + sealR
         val date = TextPaint(label)
         date.textSize = W * 0.018f
         val stamp = SimpleDateFormat("d MMMM yyyy · HH:mm", Locale.getDefault()).format(Date(c.stamped))
@@ -669,6 +690,24 @@ object CertificateArt {
         cv.drawText("Verified by Ondelune, pressed by hand", left, sealY + W * 0.04f, maker)
         seal(cv, sealX, sealY, sealR, c.passed, c.sealWord, body, accent, accentBright)
         return bmp
+    }
+
+    /** v0.9.1: the result on one line, or on two (split at ": " or a space), the second ellipsized if needed. */
+    private fun resultLines(text: String, paint: TextPaint, maxW: Float): List<String> {
+        if (paint.measureText(text) <= maxW) return listOf(text)
+        val colon = text.indexOf(": ")
+        var cut = -1
+        if (colon > 0 && paint.measureText(text, 0, colon + 1) <= maxW) {
+            cut = colon + 1
+        } else {
+            var sp = text.lastIndexOf(' ')
+            while (sp > 0 && paint.measureText(text, 0, sp) > maxW) sp = text.lastIndexOf(' ', sp - 1)
+            if (sp > 0) cut = sp
+        }
+        if (cut <= 0) return listOf(TextUtils.ellipsize(text, paint, maxW, TextUtils.TruncateAt.END).toString())
+        val first = text.substring(0, cut).trim()
+        val second = TextUtils.ellipsize(text.substring(cut).trim(), paint, maxW, TextUtils.TruncateAt.END).toString()
+        return listOf(first, second)
     }
 
     private fun deckle(w: Float, h: Float, amp: Float): Path {

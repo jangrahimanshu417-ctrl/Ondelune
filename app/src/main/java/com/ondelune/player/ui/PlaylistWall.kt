@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -435,7 +436,7 @@ private fun WallRoom(state: AppState) {
 
 private fun LazyListScope.wallRows(entries: List<WallEntry>, cols: Int, cell: @Composable (WallEntry, Modifier) -> Unit) {
     val rows = entries.chunked(cols)
-    items(rows.size, key = { i -> "row:" + rows[i].first().key }) { i ->
+    items(rows.size, key = { i -> "row:" + rows[i].first().key }, contentType = { "row" }) { i ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             for (e in rows[i]) cell(e, Modifier.weight(1f))
             repeat(cols - rows[i].size) { Spacer(Modifier.weight(1f)) }
@@ -443,69 +444,99 @@ private fun LazyListScope.wallRows(entries: List<WallEntry>, cols: Int, cell: @C
     }
 }
 
-/** The wall: the skin's gallery art cover-cropped and tiled (mirrored) vertically, or a palette fallback; with a vignette. */
+/**
+ * The wall: the skin's gallery art cover-cropped and tiled (mirrored) vertically, or a palette fallback; with a vignette.
+ * v0.9 A: the tiles are recorded once in their own layer, two periods taller than the screen, and the parallax
+ * only moves that layer ([shift] is read in the layer phase): scrolling no longer redraws the wall's images.
+ */
 @Composable
 private fun WallTexture(img: ImageBitmap?, railY: Float, look: SettingsLook, shift: androidx.compose.runtime.MutableFloatState, modifier: Modifier) {
-    Spacer(
-        modifier.drawWithCache {
-            val w = size.width
-            val h = size.height
-            val fallback = Brush.verticalGradient(listOf(look.stockHi, look.stock, look.stockLo))
-            val stripes = lerp(look.stock, Color.White, 0.04f)
-            val stripeStep = 26.dp.toPx()
-            val vignette = Brush.radialGradient(
-                listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
-                Offset(w / 2f, h * 0.45f),
-                max(w, h) * 0.8f,
-            )
-            val veil = Color.Black.copy(alpha = 0.34f)
-            // The strip below the rail (the plain wall), scaled to 1.5× the screen width and centred.
-            var srcTop = 0
-            var srcH = 1
-            var tileW = w
-            var tileH = h
-            var dx = 0f
-            if (img != null) {
-                srcTop = (img.height * (railY + 0.12f).coerceIn(0f, 0.6f)).toInt()
-                srcH = ((img.height * 0.92f).toInt() - srcTop).coerceAtLeast(1)
-                val sc = w * 1.5f / img.width.coerceAtLeast(1)
-                tileW = img.width * sc
-                tileH = (srcH * sc).coerceAtLeast(1f)
-                dx = (w - tileW) / 2f
-            }
-            val srcOffset = IntOffset(0, srcTop)
-            val srcSize = IntSize(img?.width ?: 1, srcH)
-            val dstSize = IntSize(tileW.roundToInt().coerceAtLeast(1), tileH.roundToInt() + 1)
-            onDrawBehind {
-                if (img == null || !img.isAlive()) {
-                    drawRect(fallback)
-                    var x = stripeStep / 2f
-                    while (x < w) {
-                        drawLine(stripes, Offset(x, 0f), Offset(x, h), 1f)
-                        x += stripeStep
-                    }
-                } else {
-                    val off = shift.floatValue * 0.85f
-                    var j = floor(-off / tileH).toInt()
-                    var y = off + j * tileH
-                    while (y < h) {
-                        val dst = IntOffset(dx.roundToInt(), y.roundToInt())
-                        if (Math.floorMod(j, 2) == 1) {
-                            scale(1f, -1f, Offset(w / 2f, y + tileH / 2f)) {
-                                drawImage(image = img, srcOffset = srcOffset, srcSize = srcSize, dstOffset = dst, dstSize = dstSize)
-                            }
-                        } else {
-                            drawImage(image = img, srcOffset = srcOffset, srcSize = srcSize, dstOffset = dst, dstSize = dstSize)
-                        }
-                        y += tileH
-                        j++
+    // The strip below the rail (the plain wall), scaled to 1.5x the screen width and centred; its tile height
+    // (one mirrored pair is the period) is known once the size is.
+    val period = remember { floatArrayOf(0f) }
+    Box(modifier.clipToBounds()) {
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = period[0]
+                    translationY = if (img != null && p > 0f) {
+                        val off = shift.floatValue * 0.85f
+                        val m = off - floor(off / p) * p
+                        m - p
+                    } else {
+                        0f
                     }
                 }
-                drawRect(veil)
-                drawRect(vignette)
-            }
-        },
-    )
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val fallback = Brush.verticalGradient(listOf(look.stockHi, look.stock, look.stockLo))
+                    val stripes = lerp(look.stock, Color.White, 0.04f)
+                    val stripeStep = 26.dp.toPx()
+                    var srcTop = 0
+                    var srcH = 1
+                    var tileW = w
+                    var tileH = h
+                    var dx = 0f
+                    if (img != null) {
+                        srcTop = (img.height * (railY + 0.12f).coerceIn(0f, 0.6f)).toInt()
+                        srcH = ((img.height * 0.92f).toInt() - srcTop).coerceAtLeast(1)
+                        val sc = w * 1.5f / img.width.coerceAtLeast(1)
+                        tileW = img.width * sc
+                        tileH = (srcH * sc).coerceAtLeast(1f)
+                        dx = (w - tileW) / 2f
+                    }
+                    period[0] = if (img != null) tileH * 2f else 0f
+                    val srcOffset = IntOffset(0, srcTop)
+                    val srcSize = IntSize(img?.width ?: 1, srcH)
+                    val dstSize = IntSize(tileW.roundToInt().coerceAtLeast(1), tileH.roundToInt() + 1)
+                    // The layer moves by up to one period, so it holds the screen plus two periods of tiles.
+                    val reach = h + tileH * 4f
+                    onDrawBehind {
+                        if (img == null || !img.isAlive()) {
+                            drawRect(fallback)
+                            var x = stripeStep / 2f
+                            while (x < w) {
+                                drawLine(stripes, Offset(x, 0f), Offset(x, h), 1f)
+                                x += stripeStep
+                            }
+                        } else {
+                            var j = 0
+                            var y = 0f
+                            while (y < reach) {
+                                val dst = IntOffset(dx.roundToInt(), y.roundToInt())
+                                if (j % 2 == 1) {
+                                    scale(1f, -1f, Offset(w / 2f, y + tileH / 2f)) {
+                                        drawImage(image = img, srcOffset = srcOffset, srcSize = srcSize, dstOffset = dst, dstSize = dstSize)
+                                    }
+                                } else {
+                                    drawImage(image = img, srcOffset = srcOffset, srcSize = srcSize, dstOffset = dst, dstSize = dstSize)
+                                }
+                                y += tileH
+                                j++
+                            }
+                        }
+                    }
+                },
+        )
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val vignette = Brush.radialGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
+                        Offset(size.width / 2f, size.height * 0.45f),
+                        max(size.width, size.height) * 0.8f,
+                    )
+                    val veil = Color.Black.copy(alpha = 0.34f)
+                    onDrawBehind {
+                        drawRect(veil)
+                        drawRect(vignette)
+                    }
+                },
+        )
+    }
 }
 
 /** A small-caps heading engraved on the wall, between two fine gold rules. */
@@ -562,16 +593,27 @@ private fun WallCell(
 ) {
     val skin = LocalSkin.current
     val lib = state.library
-    val bounds = remember { arrayOf(Rect.Zero) }
+    val bounds = remember { BoundsHolder() } // v0.9 A: bounds only when tapped
     val mixTracks = remember(entry.key, lib, storeVersion) {
         if (entry is WallEntry.Mix && lib != null) entry.playlist.trackIds.mapNotNull { lib.byId[it] } else emptyList()
     }
-    val smartTracks by produceState<List<Track>?>(null, entry.key, lib, storeVersion) {
+    // v0.9 A: a smart list is worked out once per library, store version and hour (not again each time its frame
+    // scrolls back into view), so scrolling the listening room never waits on the smart-list engine.
+    val smartKey = if (entry is WallEntry.Smart && lib != null) SmartTrackCache.key(entry.list, lib, storeVersion) else null
+    val smartTracks by produceState<List<Track>?>(smartKey?.let { SmartTrackCache.peek(it) }, smartKey) {
         val e = entry
-        value = if (e is WallEntry.Smart && lib != null) {
-            withContext(Dispatchers.Default) { runCatching { SmartEngine.evaluate(e.list, lib, Store.favourites(), Store.allStats()) }.getOrNull() }
+        val k = smartKey
+        if (e is WallEntry.Smart && lib != null && k != null) {
+            val cached = SmartTrackCache.peek(k)
+            if (cached != null) {
+                value = cached
+            } else {
+                val fresh = withContext(Dispatchers.Default) { runCatching { SmartEngine.evaluate(e.list, lib, Store.favourites(), Store.allStats()) }.getOrNull() }
+                if (fresh != null) SmartTrackCache.put(k, fresh)
+                value = fresh
+            }
         } else {
-            null
+            value = null
         }
     }
     val st = smartTracks
@@ -588,11 +630,11 @@ private fun WallCell(
             Box(
                 Modifier
                     .size(frame)
-                    .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+                    .trackBounds(bounds)
                     .graphicsLayer { alpha = if (lifted) 0f else 1f }
                     .pictureLight(look) { 0.7f }
                     .brassFrame(look, frame * 0.045f)
-                    .tapAndHold(onTap = { onTap(bounds[0]) }, onLongPress = { onMenu() }),
+                    .tapAndHold(onTap = { onTap(bounds.rect()) }, onLongPress = { onMenu() }),
             ) {
                 when (entry) {
                     is WallEntry.Mix -> if (lib != null) PlaylistCover(entry.playlist, lib, Modifier.fillMaxSize()) else Spacer(Modifier.fillMaxSize().background(placeholderBrush(name)))
@@ -606,6 +648,24 @@ private fun WallCell(
             Text(line, color = look.ink.copy(alpha = 0.68f), fontFamily = skin.body, fontSize = 10.sp, letterSpacing = 0.6.sp, maxLines = 1)
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+/** v0.9 A: smart-list results for the wall's frames, by list, rules, library, store version and hour. */
+private object SmartTrackCache {
+    private val cache = android.util.LruCache<String, List<Track>>(96)
+
+    fun key(list: SmartList, lib: Library, storeVersion: Int): String {
+        val hour = System.currentTimeMillis() / 3_600_000L
+        return list.id + "|" + list.hashCode() + "|" + System.identityHashCode(lib) + "|" + storeVersion + "|" + hour
+    }
+
+    @Synchronized
+    fun peek(key: String): List<Track>? = cache.get(key)
+
+    @Synchronized
+    fun put(key: String, tracks: List<Track>) {
+        cache.put(key, tracks)
     }
 }
 
@@ -630,7 +690,7 @@ private fun NamePlate(name: String, look: SettingsLook, modifier: Modifier) {
     val shape = RoundedCornerShape(2.dp)
     Box(
         modifier
-            .shadow(2.dp, shape)
+            .softShadow(2.dp, 0.3f) // v0.9 A
             .clip(shape)
             .background(Brush.verticalGradient(listOf(lerp(look.goldBright, Color.White, 0.15f), look.gold, look.goldDeep)))
             .padding(horizontal = 10.dp, vertical = 3.dp),
@@ -689,7 +749,7 @@ internal fun Modifier.pictureLight(look: SettingsLook, strength: () -> Float): M
 
 /** A thin bevelled brass frame in the skin's metal; the content sits inside it. */
 internal fun Modifier.brassFrame(look: SettingsLook, thickness: Dp): Modifier = this
-    .shadow(10.dp, RectangleShape)
+    .softShadow(10.dp) // v0.9 A: a prerendered soft shadow (was Modifier.shadow: one RenderThread shadow per frame)
     .drawWithCache {
         val t = thickness.toPx()
         val w = size.width
@@ -757,13 +817,18 @@ internal fun BrassPlaque(text: String, modifier: Modifier = Modifier, enabled: B
 /** A playlist sleeve: the chosen photo, or a 2×2 collage of album art. */
 @Composable
 fun PlaylistCover(playlist: Playlist, lib: Library, modifier: Modifier = Modifier) {
-    val photo by produceState<ImageBitmap?>(null, playlist.coverPath) {
+    // v0.9 A: a cover photo is decoded once (off the main thread) and kept, not again each time it scrolls into view.
+    val photo by produceState<ImageBitmap?>(playlist.coverPath?.let { CoverPhotos.peek(it) }, playlist.coverPath) {
         val path = playlist.coverPath
-        value = if (path == null) null else withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = File(path).readBytes()
-                com.ondelune.player.library.ArtCache.decodeSampled(bytes, 384)?.asImageBitmap()
-            }.getOrNull()
+        value = if (path == null) {
+            null
+        } else {
+            CoverPhotos.peek(path) ?: withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = File(path).readBytes()
+                    com.ondelune.player.library.ArtCache.decodeSampled(bytes, 384)?.asImageBitmap()
+                }.getOrNull()
+            }?.also { CoverPhotos.put(path, it) }
         }
     }
     val p = photo
@@ -788,7 +853,7 @@ fun TrackCollage(tracks: List<Track>, seed: String, modifier: Modifier = Modifie
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         for (col in 0 until 2) {
                             val t = picks[(row * 2 + col) % picks.size]
-                            ArtSleeve(t.albumId, t, t.album, Modifier.weight(1f).fillMaxHeight(), corner = 0.dp)
+                            CachedSleeve(t.albumId, t, t.album, Modifier.weight(1f).fillMaxHeight(), corner = 0.dp) // v0.9 A
                         }
                     }
                 }
@@ -859,39 +924,76 @@ private object PaperGrain {
     }
 }
 
+/** v0.9 A: one slice's paths and brushes, shared by every line of the same size (lines entering a scroll build nothing). */
+private class PaperSlice(
+    val shape: Path,
+    val left: Brush,
+    val right: Brush,
+    val topShadow: Brush,
+    val bottomShadow: Brush,
+    val face: Brush,
+    val r: Float,
+    val sh: Float,
+    val sideTop: Float,
+    val sideH: Float,
+)
+
+private object PaperSlices {
+    private val map = HashMap<String, PaperSlice>()
+
+    @Synchronized
+    fun get(key: String, build: () -> PaperSlice): PaperSlice {
+        map[key]?.let { return it }
+        if (map.size > 24) map.clear()
+        val made = build()
+        map[key] = made
+        return made
+    }
+}
+
 /** One slice of the cream card (its top, a line, or its foot): paper, grain, rounded ends and a soft shadow. */
 private fun Modifier.paper(ink: LinerInk, part: Int): Modifier = this.drawWithCache {
     val w = size.width
     val h = size.height
-    val r = 10.dp.toPx()
-    val sh = 9.dp.toPx()
-    val top = if (part == PAPER_TOP) CornerRadius(r) else CornerRadius.Zero
-    val bottom = if (part == PAPER_BOTTOM) CornerRadius(r) else CornerRadius.Zero
-    val shape = Path().apply {
-        addRoundRect(
-            RoundRect(
-                0f, 0f, w, h,
-                topLeftCornerRadius = top,
-                topRightCornerRadius = top,
-                bottomRightCornerRadius = bottom,
-                bottomLeftCornerRadius = bottom,
-            ),
+    val key = "" + w.roundToInt() + "x" + h.roundToInt() + ":" + part + ":" + ink.paper.hashCode() + ":" + ink.paperEdge.hashCode() + ":" + density
+    val p = PaperSlices.get(key) {
+        val r = 10.dp.toPx()
+        val sh = 9.dp.toPx()
+        val top = if (part == PAPER_TOP) CornerRadius(r) else CornerRadius.Zero
+        val bottom = if (part == PAPER_BOTTOM) CornerRadius(r) else CornerRadius.Zero
+        val shape = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    0f, 0f, w, h,
+                    topLeftCornerRadius = top,
+                    topRightCornerRadius = top,
+                    bottomRightCornerRadius = bottom,
+                    bottomLeftCornerRadius = bottom,
+                ),
+            )
+        }
+        val sideTop = if (part == PAPER_TOP) r else 0f
+        val sideH = (h - sideTop - (if (part == PAPER_BOTTOM) r else 0f)).coerceAtLeast(0f)
+        PaperSlice(
+            shape = shape,
+            left = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.26f)), -sh, 0f),
+            right = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.26f), Color.Transparent), w, w + sh),
+            topShadow = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.2f)), -sh, 0f),
+            bottomShadow = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), h, h + sh * 1.4f),
+            face = Brush.horizontalGradient(listOf(ink.paperEdge, ink.paper, ink.paper, ink.paperEdge), 0f, w),
+            r = r,
+            sh = sh,
+            sideTop = sideTop,
+            sideH = sideH,
         )
     }
-    val sideTop = if (part == PAPER_TOP) r else 0f
-    val sideH = (h - sideTop - (if (part == PAPER_BOTTOM) r else 0f)).coerceAtLeast(0f)
-    val left = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.26f)), -sh, 0f)
-    val right = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.26f), Color.Transparent), w, w + sh)
-    val topShadow = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.2f)), -sh, 0f)
-    val bottomShadow = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), h, h + sh * 1.4f)
-    val face = Brush.horizontalGradient(listOf(ink.paperEdge, ink.paper, ink.paper, ink.paperEdge), 0f, w)
     onDrawBehind {
-        drawRect(left, Offset(-sh, sideTop), Size(sh, sideH))
-        drawRect(right, Offset(w, sideTop), Size(sh, sideH))
-        if (part == PAPER_TOP) drawRect(topShadow, Offset(r, -sh), Size((w - 2 * r).coerceAtLeast(0f), sh))
-        if (part == PAPER_BOTTOM) drawRect(bottomShadow, Offset(r * 0.5f, h), Size((w - r).coerceAtLeast(0f), sh * 1.4f))
-        drawPath(shape, face)
-        drawPath(shape, PaperGrain.brush, alpha = 0.08f)
+        drawRect(p.left, Offset(-p.sh, p.sideTop), Size(p.sh, p.sideH))
+        drawRect(p.right, Offset(w, p.sideTop), Size(p.sh, p.sideH))
+        if (part == PAPER_TOP) drawRect(p.topShadow, Offset(p.r, -p.sh), Size((w - 2 * p.r).coerceAtLeast(0f), p.sh))
+        if (part == PAPER_BOTTOM) drawRect(p.bottomShadow, Offset(p.r * 0.5f, h), Size((w - p.r).coerceAtLeast(0f), p.sh * 1.4f))
+        drawPath(p.shape, p.face)
+        drawPath(p.shape, PaperGrain.brush, alpha = 0.08f)
     }
 }
 
@@ -922,7 +1024,7 @@ internal fun LazyListScope.linerNotes(
             }
         }
     }
-    itemsIndexed(tracks, key = { i, t -> "$key:$i:${t.id}" }) { i, t ->
+    itemsIndexed(tracks, key = { i, t -> "$key:$i:${t.id}" }, contentType = { _, _ -> "liner" }) { i, t ->
         LinerLine(i, t, tracks, context, state, ink, reorder, onPlay)
     }
     item(key = "$key:foot") { Spacer(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(28.dp).paper(ink, PAPER_BOTTOM)) }
@@ -1071,18 +1173,8 @@ private fun LinerLine(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .drawBehind {
-                    // Dotted leaders from the end of the title to the duration.
-                    val step = 4.dp.toPx()
-                    val dot = 0.7.dp.toPx()
-                    val y = size.height / 2f + 5.dp.toPx()
-                    var x = textW.floatValue + 6.dp.toPx()
-                    val end = size.width - 2.dp.toPx()
-                    while (x < end) {
-                        drawCircle(ink.inkDim, dot, Offset(x, y), alpha = 0.7f)
-                        x += step
-                    }
-                },
+                // Dotted leaders from the end of the title to the duration (v0.9 A: worked out once, one draw call).
+                .dottedLeader(ink.inkDim, 0.7f, textW, dot = 0.7.dp, step = 4.dp, dy = 5.dp, gap = 6.dp, endInset = 2.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -1274,7 +1366,7 @@ private fun Modifier.roomFrame(style: Int, look: SettingsLook, thickness: Dp): M
     if (style == FRAME_GILT) return this.brassFrame(look, thickness)
     val t = if (style == FRAME_CHROME) thickness * 0.55f else thickness
     return this
-        .shadow(10.dp, RectangleShape)
+        .softShadow(10.dp) // v0.9 A: prerendered (frames pan; no RenderThread shadow per frame)
         .drawWithCache {
             val tp = t.toPx()
             val w = size.width
@@ -1505,11 +1597,15 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
         ) {
             val lo = (bucket - 1) * bucketW
             val hi = (bucket + 3) * bucketW
-            entries.forEachIndexed { i, e ->
-                val slot = slots.getOrNull(i)
-                if (slot != null && slot.x + slot.side >= lo && slot.x <= hi) {
-                    androidx.compose.runtime.key(e.key) {
-                        SalonFrame(state, e, slot, pan, look, style, view)
+            // v0.9 A: the frames hang on one layer that only translates while the wall pans; each frame keeps its own
+            // recorded layer at a fixed place, so a pan frame redraws nothing.
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = pan.value }) {
+                entries.forEachIndexed { i, e ->
+                    val slot = slots.getOrNull(i)
+                    if (slot != null && slot.x + slot.side >= lo && slot.x <= hi) {
+                        androidx.compose.runtime.key(e.key) {
+                            SalonFrame(state, e, slot, pan, look, style, view)
+                        }
                     }
                 }
             }
@@ -1570,7 +1666,8 @@ private fun SalonFrame(
         Modifier
             .width(sideDp)
             .graphicsLayer {
-                translationX = slot.x + pan.value
+                // v0.9 A: a fixed place on the wall; the pan moves the whole hang (see BrowseWall).
+                translationX = slot.x
                 translationY = slot.y
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1597,7 +1694,7 @@ private fun SalonFrame(
         ) {
             when (e) {
                 is SalonEntry.Mix -> if (lib != null) PlaylistCover(e.playlist, lib, Modifier.fillMaxSize()) else Spacer(Modifier.fillMaxSize().background(placeholderBrush(e.name)))
-                is SalonEntry.Record -> ArtSleeve(e.album.id, e.album.tracks.firstOrNull(), e.album.title, Modifier.fillMaxSize(), corner = 0.dp)
+                is SalonEntry.Record -> CachedSleeve(e.album.id, e.album.tracks.firstOrNull(), e.album.title, Modifier.fillMaxSize(), corner = 0.dp, px = slot.side.roundToInt())
             }
         }
         Spacer(Modifier.height(5.dp))

@@ -26,9 +26,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1827213
+      "sizeBytes": 2074759
     },
     {
       "id": "studio",
@@ -56,9 +58,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2631580
+      "sizeBytes": 2821550
     },
     {
       "id": "gramophone",
@@ -86,9 +90,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3164794
+      "sizeBytes": 3603625
     },
     {
       "id": "salon",
@@ -114,9 +120,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2452305
+      "sizeBytes": 2765190
     },
     {
       "id": "kissa",
@@ -142,9 +150,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2253935
+      "sizeBytes": 2521571
     },
     {
       "id": "study",
@@ -170,9 +180,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2935803
+      "sizeBytes": 3299539
     },
     {
       "id": "noir",
@@ -198,9 +210,11 @@
         "crate_unfolded.webp",
         "wall_phone.webp",
         "wall_unfolded.webp",
+        "portrait_lounge.webp",
+        "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2747532
+      "sizeBytes": 2976450
     }
   ]
 }

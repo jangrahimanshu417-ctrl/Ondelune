@@ -303,17 +303,8 @@ internal fun DirRow(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 36.dp)
-                    .drawBehind {
-                        val step = 4.dp.toPx()
-                        val dot = 0.7.dp.toPx()
-                        val y = size.height / 2f + 6.dp.toPx()
-                        var x = textW.floatValue + 6.dp.toPx()
-                        val end = size.width - 4.dp.toPx()
-                        while (x < end) {
-                            drawCircle(look.gold, dot, Offset(x, y), alpha = 0.55f)
-                            x += step
-                        }
-                    },
+                    // v0.9 A: the leader's dots are worked out once and drawn in one call.
+                    .dottedLeader(look.gold, 0.55f, textW, dot = 0.7.dp, step = 4.dp, dy = 6.dp, gap = 6.dp, endInset = 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
@@ -350,17 +341,8 @@ internal fun SongLine(t: Track, look: SettingsLook, onTap: () -> Unit, onLongPre
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .drawBehind {
-                    val step = 4.dp.toPx()
-                    val dot = 0.7.dp.toPx()
-                    val y = size.height / 2f + 6.dp.toPx()
-                    var x = textW.floatValue + 6.dp.toPx()
-                    val end = size.width - 2.dp.toPx()
-                    while (x < end) {
-                        drawCircle(look.gold, dot, Offset(x, y), alpha = 0.5f)
-                        x += step
-                    }
-                },
+                // v0.9 A: the leader's dots are worked out once and drawn in one call.
+                .dottedLeader(look.gold, 0.5f, textW, dot = 0.7.dp, step = 4.dp, dy = 6.dp, gap = 6.dp, endInset = 2.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -385,17 +367,17 @@ internal fun SongLine(t: Track, look: SettingsLook, onTap: () -> Unit, onLongPre
 internal fun SleeveTile(state: AppState, album: Album, look: SettingsLook, modifier: Modifier = Modifier) {
     val skin = LocalSkin.current
     val view = LocalView.current
-    val bounds = remember { arrayOf(Rect.Zero) }
+    val bounds = remember { BoundsHolder() } // v0.9 A: bounds only when tapped (not on every scroll frame)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+                .trackBounds(bounds)
                 .tapAndHold(
                     onTap = {
                         view.haptic(HapticFeedbackConstants.CONFIRM)
-                        openAlbum(state, album, bounds[0])
+                        openAlbum(state, album, bounds.rect())
                     },
                     onLongPress = {
                         view.haptic(HapticFeedbackConstants.LONG_PRESS)
@@ -405,7 +387,7 @@ internal fun SleeveTile(state: AppState, album: Album, look: SettingsLook, modif
                 .border(0.8.dp, look.gold.copy(alpha = 0.75f))
                 .padding(3.dp),
         ) {
-            ArtSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxSize(), corner = 0.dp)
+            CachedSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxSize().sleeveWear(album.id), corner = 0.dp) // v0.9 B: wear
         }
         Spacer(Modifier.height(8.dp))
         Text(album.title, color = look.ink, fontFamily = skin.display, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -427,7 +409,7 @@ internal fun SleeveTile(state: AppState, album: Album, look: SettingsLook, modif
 fun AlbumTile(album: Album, modifier: Modifier = Modifier, onTap: () -> Unit, onLongPress: () -> Unit) {
     val skin = LocalSkin.current
     Column(modifier.tapAndHold(onTap, onLongPress)) {
-        ArtSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxWidth().aspectRatio(1f))
+        CachedSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(6.dp))
         Text(album.title, color = skin.text, fontFamily = skin.display, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(album.artist, color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -500,15 +482,15 @@ internal fun AlbumsBody(
         modifier = Modifier.fillMaxSize(),
     ) {
         if (header != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) { header() }
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") { header() }
         }
         if (chip) {
-            item(span = { GridItemSpan(maxLineSpan) }) { HiResChipRow(state) }
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "chip") { HiResChipRow(state) }
         }
         if (albums.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { QuietLine("No records here.", look) }
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "quiet") { QuietLine("No records here.", look) }
         }
-        items(albums, key = { it.id }) { album ->
+        items(albums, key = { it.id }, contentType = { "sleeve" }) { album ->
             SleeveTile(state, album, look)
         }
     }
@@ -520,8 +502,8 @@ private fun ArtistsBody(state: AppState, lib: Library, look: SettingsLook) {
     val artists = remember(lib, hi) { if (hi) lib.artists.filter { a -> a.tracks.any { it.isHiRes() } } else lib.artists }
     val view = LocalView.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
-        item(key = "chip") { HiResChipRow(state) }
-        items(artists, key = { "a:" + it.name }) { artist ->
+        item(key = "chip", contentType = "chip") { HiResChipRow(state) }
+        items(artists, key = { "a:" + it.name }, contentType = { "dir" }) { artist ->
             DirRow(
                 artist.name,
                 "${artist.albums.size} record${if (artist.albums.size == 1) "" else "s"}",
@@ -546,7 +528,7 @@ private fun GenresBody(state: AppState, lib: Library, look: SettingsLook) {
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
-        items(lib.genres, key = { "g:" + it.name }) { g ->
+        items(lib.genres, key = { "g:" + it.name }, contentType = { "dir" }) { g ->
             DirRow(
                 g.name,
                 "${g.tracks.size} songs",
@@ -607,7 +589,7 @@ private fun FoldersBody(state: AppState, lib: Library, path: String, look: Setti
                 BrassPlaque("Play folder", compact = true) { playAndClose(state, folderTracks(node)) }
             }
         }
-        items(children, key = { "f:" + it.path }) { child ->
+        items(children, key = { "f:" + it.path }, contentType = { "dir" }) { child ->
             DirRow(
                 child.name,
                 "${child.totalCount}",
@@ -622,7 +604,7 @@ private fun FoldersBody(state: AppState, lib: Library, path: String, look: Setti
                 browsePush(state, CrateDest.FolderAt(child.path))
             }
         }
-        itemsIndexed(tracks, key = { _, t -> "t:" + t.id }) { i, t ->
+        itemsIndexed(tracks, key = { _, t -> "t:" + t.id }, contentType = { _, _ -> "song" }) { i, t ->
             SongLine(t, look, onTap = { playAndClose(state, tracks, i) }, onLongPress = {
                 view.haptic(HapticFeedbackConstants.LONG_PRESS)
                 state.ui.menu = MenuTarget(t, null)
@@ -658,8 +640,8 @@ private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
             state = listState,
             contentPadding = PaddingValues(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 40.dp),
         ) {
-            item(key = "chip") { HiResChipRow(state) }
-            itemsIndexed(songs, key = { _, t -> t.id }) { i, t ->
+            item(key = "chip", contentType = "chip") { HiResChipRow(state) }
+            itemsIndexed(songs, key = { _, t -> t.id }, contentType = { _, _ -> "song" }) { i, t ->
                 SongLine(t, look, onTap = { playAndClose(state, songs, i) }, onLongPress = {
                     view.haptic(HapticFeedbackConstants.LONG_PRESS)
                     state.ui.menu = MenuTarget(t, null)
@@ -719,14 +701,14 @@ private fun RecentBody(state: AppState, lib: Library, look: SettingsLook, column
         if (played.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { QuietLine("Records you play will gather here.", look) }
         }
-        itemsIndexed(played, key = { _, t -> "p:" + t.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, t ->
+        itemsIndexed(played, key = { _, t -> "p:" + t.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, t ->
             SongLine(t, look, onTap = { playAndClose(state, played, i) }, onLongPress = {
                 view.haptic(HapticFeedbackConstants.LONG_PRESS)
                 state.ui.menu = MenuTarget(t, null)
             })
         }
         item(span = { GridItemSpan(maxLineSpan) }) { SectionRule("Recently added", look) }
-        items(lib.recentlyAdded, key = { "a:" + it.id }) { album -> SleeveTile(state, album, look) }
+        items(lib.recentlyAdded, key = { "a:" + it.id }, contentType = { "sleeve" }) { album -> SleeveTile(state, album, look) }
     }
 }
 
@@ -779,19 +761,19 @@ private fun PlaylistsBody(state: AppState, lib: Library, look: SettingsLook, col
                 Text("Build a mixtape", color = look.inkDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 12.sp, maxLines = 1)
             }
         }
-        items(playlists, key = { "p:" + it.id }) { p ->
-            val bounds = remember { arrayOf(Rect.Zero) }
+        items(playlists, key = { "p:" + it.id }, contentType = { "mix" }) { p ->
+            val bounds = remember { BoundsHolder() } // v0.9 A
             val count = remember(p.trackIds, lib) { p.trackIds.count { lib.byId.containsKey(it) } }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+                        .trackBounds(bounds)
                         .tapAndHold(
                             onTap = {
                                 view.haptic(HapticFeedbackConstants.CONFIRM)
-                                ui.openList(CrateDest.PlaylistAt(p.id), bounds[0])
+                                ui.openList(CrateDest.PlaylistAt(p.id), bounds.rect())
                             },
                             onLongPress = {
                                 view.haptic(HapticFeedbackConstants.LONG_PRESS)
@@ -825,19 +807,19 @@ private fun SmartBody(state: AppState, look: SettingsLook) {
         }
         if (mine.isNotEmpty()) {
             item(key = "h:mine") { SectionRule("Yours", look) }
-            items(mine, key = { "s:" + it.id }) { s -> SmartRow(state, s, look, scope, view) }
+            items(mine, key = { "s:" + it.id }, contentType = { "smart" }) { s -> SmartRow(state, s, look, scope, view) }
         }
         item(key = "h:ready") { SectionRule("Ready-made", look) }
-        items(SmartEngine.presets, key = { "r:" + it.id }) { s -> SmartRow(state, s, look, scope, view) }
+        items(SmartEngine.presets, key = { "r:" + it.id }, contentType = { "smart" }) { s -> SmartRow(state, s, look, scope, view) }
         item(key = "h:moods") { SectionRule("Moods", look) }
-        items(SmartEngine.moodLists, key = { "m:" + it.id }) { s -> SmartRow(state, s, look, scope, view) }
+        items(SmartEngine.moodLists, key = { "m:" + it.id }, contentType = { "smart" }) { s -> SmartRow(state, s, look, scope, view) }
     }
 }
 
 @Composable
 private fun SmartRow(state: AppState, s: SmartList, look: SettingsLook, scope: CoroutineScope, view: android.view.View) {
-    val bounds = remember { arrayOf(Rect.Zero) }
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { bounds[0] = it.boundsInRoot() }) {
+    val bounds = remember { BoundsHolder() } // v0.9 A
+    Box(Modifier.fillMaxWidth().trackBounds(bounds)) {
         DirRow(
             s.name.ifBlank { "Untitled" },
             if (s.preset) "ready-made" else "${s.rules.size} rule${if (s.rules.size == 1) "" else "s"}",
@@ -849,7 +831,7 @@ private fun SmartRow(state: AppState, s: SmartList, look: SettingsLook, scope: C
             },
         ) {
             view.haptic(HapticFeedbackConstants.CONFIRM)
-            state.ui.openList(CrateDest.SmartAt(s), bounds[0])
+            state.ui.openList(CrateDest.SmartAt(s), bounds.rect())
         }
     }
 }
