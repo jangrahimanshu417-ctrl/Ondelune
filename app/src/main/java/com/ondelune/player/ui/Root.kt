@@ -98,7 +98,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         permissionLauncher.launch(wanted.toTypedArray())
     }
     var showIntro by remember(prefsVersion) { mutableStateOf(!Prefs.introSeen) }
-    var onboarding by remember { mutableStateOf(!Prefs.onboardingDone) }
+    var onboarding by remember(prefsVersion) { mutableStateOf(!Prefs.onboardingDone) } // v0.7 (A): Care → "Run setup again"
     LaunchedEffect(Unit) {
         if (Prefs.onboardingDone && !granted) askPermission()
     }
@@ -367,11 +367,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     }
 
     // ---------- Layout ----------
-    val flip = remember { Animatable(0f) }
-    LaunchedEffect(ui.rearOpen) {
-        flip.animateTo(if (ui.rearOpen) 180f else 0f, tween(900, easing = FastOutSlowInEasing))
-    }
-    val showBack by remember { derivedStateOf { flip.value > 90f } }
+    // v0.7 (A): the rear-panel flip is gone; settings open as full-screen cards over the dimmed, blurred room.
 
     // ---------- Look mode ----------
     val look = remember { Animatable(0f) }
@@ -408,15 +404,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     onPinch = { ui.openLook() },
                 ),
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        rotationY = flip.value
-                        cameraDistance = 16f * density
-                    },
-            ) {
-                if (!showBack) {
+            Box(Modifier.fillMaxSize().settingsBackdrop(state)) {
+                run {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
                         if (isCompact) {
                             PortraitScreen(
@@ -430,21 +419,19 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                             )
                         }
                     }
-                } else {
-                    Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) {
-                        PanelTheme { RearPanel(state, prefsVersion) }
-                    }
                 }
             }
         }
         // Everything below sits on dark glass: it uses the skin's panel colours.
         PanelTheme {
-            if (!showBack && !lookShown) CoachMarks(compact, enabled = !onboarding && !showIntro && state.library != null)
+            if (!ui.rearOpen && !lookShown) CoachMarks(compact, enabled = !onboarding && !showIntro && state.library != null)
 
             CrateSheet(state)
             QueueDrawer(state)
             SearchOverlay(state)
             EggOverlay(state)
+            SettingsScreen(state, prefsVersion) // v0.7 (A)
+            PlaylistWall(state) // v0.7 (A)
             SleepDial(state, state.lampAnchor)
             OutputPanel(state)
             GalleryOverlay(state)
@@ -459,6 +446,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             ImportResultSheet(state)
             if (lookShown) LookOverlay(state, compact, look, lookSwipe, prefsVersion)
             DirectOverlays(state)
+            CertificateOverlay(state) // v0.7 (B)
             Toast(ui.toast)
 
             if (onboarding && !showIntro) {

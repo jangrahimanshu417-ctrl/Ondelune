@@ -60,7 +60,9 @@ object PlaylistIo {
         }
     }
 
-    fun keep(c: ImportCandidate): Playlist = Store.createPlaylist(c.name, c.trackIds)
+    fun keep(c: ImportCandidate): Playlist = Store.createPlaylist(c.name, c.trackIds).also {
+        com.ondelune.player.Prefs.importedPlaylists = com.ondelune.player.Prefs.importedPlaylists + it.id
+    }
 
     fun displayName(context: Context, uri: Uri): String? {
         if (uri.scheme == "file") return uri.lastPathSegment

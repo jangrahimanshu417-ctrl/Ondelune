@@ -107,6 +107,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
             }
         }
         val req = Req(kind, srcBits, ch, rate, df, inputFormat.encoderDelay.coerceAtLeast(0), reason)
+        // The signal certificate never spans two tracks or formats.
+        if (CertificateCapture.active) CertificateCapture.abort(CertificateCapture.WHY_TRACK)
         val cur = active
         val curDirect = cur?.direct
         if (cur != null && df != null && curDirect != null && curDirect.alt == df.alt && curDirect.rate == df.rate && !declined) {
@@ -166,6 +168,7 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
             decline("$err This track plays through Android.")
             return false
         }
+        if (CertificateCapture.active) CertificateCapture.abort(CertificateCapture.WHY_FORMAT)
         active = p
         pending = null
         preconfigured = false
@@ -221,6 +224,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
             val convBits = if (req.kind == PcmPacker.IN_FLOAT && f.alt.bits >= 24) 24 else req.srcBits
             val n = PcmPacker.pack(buffer, frames, req.kind, convBits, req.channels, f.alt.channels, f.alt.subslot, scratch)
             val w = engine.write(scratch, n)
+            // Signal certificate: copy what the ring accepted, after the write (no lock, no allocation, no wait).
+            if (w > 0 && CertificateCapture.active) CertificateCapture.tap(scratch, w, f, req.srcBits, req.kind, free)
             if (w != n) {
                 // Only the streaming thread frees space, so this cannot happen; never drop samples if it does.
                 val keptFrames = w / f.alt.frameBytes
@@ -298,6 +303,7 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
     }
 
     override fun flush() {
+        if (CertificateCapture.active) CertificateCapture.abort(CertificateCapture.WHY_SEEK)
         engine.flush()
         anchorUs = C.TIME_UNSET
         writtenSinceAnchor = 0L
@@ -310,6 +316,7 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
     }
 
     override fun reset() {
+        if (CertificateCapture.active) CertificateCapture.abort(CertificateCapture.WHY_STOPPED)
         flush()
         engine.stop()
         playing = false

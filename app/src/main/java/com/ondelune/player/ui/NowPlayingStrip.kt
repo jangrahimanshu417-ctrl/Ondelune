@@ -174,6 +174,10 @@ fun NowPlayingStrip(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 2.dp),
                     )
+                    if (track != null && track.qualityLabel() != null) {
+                        Spacer(Modifier.width(10.dp))
+                        HiResBadge(track, Modifier.padding(bottom = 6.dp), small = true)
+                    }
                 }
                 if (shown) {
                     Column(Modifier.fillMaxWidth().graphicsLayer { alpha = reveal.value }) {

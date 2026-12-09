@@ -14,7 +14,7 @@ enum class FormatFilter(val label: String) {
 
     fun matches(t: Track): Boolean = when (this) {
         FLAC -> t.codec == "FLAC"
-        HIRES -> t.isHiRes
+        HIRES -> t.isHiRes()
         BIT24 -> (t.bits ?: 0) >= 24
         K96 -> (t.sampleRate ?: 0) >= 96000
         DSD -> t.codec == "DSD"
@@ -66,7 +66,7 @@ class SearchIndex(private val library: Library) {
                 Field(t.album),
                 Field(t.folder.substringAfterLast('/')),
                 Field(t.fileName.substringBeforeLast('.')),
-                Field(t.formatTag() + " " + (if (t.isHiRes) "hires hi-res" else "") + " " + (if (t.isLossless) "lossless" else "lossy")),
+                Field(t.formatTag() + " " + (if (t.isHiRes()) "hires hi-res" else "") + " " + (if (t.isLossless) "lossless" else "lossy")),
                 Field(t.composer ?: ""),
             ),
         )

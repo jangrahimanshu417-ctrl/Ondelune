@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -863,19 +864,23 @@ fun NightLayer(motion: DeckMotion, scene: NightScene, reduceMotion: Boolean, mod
                 val focus = if (reduceMotion) Offset(w / 2f, h / 2f) else scene.record
                 val focusR = if (reduceMotion) scene.recRx * eggScale else scene.recRx
                 val focusScale = (DEAD_WAX_OUTER + 0.06f) * focusR / (0.8f * scene.candleR).coerceAtLeast(1f)
+                val poolDrift = 2f * density
                 onDrawBehind {
                     val d = motion.dim
                     val k = motion.deep
                     if (d <= 0.002f && k <= 0.002f) return@onDrawBehind
                     val e = motion.eggAlpha.coerceIn(0f, 1f)
                     val t = if (reduceMotion) 0f else motion.time
+                    // v0.7 tilt: the pool's soft highlight on the tabletop drifts a few pixels.
+                    val pdx = motion.tiltX * poolDrift
+                    val pdy = motion.tiltY * poolDrift * 0.6f
                     when {
                         scene.minimal -> drawRect(shade, alpha = (0.30f * d + 0.12f * k).coerceIn(0f, 1f))
                         scene.synth -> {
                             drawRect(lerp(Color.White, relight, d), blendMode = BlendMode.Multiply)
-                            drawCircle(synthPool, scene.poolR, pool, alpha = d, blendMode = BlendMode.Screen)
+                            translate(pdx, pdy) { drawCircle(synthPool, scene.poolR, pool, alpha = d, blendMode = BlendMode.Screen) }
                         }
-                        else -> drawCircle(poolTint, poolTintR, pool, alpha = d, blendMode = BlendMode.Screen)
+                        else -> translate(pdx, pdy) { drawCircle(poolTint, poolTintR, pool, alpha = d, blendMode = BlendMode.Screen) }
                     }
                     if (bulb != null && lamp != null) {
                         val breath = if (reduceMotion) {
@@ -896,7 +901,7 @@ fun NightLayer(motion: DeckMotion, scene: NightScene, reduceMotion: Boolean, mod
                                 for (i in 0 until 3) {
                                     val rr = scene.recRx * glintR[i]
                                     drawArc(
-                                        glintCol.copy(alpha = 0.5f), motion.rotation + glintA[i], 7f, false,
+                                        glintCol.copy(alpha = 0.5f), motion.rotation + glintA[i] + motion.tiltX * 12f, 7f, false,
                                         Offset(rec.x - rr, rec.y - rr), Size(rr * 2f, rr * 2f),
                                         alpha = (d * quiet * spin.coerceAtMost(1f) * 0.7f).coerceIn(0f, 1f),
                                         style = glint,
@@ -919,7 +924,7 @@ fun NightLayer(motion: DeckMotion, scene: NightScene, reduceMotion: Boolean, mod
                         }
                     }
                     if (k > 0.002f && (!scene.minimal || e > 0.002f)) {
-                        if (!scene.minimal) drawCircle(amberBrush, amberR, pool, alpha = k.coerceIn(0f, 1f), blendMode = BlendMode.Multiply)
+                        if (!scene.minimal) translate(pdx, pdy) { drawCircle(amberBrush, amberR, pool, alpha = k.coerceIn(0f, 1f), blendMode = BlendMode.Multiply) }
                         if (e > 0.002f) {
                             // The egg: the candle's light gathers around the run-out.
                             val sv = 1f + (focusScale - 1f) * e

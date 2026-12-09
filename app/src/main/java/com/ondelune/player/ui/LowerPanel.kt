@@ -549,6 +549,8 @@ fun LowerPanel(
                 showHairline = false,
             ) { ui.outputOpen = true }
         }
+        // v0.7 (B): Room follows the clock, a very light version on the panel.
+        DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true)
         // The lamp dims the panel to about 55% at Suite and 42% at Candlelit (still readable and fully usable);
         // the lyrics dim it to about 25%, the transport to 50%.
         Spacer(

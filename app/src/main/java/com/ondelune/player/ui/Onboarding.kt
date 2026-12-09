@@ -155,7 +155,7 @@ fun Onboarding(state: AppState, granted: Boolean, onAskPermission: () -> Unit, o
                 }
                 OnboardStep.SOURCE -> StepCard(
                     "Where does your music live?",
-                    "Listen to everything on the phone, or only to the folders you choose. You can change this later on the rear panel.",
+                    "Listen to everything on the phone, or only to the folders you choose. You can change this later in Settings.",
                 ) {
                     GoldButton("Whole phone", filled = true) {
                         Prefs.sourceMode = "all"
@@ -361,7 +361,7 @@ private fun ViewStep(onFinish: () -> Unit) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "You can change it anytime by pinching the deck, or on the rear panel.",
+                    "You can change it anytime by pinching the deck, or in Settings (hold the wordmark).",
                     color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp,
                 )
             }

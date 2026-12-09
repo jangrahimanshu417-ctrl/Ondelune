@@ -251,7 +251,7 @@ object SmartEngine {
                 FieldKind.CHOICE -> {
                     val hit = when (r.field) {
                         RuleField.FORMAT -> when (r.value.lowercase()) {
-                            "hi-res" -> t.isHiRes
+                            "hi-res" -> t.isHiRes()
                             "lossless" -> t.isLossless
                             "lossy" -> t.isLossy
                             else -> t.codec.equals(r.value, ignoreCase = true)

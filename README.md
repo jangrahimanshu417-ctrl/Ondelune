@@ -2,6 +2,21 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.7
+
+### The rooms of the house (settings and playlists)
+- **Settings as Concierge Cards.** Every way into the old rear panel (hold the wordmark, the crate's *Settings* tile) now opens a full-screen deck of five letterpress cards over the softly blurred, dimmed room: **Sound**, **Room**, **Library**, **Lyrics** and **Care**, each with an engraved icon in the room's metal and a one-line summary ("Pure Direct · 60% ceiling", "Midnight · Close-up · Gallery Rail"…). Swipe: the cards turn on an arc in perspective with a tick for each one; tap the centre card and it grows into its page. Swipe a page's title sideways for the neighbouring section; Back returns to the cards, then to the room. Every former row is there: the path, engine and DAC ceiling, EQ, fades, sleep, the Sound report, the collapsible output details, the new *Signal certificate* and Android Auto (Sound); theme, view, shelf, lamp, warmth, *Room follows the clock*, tilt, haptics, mechanical sounds, title size and screen (Room); folders, sync, playlists, import and export, smart lists and the mood engine (Library); lyrics sources and caches (Lyrics); backup, *Replay intro*, *Run setup again* and About (Care). Toggles read right = on. The flip to the deck's back is gone.
+- **The listening-room wall.** Playlists (Crate › Playlists or Smart lists, or Settings › Library) now hang as framed sleeves on a gallery wall in your room's material, each under its own brass picture light with an engraved name plate and "12 songs · 48 min", in sections *Playlists*, *Smart lists* and *Imported*. The wall drifts a little slower than the frames as you scroll. *＋ New playlist* and *＋ New smart list* are empty frames; hold a frame for Play, Shuffle, Rename or reorder, Cover photo, Export and Delete.
+- **Liner notes.** Tap a frame: it lifts off the wall towards you, the room dims, and a cream paper card of liner notes rises beneath it, with brass *Play* and *Shuffle* plaques, old-style track numbers, dotted leaders, hi-res badges and real durations. The song playing from this list wears a small gold crescent. Tap a line to play from there ("Playing from" follows); hold it for the song menu, and in a playlist a handle appears to drag the line to a new place. The frame shrinks as you scroll; Back puts it back on the wall. Albums opened from the crate use the same liner notes under a framed cover.
+- **Hi-res only.** A chip at the top of the crate's Albums, Artists and Songs.
+
+### The hi-fi (proof, badges, tilt, time of day, widget)
+- **Signal certificate.** In Ondelune Direct, the *Signal certificate* button (Settings › Sound) listens to 8 seconds of exactly what is handed to the DAC (the packed bytes, copied after they enter the USB ring, never touching the stream), then decodes the same stretch of the file again with the phone's own integer decoder, packs it the same way and compares every byte, with SHA-256 of both. Only an identical window, with the DAC's clock read back and no USB errors or underruns, earns the **Bit-perfect ✓** seal on a cream *Certificate of Pressing* you can share as a PNG. Otherwise it says exactly what differed. Lossless files only; 24-bit needs a phone whose decoder gives 24-bit integers (it says so when not). On the Android path it shows honestly why that path is not bit-perfect (the mixer, and the HQ resampler when it is working).
+- **Hi-res badges.** The library now reads MediaStore's bit depth, sample rate and bitrate. A tiny engraved plaque shows "24/96" in the skin's metal for hi-res (lossless with 24 bits or 88.2 kHz and more), a quieter silver one for 16-bit lossless and an outline for lossy files ("Lossy 320"). It sits on the centre sleeve of the lower panel and next to the artist in the now-playing line.
+- **Tilt-reactive light.** With *Tilt effects* on, the record's groove sheen, its glint and rim, the tonearm's and the knob's highlights move as you tilt the phone (±25°, smoothed), and the plate shifts a few pixels against the deck. A held angle slowly becomes the new centre. Off with Remove animations; the sensor runs only while the room is on screen.
+- **Room follows the clock** (on by default). Morning is cooler and softer with a faint window streak, golden hour warm with a low streak across the table, evening about a third of the way to the night plate with a warmer lamp, late night about 60%. Changes fade over 20 seconds. The lamp always wins: *Lights on* shows the time-of-day light, Suite and Candlelit go to night as before.
+- **Home-screen widget: Ondelune · Turntable.** 4×2 (sleeve, record, title, previous / play-pause / next) or 2×2 (record and play/pause). The record turns while the music plays (12 frames rendered once per album); paused, nothing moves, and there are no periodic updates.
+
 ## What's new in v0.6.1
 - **Haptics you can feel.** Ondelune now plays its ticks and clicks itself through the vibrator (crisp composition primitives where the motor has them), because One UI often ignored the subtle system constants. They follow your touch-vibration strength.
 - **Rooms update themselves on Wi-Fi.** When a downloaded room changes in the repository (new art, fixes), Ondelune fetches it again quietly on an unmetered network and the open room reloads its art.
@@ -94,9 +109,9 @@ Each pack can add `portrait_full.webp`, `portrait_close.webp`, `portrait_table.w
 | Show the lyrics | Tap the "Ondelune" wordmark (or swipe in from the right edge) |
 | Change the volume | Turn the dial, slide the fader or wind the crank on the deck (or use the volume keys) |
 | Try another look | Pinch the deck, swipe the card, tap a chip, tap the card to keep |
-| Pick the shelf or the portrait view without Look | Rear panel → Look → *Shelf* / *View* |
-| Import playlists | Crate → Playlists → *Import*, or rear panel → Library → *Import playlists…* |
-| Export playlists | A playlist's page → *Export as M3U8*, or rear panel → Library → *Export all playlists…* |
+| Pick the shelf or the portrait view without Look | Settings (hold the wordmark) → Room → *Shelf* / *View* |
+| Import playlists | The listening-room wall → *Import*, or Settings → Library → *Import playlists…* |
+| Export playlists | Hold a frame on the wall → *Export as M3U8*, or Settings → Library → *Export all playlists…* |
 
 Playlist matching tries, in order: the exact file path or content URI, the file name without extension, then the title and artist (accents, punctuation, "feat." and tags such as "(2011 Remaster)" or "[Live]" are ignored, any of several artists counts, and the duration breaks ties). YouTube Takeout files that only hold video ids say "No titles in this file".
 
@@ -131,8 +146,8 @@ Playlist matching tries, in order: the exact file path or content URI, the file 
 ### Lyrics
 Sidecar `.lrc` or `.txt` files first, then [LRCLIB](https://lrclib.net) on Wi-Fi (can be turned off). Synced lines glow one by one on the back of the dust cover; tap a line to jump there.
 
-### The rear panel
-Long-press the wordmark (on every screen since v0.6) or use the crate's *Rear panel* tile. The deck turns around to show its back: Library, Audio, Look, Lyrics & art and Backup. Backup exports everything (playlists, smart lists, statistics, favourites, moods, EQ and settings) to one `.ondelune.json` file and restores it.
+### The rear panel (v0.7: Settings)
+Long-press the wordmark (on every screen since v0.6) or use the crate's *Settings* tile. (Until v0.7 the deck turned around to show its back: Library, Audio, Look, Lyrics & art and Backup; v0.7 replaces it with the Concierge Cards, see above.) Backup exports everything (playlists, smart lists, statistics, favourites, moods, EQ and settings) to one `.ondelune.json` file and restores it.
 
 ## Skins
 

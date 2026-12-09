@@ -210,6 +210,8 @@ fun RoomScreen(
     val ui = state.ui
     val view = LocalView.current
     val reduce = rememberReduceMotion()
+    DayLightDriver(reduce)
+    TrackRoomCover(motion, state)
     val reveal = rememberLyricsReveal(ui.lyricsOpen)
     val deckFrac by animateFloatAsState(
         if (tabletop) hingeFraction else DECK_FRACTION,
@@ -263,6 +265,7 @@ fun RoomScreen(
             RoomDeck(Modifier.fillMaxSize(), geo, plate, vinyl, art, motion, skin, deckActions, nightPlate = night)
             RecordBoxHighlight(box, { pop.value }, skin)
             if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plate == null, nightTint = night != null)
+            DayLightLayer(motion, synth = night == null, reduceMotion = reduce, tabletopY = geo.tabletopY) // v0.7 (B): Room follows the clock
             val nightScene = remember(geo, spec.night.unfolded, night != null) { NightScene.room(geo, spec.night.unfolded, night != null) }
             NightLayer(motion, nightScene, reduce)
             EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)

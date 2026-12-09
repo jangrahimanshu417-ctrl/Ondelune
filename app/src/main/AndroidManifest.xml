@@ -71,6 +71,34 @@
             android:exported="true"
             android:grantUriPermissions="false" />
 
+        <!-- v0.7: "Ondelune · Turntable", the home-screen widget. -->
+        <receiver
+            android:name=".playback.WidgetTurntable"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_turntable_info" />
+        </receiver>
+        <!-- The widget's buttons: reached only through Ondelune's own PendingIntents. -->
+        <receiver
+            android:name=".playback.WidgetCommandReceiver"
+            android:exported="false" />
+
+        <!-- v0.7: the signal certificate's PNG (cache/certificates only), for the share sheet. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.ondelune.player.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/certificate_paths" />
+        </provider>
+
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

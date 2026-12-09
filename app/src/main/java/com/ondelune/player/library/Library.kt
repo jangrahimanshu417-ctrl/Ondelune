@@ -46,6 +46,8 @@ data class Track(
     val sampleRate: Int?,
     val bits: Int?,
     val sizeBytes: Long,
+    /** MediaStore's BITRATE in bits per second (v0.7); null when unknown. */
+    val bitrate: Int? = null,
 ) {
     val codec: String
         get() {
@@ -67,7 +69,12 @@ data class Track(
 
     val isLossless: Boolean get() = codec in setOf("FLAC", "ALAC", "WAV", "AIFF", "DSD")
     val isLossy: Boolean get() = !isLossless
-    val isHiRes: Boolean get() = (bits ?: 0) > 16 || (sampleRate ?: 0) > 48000
+
+    /** Hi-res (v0.7): lossless with 24 bits or more, or a rate of 88.2 kHz or more. See [TrackQuality]. */
+    fun isHiRes(): Boolean = TrackQuality.isHiRes(this)
+
+    /** "24/96", "16/44.1", "Lossy 320", "Lossy"; null when the quality is unknown. See [TrackQuality]. */
+    fun qualityLabel(): String? = TrackQuality.label(this)
     val disc: Int get() = if (trackNo >= 1000) trackNo / 1000 else 1
     val number: Int get() = trackNo % 1000
 
@@ -80,6 +87,41 @@ data class Track(
             parts += if (bits != null && bits > 0) "$bits/$k" else "$k kHz"
         }
         return parts.joinToString(" · ")
+    }
+}
+
+/**
+ * Track quality for the hi-res badges and filters (v0.7), from MediaStore's BITS_PER_SAMPLE, SAMPLERATE and
+ * BITRATE columns and the MIME type. Lossless means FLAC, ALAC, WAV, AIFF (and DSD).
+ */
+object TrackQuality {
+    private val LOSSLESS = setOf("FLAC", "ALAC", "WAV", "AIFF", "DSD")
+
+    fun isLossless(t: Track): Boolean = t.codec in LOSSLESS
+
+    /** Hi-res: lossless with bits >= 24 or a rate >= 88200 Hz. */
+    fun isHiRes(t: Track): Boolean = isLossless(t) && ((t.bits ?: 0) >= 24 || (t.sampleRate ?: 0) >= 88200)
+
+    /** 44100 -> "44.1", 96000 -> "96", 22050 -> "22.05". */
+    fun khz(rate: Int): String = java.math.BigDecimal(rate).movePointLeft(3).stripTrailingZeros().toPlainString()
+
+    fun label(t: Track): String? {
+        val codec = t.codec
+        val bits = t.bits?.takeIf { it > 0 }
+        val rate = t.sampleRate?.takeIf { it > 0 }
+        if (codec == "DSD") return "DSD"
+        if (codec in LOSSLESS) {
+            return when {
+                bits != null && rate != null -> "$bits/${khz(rate)}"
+                rate != null -> "${khz(rate)} kHz"
+                bits != null -> "$bits-bit"
+                else -> null
+            }
+        }
+        // Anything else that names a real format is lossy; a file with no MIME type and no extension is unknown.
+        if (codec == "AUDIO") return null
+        val br = t.bitrate?.takeIf { it > 0 } ?: return "Lossy"
+        return "Lossy ${Math.round(br / 1000.0)}"
     }
 }
 
@@ -200,6 +242,7 @@ class Library(val tracks: List<Track>, val allFolderCounts: Map<String, Int>) {
 object LibraryRepository {
     private const val COL_RATE = "samplerate"
     private const val COL_BITS = "bits_per_sample"
+    private const val COL_BITRATE = "bitrate"
 
     fun load(context: Context): Library {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -231,7 +274,7 @@ object LibraryRepository {
             "${MediaStore.Audio.Media.IS_RINGTONE} = 0 AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 AND " +
             "${MediaStore.Audio.Media.IS_ALARM} = 0)"
         var cursor: Cursor? = try {
-            context.contentResolver.query(collection, base + arrayOf(COL_RATE, COL_BITS), selection, null, null)
+            context.contentResolver.query(collection, base + arrayOf(COL_RATE, COL_BITS, COL_BITRATE), selection, null, null)
         } catch (e: Exception) {
             null
         }
@@ -265,6 +308,7 @@ object LibraryRepository {
             val genreCol = c.getColumnIndex(MediaStore.Audio.Media.GENRE)
             val rateCol = c.getColumnIndex(COL_RATE)
             val bitsCol = c.getColumnIndex(COL_BITS)
+            val bitrateCol = c.getColumnIndex(COL_BITRATE)
             if (idCol == -1) return Library.EMPTY
 
             fun str(col: Int): String? = if (col == -1 || c.isNull(col)) null else c.getString(col)
@@ -280,6 +324,7 @@ object LibraryRepository {
                 val rel = (str(relCol) ?: "").trim('/')
                 val rate = int(rateCol).takeIf { it > 0 }
                 val bits = int(bitsCol).takeIf { it > 0 }
+                val bitrate = int(bitrateCol).takeIf { it > 0 }
                 all += Track(
                     id = id,
                     title = str(titleCol)?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.'),
@@ -302,6 +347,7 @@ object LibraryRepository {
                     sampleRate = rate,
                     bits = bits,
                     sizeBytes = long(sizeCol),
+                    bitrate = bitrate,
                 )
             }
         }

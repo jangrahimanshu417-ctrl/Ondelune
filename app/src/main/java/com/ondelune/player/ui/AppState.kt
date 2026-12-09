@@ -105,8 +105,6 @@ sealed class CrateDest {
     data class SmartAt(val list: SmartList) : CrateDest()
 }
 
-enum class RearTab(val label: String) { LIBRARY("Library"), AUDIO("Audio"), LOOK("Look"), LYRICS("Lyrics & art"), BACKUP("Backup") }
-
 enum class EqScreen { GRAPHIC, PARAMETRIC }
 
 class MenuTarget(val track: Track?, val album: Album?)
@@ -144,8 +142,8 @@ class UiState {
     var searchOpen by mutableStateOf(false)
     var queueOpen by mutableStateOf(false)
     var lyricsOpen by mutableStateOf(false)
+    /** The settings screen (v0.7: the Concierge Cards; the name is kept from the old rear panel). */
     var rearOpen by mutableStateOf(false)
-    var rearTab by mutableStateOf(RearTab.LIBRARY)
     var outputOpen by mutableStateOf(false)
     var galleryOpen by mutableStateOf(false)
     var eqScreen by mutableStateOf<EqScreen?>(null)
@@ -180,10 +178,27 @@ class UiState {
     /** Playlist files read by an import, waiting for Keep or Discard. */
     var importResults by mutableStateOf<List<com.ondelune.player.playlistio.ImportCandidate>?>(null)
 
+    // ---------- v0.7 (Engineer A): the settings cards and the Listening Room wall ----------
+
+    /** The open settings section while [rearOpen]; null shows the card carousel. */
+    var settingsPage by mutableStateOf<SettingsSection?>(null)
+
+    /** The card at the centre of the settings carousel (0..4). */
+    var settingsCard by mutableIntStateOf(0)
+
+    /** The Listening Room wall: every playlist and smart list, hung as framed sleeves. */
+    var wallOpen by mutableStateOf(false)
+
+    /** The playlist or smart list lifted off the wall (its liner notes are open), or null. */
+    var wallDest by mutableStateOf<CrateDest?>(null)
+
+    // ---------- end v0.7 (A) ----------
+
     val anyOpen: Boolean
         get() = samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
             eqScreen != null || mixtape != null || smartEdit != null || galleryOpen || outputOpen || searchOpen ||
-            lyricsOpen || queueOpen || crateOpen || rearOpen || lightsDown || eggOpen || lookOpen || importResults != null
+            lyricsOpen || queueOpen || crateOpen || rearOpen || lightsDown || eggOpen || lookOpen || importResults != null ||
+            wallOpen
 
     fun openCrate(tab: CrateTab? = null, dest: CrateDest? = null, origin: androidx.compose.ui.geometry.Offset? = null) {
         if (tab != null) crateTab = tab
@@ -235,6 +250,8 @@ class UiState {
             eqScreen != null -> eqScreen = null
             mixtape != null -> mixtape = null
             smartEdit != null -> smartEdit = null
+            wallOpen && wallDest != null -> wallDest = null
+            wallOpen -> wallOpen = false
             galleryOpen -> galleryOpen = false
             outputOpen -> outputOpen = false
             searchOpen -> searchOpen = false
@@ -242,6 +259,7 @@ class UiState {
             queueOpen -> queueOpen = false
             crateOpen && crateStack.isNotEmpty() -> crateStack = crateStack.dropLast(1)
             crateOpen -> crateOpen = false
+            rearOpen && settingsPage != null -> settingsPage = null
             rearOpen -> rearOpen = false
             eggOpen -> eggOpen = false
             lightsDown -> lightsDown = false

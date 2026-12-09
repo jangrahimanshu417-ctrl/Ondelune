@@ -45,6 +45,13 @@ object CarArt {
     fun album(albumId: Long): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("album").appendPath(albumId.toString()).build()
 
     fun list(kind: String, id: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(kind).appendPath(id).build()
+
+    /** v0.7: the home-screen widget's images (record frames, sleeve, background), in cache/[WIDGET_DIR]. */
+    const val WIDGET_DIR = "widget"
+
+    fun widget(name: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("widget").appendPath(name).build()
+
+    val WIDGET_NAME = Regex("^[a-z0-9_-]{1,60}\\.png$")
 }
 
 /** A queue resolved from a car request: the tracks, where to start, and the "Playing from" context. */
@@ -514,7 +521,7 @@ class CarArtProvider : ContentProvider() {
 
     override fun onCreate(): Boolean = true
 
-    override fun getType(uri: Uri): String = "image/jpeg"
+    override fun getType(uri: Uri): String = if (uri.pathSegments.firstOrNull() == "widget") "image/png" else "image/jpeg"
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
 
@@ -534,9 +541,15 @@ class CarArtProvider : ContentProvider() {
         val valid = when (kind) {
             "album" -> id.toLongOrNull()?.let { it >= 0L && it.toString() == id } == true
             "playlist", "smart" -> idPattern.matches(id)
+            "widget" -> CarArt.WIDGET_NAME.matches(id)
             else -> false
         }
         if (!valid) throw FileNotFoundException(uri.toString())
+        if (kind == "widget") {
+            val f = java.io.File(java.io.File(ctx.cacheDir, CarArt.WIDGET_DIR), id)
+            if (!f.isFile) throw FileNotFoundException(uri.toString())
+            return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         val file = CarLibrary.artFile(ctx, kind, id) ?: throw FileNotFoundException(uri.toString())
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }

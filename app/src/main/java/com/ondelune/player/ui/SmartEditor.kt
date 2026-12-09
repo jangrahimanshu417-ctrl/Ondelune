@@ -150,6 +150,7 @@ fun SmartListEditor(state: AppState) {
                                 Store.deleteSmartList(start.id)
                                 ui.smartEdit = null
                                 ui.crateStack = ui.crateStack.filterNot { it is CrateDest.SmartAt && it.list.id == start.id }
+                                if ((ui.wallDest as? CrateDest.SmartAt)?.list?.id == start.id) ui.wallDest = null
                             }
                         }
                         GoldButton("Cancel") { ui.smartEdit = null }

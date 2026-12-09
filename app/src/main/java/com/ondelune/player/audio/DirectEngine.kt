@@ -475,6 +475,9 @@ object DirectEngine {
 
     fun frameBytes(): Int = current?.alt?.frameBytes ?: 0
 
+    /** The native ring's size in frames at [rate] (as ondelune_usb.cpp sizes it), for the certificate's timing. */
+    fun ringFrames(rate: Int): Long = rate.toLong() * maxOf(RING_MS, 100) / 1000L
+
     fun start() {
         synchronized(lock) { startLocked() }
     }

@@ -21,12 +21,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /** Callbacks for touches on the deck and its record. */
 class DeckActions(
@@ -184,22 +187,54 @@ fun RoomDeck(
                     200f
                 }
                 val label = skin.accent.shade(0.35f)
+                // v0.7: the evening's warmer lamp, and the tilt's faint parallax (plate about 6 px, the drawn deck about 2 px).
+                val eveningGlow = lamp?.let {
+                    Brush.radialGradient(
+                        0f to DAYLIGHT_AMBER.copy(alpha = 0.7f),
+                        0.3f to DAYLIGHT_AMBER.copy(alpha = 0.3f),
+                        1f to Color.Transparent,
+                        center = it,
+                        radius = geo.lampR * 2.6f,
+                    )
+                }
+                val plateShift = 2.4f * density
+                val layerShift = 0.8f * density
+                val plateScale = 1f + 2f * plateShift / min(size.width, size.height).coerceAtLeast(1f)
+                val mid = Offset(size.width / 2f, size.height / 2f)
                 onDrawBehind {
                     val night = nightPlate?.takeIf { it.isAlive() }
-                    val d = motion.dim
+                    // The lamp's night, or the clock's evening (Room follows the clock); the lamp always wins.
+                    val d = max(motion.dim, DayLight.nightMix)
                     val zoom = motion.eggZoom
                     val eggOn = motion.egg >= 0f
-                    when {
-                        plate != null -> {
+                    val tx = motion.tiltX
+                    val ty = motion.tiltY
+                    val tilted = tx != 0f || ty != 0f
+                    if (tilted && plate != null) {
+                        withTransform({
+                            translate(tx * plateShift, ty * plateShift)
+                            scale(plateScale, plateScale, mid)
+                        }) {
                             drawPlate(plate, geo.fit)
                             if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
                         }
-                        procedural != null -> procedural.invoke(this)
-                        else -> drawProceduralRoom(geo, spec.palette, metal)
+                    } else {
+                        when {
+                            plate != null -> {
+                                drawPlate(plate, geo.fit)
+                                if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
+                            }
+                            procedural != null -> procedural.invoke(this)
+                            else -> drawProceduralRoom(geo, spec.palette, metal)
+                        }
                     }
                     val lampI = motion.lampOn * motion.sleepDim * (0.62f + 0.2f * motion.breath())
                     // The night plate has its own lit lamp; the drawn glow steps back under it.
                     if (glow != null && lamp != null) drawLampGlow(lamp, geo.lampR * 2.6f, glow, lampI * (1f - 0.6f * d))
+                    val warmer = DayLight.lampWarm * (1f - motion.dim)
+                    if (eveningGlow != null && lamp != null && warmer > 0.01f) drawLampGlow(lamp, geo.lampR * 2.6f, eveningGlow, lampI * warmer * 0.35f)
+                    val lx = tx * layerShift
+                    val ly = ty * layerShift
                     val tinted = night != null && plate != null && d > 0.002f
                     if (tinted) drawIntoCanvas { it.saveLayer(bounds, paints.night) }
                     if ((plate == null && procedural == null) || (plate != null && !geo.hasRecordBox)) drawProceduralRecordBox(geo.recordBox, spec.palette)
@@ -209,7 +244,9 @@ fun RoomDeck(
                     // The quiet dissolve: the leaving label and the groove sheen cross-fade while the platter turns.
                     val change = motion.change
                     val fade = change.crossfade
-                    val sheenAngle = 32f + motion.tiltX * 14f
+                    // Tilt: the groove sheen, the lamp's glint and the rim highlight move like a record held to a lamp.
+                    val sheenAngle = 32f + tx * 16f
+                    val tiltLampAngle = lampAngle + ty * 10f
                     val lampStrength = if (lamp != null) lampI * 0.9f else 0.25f
                     drawRecord(
                         cache = rec,
@@ -220,11 +257,13 @@ fun RoomDeck(
                         labelColor = label,
                         ySquash = sq,
                         sheenAngle = sheenAngle,
-                        lampAngle = lampAngle,
+                        lampAngle = tiltLampAngle,
                         lampStrength = lampStrength,
+                        offset = Offset(lx, ly),
                         overArt = if (fade > 0f) change.outArt else null,
                         overAlpha = fade,
                         sheenAlpha = change.sheen,
+                        rimShift = tx * 14f,
                     )
                     // The egg: the run-out becomes a smooth, glossy dead-wax ring (its etching is [EggEtchLayer]).
                     if (eggOn && !motion.reduceMotion) {
@@ -239,14 +278,19 @@ fun RoomDeck(
                             drawIntoCanvas { it.saveLayer(bounds, paints.fade) }
                         }
                         overRecord?.invoke(this)
-                        drawRoomArm(geo, motion.armPos, motion.armLift, metal, spec.arm.thickness, spec.arm.shape == "s", paints.arm, motion.tiltX * 2f)
+                        translate(lx, ly) {
+                            drawRoomArm(
+                                geo, motion.armPos, motion.armLift, metal, spec.arm.thickness, spec.arm.shape == "s", paints.arm,
+                                swayX = 0f, specX = -tx * 0.14f, specY = -ty * 0.14f,
+                            )
+                        }
                         if (fadeOut) drawIntoCanvas { it.restore() }
                     }
                     if (tinted) {
                         drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)
                         drawIntoCanvas { it.restore() }
                         // The record keeps its own shine under the night tint.
-                        drawGrooveSheen(rec, sq, sheenAngle, lampAngle, lampStrength, 0.45f * d)
+                        translate(lx, ly) { drawGrooveSheen(rec, sq, sheenAngle, tiltLampAngle, lampStrength, 0.45f * d) }
                     }
                 }
             }

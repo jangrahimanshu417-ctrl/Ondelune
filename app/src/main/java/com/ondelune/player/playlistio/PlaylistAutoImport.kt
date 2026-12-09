@@ -88,6 +88,7 @@ object PlaylistAutoImport {
                 }
             } else if (report.trackIds.isNotEmpty()) {
                 val p = Store.createPlaylist(name, report.trackIds)
+                Prefs.importedPlaylists = Prefs.importedPlaylists + p.id
                 records[f.key] = Record(f.lastModified, p.id, false)
                 created++
             } else {
@@ -168,6 +169,13 @@ object PlaylistAutoImport {
                 out[key] = Found(key, ContentUris.withAppendedId(collection, id), name, modified, data?.substringBeforeLast('/', "")?.ifEmpty { null })
             }
         }
+    }
+
+    /** Ids of the playlists made from files found in the music folders (the wall's "Imported" section). */
+    fun importedIds(context: Context): Set<String> = synchronized(lock) {
+        runCatching {
+            load(context.applicationContext).values.mapNotNull { if (it.deleted) null else it.playlistId }.toSet()
+        }.getOrDefault(emptySet())
     }
 
     private fun load(context: Context): HashMap<String, Record> {

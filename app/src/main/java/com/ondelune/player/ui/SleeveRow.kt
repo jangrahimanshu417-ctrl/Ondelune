@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
@@ -178,6 +179,22 @@ private class RowItem(
     val onTap: () -> Unit,
     val onLongPress: () -> Unit,
 )
+
+/** v0.7: the quality plaque at the lower-right corner of the centre sleeve only (it fades out as a sleeve leaves the centre). */
+@Composable
+private fun SleeveBadge(item: RowItem, listState: LazyListState, index: Int, sleeveDp: Dp, topY: Float = 0f) {
+    val t = item.artTrack ?: return
+    if (t.qualityLabel() == null) return
+    Box(
+        Modifier
+            .offset { IntOffset(0, topY.roundToInt()) }
+            .size(sleeveDp)
+            .graphicsLayer { alpha = (1f - centerDistance(listState, index) * 4f).coerceIn(0f, 1f) },
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        HiResBadge(t, Modifier.padding(5.dp), small = true)
+    }
+}
 
 /** The tracks of a playing-from context when the queue is empty (after a restart): albums and playlists. */
 private fun contextTracks(state: AppState, ctx: PlayContext): List<Track> {
@@ -419,6 +436,7 @@ private fun StandingSleeve(item: RowItem, geo: LowerGeo, listState: LazyListStat
                     .reflection(art, item.title, px, 0.26f),
             )
         }
+        SleeveBadge(item, listState, index, sleeveDp)
         if (item.playing) PlayingDot(Modifier.align(Alignment.TopEnd))
     }
 }
@@ -566,6 +584,7 @@ private fun GallerySleeve(
                         }
                     },
             )
+            SleeveBadge(item, listState, index, sleeveDp, topY)
             if (item.playing) PlayingDot(Modifier.offset { IntOffset((s - 10f * density).roundToInt(), topY.roundToInt()) })
         }
     }
@@ -630,6 +649,7 @@ private fun DrawerSleeve(item: RowItem, geo: LowerGeo, listState: LazyListState,
                     .miniRecord(art, label),
             )
             ArtSleeve(item.artId, item.artTrack, item.title, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
+            SleeveBadge(item, listState, index, sleeveDp, topY)
             if (item.playing) PlayingDot(Modifier.offset { IntOffset((s - 10f * density).roundToInt(), topY.roundToInt()) })
         }
     }
@@ -687,6 +707,7 @@ private fun CarouselSleeve(item: RowItem, geo: LowerGeo, listState: LazyListStat
                     .reflection(art, item.title, s, 0.25f),
             )
         }
+        SleeveBadge(item, listState, index, sleeveDp)
         if (item.playing) PlayingDot(Modifier.align(Alignment.TopEnd))
     }
 }

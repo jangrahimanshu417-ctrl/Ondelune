@@ -1,13 +1,7 @@
 package com.ondelune.player.ui
 
-import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -20,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.skin.UnfoldedSpec
 import kotlin.math.abs
@@ -51,8 +44,12 @@ class DeckMotion {
     var positionMs by mutableLongStateOf(0L)
     var scrubbing = false
     var scrubOffsetMs = 0L
+    /** Tilt-reactive light (v0.7), -1..1 for ±25° away from how the phone is being held; see [TiltSensor]. */
     var tiltX by mutableFloatStateOf(0f)
     var tiltY by mutableFloatStateOf(0f)
+
+    /** True while something covers the whole room (settings, crate, EQ…): the tilt sensor is released. */
+    var roomHidden by mutableStateOf(false)
     var time by mutableFloatStateOf(0f)
     /** The track change, a quiet dissolve; see [RecordChange]. */
     val change = RecordChange()
@@ -255,31 +252,6 @@ private fun ramp(v: Float, target: Float, dt: Float, upSeconds: Float, downSecon
 
 /** The lamp's slow breathing, 0..1. It never follows the music. */
 fun DeckMotion.breath(): Float = 0.5f + 0.5f * sin(time * 0.9f)
-
-@Composable
-fun TiltSensor(motion: DeckMotion, enabled: Boolean) {
-    val context = LocalContext.current
-    DisposableEffect(enabled) {
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                val x = (event.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-                val y = (event.values[1] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-                motion.tiltX += (x - motion.tiltX) * 0.12f
-                motion.tiltY += (y - motion.tiltY) * 0.12f
-            }
-
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-        if (enabled && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
-        if (!enabled) {
-            motion.tiltX = 0f
-            motion.tiltY = 0f
-        }
-        onDispose { sm.unregisterListener(listener) }
-    }
-}
 
 // ---------------------------------------------------------------- Geometry
 

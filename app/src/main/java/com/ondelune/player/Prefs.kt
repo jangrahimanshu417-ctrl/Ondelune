@@ -256,6 +256,29 @@ object Prefs {
         get() = sp.getInt("lamp_warmth", 0)
         set(value) = putInt("lamp_warmth", value)
 
+    // ---------- v0.7 (Engineer B) ----------
+
+    /** "Room follows the clock": the room's lighting follows the local time of day. */
+    var dayLight: Boolean
+        get() = sp.getBoolean("day_light", true)
+        set(value) = putBoolean("day_light", value)
+
+    /** Hidden test override for the time-of-day phase: -1 = follow the clock, 0..4 = morning, day, golden, evening, late. */
+    var dayLightPreview: Int
+        get() = sp.getInt("day_light_preview", -1).coerceIn(-1, 4)
+        set(value) = putInt("day_light_preview", value.coerceIn(-1, 4))
+
+    // ---------- end v0.7 (B) ----------
+
+    // ---------- v0.7 (Engineer A) ----------
+
+    /** Ids of playlists that came from a playlist file (an import or a file found in the music folders): the wall's "Imported" section. */
+    var importedPlaylists: Set<String>
+        get() = getSet("imported_playlists")
+        set(value) = putSet("imported_playlists", value)
+
+    // ---------- end v0.7 (A) ----------
+
     /** Everything in the preferences file, for backups. */
     fun exportJson(): JSONObject {
         val o = JSONObject()

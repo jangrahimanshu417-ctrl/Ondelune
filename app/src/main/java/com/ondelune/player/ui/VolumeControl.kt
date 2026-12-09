@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -365,6 +366,10 @@ fun VolumeLayer(ctrl: VolumeController, motion: DeckMotion, drawBase: Boolean, n
                 val glow = skin.glow
                 val tickStroke = max(1f, 1.1f * density)
                 val bounds = androidx.compose.ui.geometry.Rect(Offset.Zero, size)
+                // v0.7 tilt-reactive light: a soft specular glint on the knob that slides against the tilt.
+                val glintR = max(vg.r * 0.55f, 1f)
+                val knobGlint = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), Color.Transparent), Offset.Zero, glintR)
+                val isDial = vg.spec.type != "fader" && vg.spec.type != "crank"
                 onDrawBehind {
                     // The lamp's night: over a night plate the sprite is tinted with the room; without one,
                     // NightLayer (drawn above) relights the control with everything else.
@@ -372,13 +377,21 @@ fun VolumeLayer(ctrl: VolumeController, motion: DeckMotion, drawBase: Boolean, n
                     if (vis <= 0.01f) return@onDrawBehind
                     val f = ctrl.shown.value.coerceIn(0f, 1f)
                     val t = ctrl.touch.value
-                    val d = if (nightTint) motion.dim else 0f
+                    val d = if (nightTint) max(motion.dim, DayLight.nightMix) else 0f
                     if (d > 0.002f) drawIntoCanvas { it.saveLayer(bounds, layer) }
                     if (drawBase) drawVolumeBase(vg, vis)
                     when (vg.spec.type) {
                         "fader" -> drawFader(vg, sprite, f, t, vis, accent, bright, glow, tickStroke)
                         "crank" -> drawCrank(vg, sprite, f, t, vis, accent, bright, tickStroke)
                         else -> drawDial(vg, f, t, vis, accent, bright, tickStroke)
+                    }
+                    if (isDial && vg.r > 2f) {
+                        val tm = min(1f, hypot(motion.tiltX, motion.tiltY))
+                        if (tm > 0.02f) {
+                            translate(vg.center.x - (motion.tiltX + 0.4f) * vg.r * 0.35f, vg.center.y - (motion.tiltY + 0.5f) * vg.r * 0.35f) {
+                                drawCircle(knobGlint, glintR, Offset.Zero, alpha = (0.16f * tm * vis).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                            }
+                        }
                     }
                     if (d > 0.002f) {
                         drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)

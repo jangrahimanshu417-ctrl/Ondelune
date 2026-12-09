@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A record with a gold label: the widget's default frame and its preview. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#FF0E0E10"
+        android:pathData="M48,2a46,46 0 1,0 0.01,0z" />
+    <path
+        android:pathData="M48,8a40,40 0 1,0 0.01,0z M48,14a34,34 0 1,0 0.01,0z M48,20a28,28 0 1,0 0.01,0z"
+        android:strokeWidth="0.6"
+        android:strokeColor="#1FFFFFFF" />
+    <path
+        android:fillColor="#FFC9A35B"
+        android:pathData="M48,32a16,16 0 1,0 0.01,0z" />
+    <path
+        android:pathData="M48,36a12,12 0 1,0 0.01,0z"
+        android:strokeWidth="0.6"
+        android:strokeColor="#66000000" />
+    <path
+        android:fillColor="#FFE6E6EA"
+        android:pathData="M48,46.6a1.4,1.4 0 1,0 0.01,0z" />
+    <path
+        android:pathData="M12.5,30 A40,40 0 0,1 30,12"
+        android:strokeWidth="1.2"
+        android:strokeColor="#38FFFFFF"
+        android:strokeLineCap="round" />
+</vector>

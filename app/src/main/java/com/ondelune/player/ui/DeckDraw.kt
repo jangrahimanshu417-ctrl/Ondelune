@@ -196,6 +196,7 @@ fun DrawScope.drawRecord(
     overArt: ImageBitmap? = null,
     overAlpha: Float = 0f,
     sheenAlpha: Float = 1f,
+    rimShift: Float = 0f,
 ) {
     val c = cache.center
     val r = cache.r
@@ -275,7 +276,7 @@ fun DrawScope.drawRecord(
         }
         drawCircle(Color.White.copy(alpha = 0.10f), r, c, style = Stroke(max(1f, r * 0.007f)))
         drawArc(
-            Color.White.copy(alpha = 0.22f), 200f, 140f, false,
+            Color.White.copy(alpha = 0.22f), 200f + rimShift, 140f, false,
             Offset(c.x - r, c.y - r), Size(r * 2, r * 2),
             style = Stroke(max(1f, r * 0.006f), cap = StrokeCap.Round),
         )
@@ -322,11 +323,12 @@ class ArmPaths {
     }
 }
 
-private fun DrawScope.metalTube(path: Path, metal: Metal, paths: ArmPaths, w: Float) {
+/** [sx], [sy]: the tilt's shift of the highlights, in tube widths (v0.7 tilt-reactive light). */
+private fun DrawScope.metalTube(path: Path, metal: Metal, paths: ArmPaths, w: Float, sx: Float = 0f, sy: Float = 0f) {
     drawPath(path, metal.dark, style = paths.thick)
-    translate(-w * 0.10f, -w * 0.14f) { drawPath(path, metal.mid, style = paths.mid) }
-    translate(-w * 0.18f, -w * 0.26f) { drawPath(path, metal.light, style = paths.light) }
-    translate(-w * 0.2f, -w * 0.3f) { drawPath(path, metal.spec.copy(alpha = 0.85f), style = paths.spec) }
+    translate(-w * 0.10f + w * sx * 0.5f, -w * 0.14f + w * sy * 0.5f) { drawPath(path, metal.mid, style = paths.mid) }
+    translate(-w * 0.18f + w * sx, -w * 0.26f + w * sy) { drawPath(path, metal.light, style = paths.light) }
+    translate(-w * 0.2f + w * sx * 1.2f, -w * 0.3f + w * sy * 1.2f) { drawPath(path, metal.spec.copy(alpha = 0.85f), style = paths.spec) }
 }
 
 /** Headshell direction: the arm direction turned toward the record centre by the offset angle. */
@@ -342,7 +344,18 @@ private fun headDir(ux: Float, uy: Float, sx: Float, sy: Float, offset: Float): 
 }
 
 /** The tonearm in perspective, built in platter-plane coordinates and projected with height. */
-fun DrawScope.drawRoomArm(geo: RoomGeo, pos: Float, lift: Float, metal: Metal, thickness: Float, sShape: Boolean, paths: ArmPaths, swayX: Float = 0f) {
+fun DrawScope.drawRoomArm(
+    geo: RoomGeo,
+    pos: Float,
+    lift: Float,
+    metal: Metal,
+    thickness: Float,
+    sShape: Boolean,
+    paths: ArmPaths,
+    swayX: Float = 0f,
+    specX: Float = 0f,
+    specY: Float = 0f,
+) {
     val solver = geo.arm
     val a = solver.angleAt(pos)
     val ux = cos(a)
@@ -403,7 +416,7 @@ fun DrawScope.drawRoomArm(geo: RoomGeo, pos: Float, lift: Float, metal: Metal, t
     drawLine(metal.mid, Offset(cw0.x + swayX, cw0.y - w * 0.5f), Offset(stubEnd.x + swayX, stubEnd.y - w * 0.5f), w * 1.8f, StrokeCap.Butt)
     drawLine(metal.light, Offset(cw0.x + swayX, cw0.y - w * 0.9f), Offset(stubEnd.x + swayX, stubEnd.y - w * 0.9f), w * 0.5f, StrokeCap.Butt)
 
-    metalTube(tube, metal, paths, w)
+    metalTube(tube, metal, paths, w, specX, specY)
 
     // Headshell, cartridge and finger lift
     val hA = geo.project(h0x, h0y, hHead)
@@ -422,7 +435,7 @@ fun DrawScope.drawRoomArm(geo: RoomGeo, pos: Float, lift: Float, metal: Metal, t
     val f1 = geo.project(fx0 + hd.y * head * 0.5f * side, fy0 - hd.x * head * 0.5f * side, hHead + w * 0.5f)
     drawLine(metal.light, Offset(f0.x + swayX, f0.y), Offset(f1.x + swayX, f1.y), w * 0.45f, StrokeCap.Round)
     drawCircle(metal.light, w * 0.9f, Offset(pivotTop.x + swayX, pivotTop.y))
-    drawCircle(metal.spec.copy(alpha = 0.7f), w * 0.35f, Offset(pivotTop.x + swayX - w * 0.25f, pivotTop.y - w * 0.25f))
+    drawCircle(metal.spec.copy(alpha = 0.7f), w * 0.35f, Offset(pivotTop.x + swayX - w * 0.25f + w * specX, pivotTop.y - w * 0.25f + w * specY))
 }
 
 /** A breathing radial glow; [brush] is cached per warmth colour. */

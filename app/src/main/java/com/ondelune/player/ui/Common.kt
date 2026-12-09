@@ -377,12 +377,13 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     Box(
         modifier
             .clip(shape)
-            .background(if (selected) skin.accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.03f))
-            .border(1.dp, if (selected) skin.accent else skin.accent.copy(alpha = 0.28f), shape)
+            // v0.7 (A): an elegant gold-outlined pill; the chosen one is lightly gilded.
+            .background(if (selected) skin.accent.copy(alpha = 0.20f) else Color.Transparent)
+            .border(if (selected) 1.dp else 0.7.dp, if (selected) skin.accentBright.copy(alpha = 0.9f) else skin.accent.copy(alpha = 0.42f), shape)
             .tap(onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text, color = if (selected) skin.accentBright else skin.textDim, fontSize = 12.sp, letterSpacing = 1.sp, fontFamily = skin.body, maxLines = 1)
+        Text(text, color = if (selected) skin.accentBright else skin.text.copy(alpha = 0.7f), fontSize = 12.sp, letterSpacing = 1.3.sp, fontFamily = skin.body, maxLines = 1)
     }
 }
 
@@ -391,7 +392,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
 fun MetalToggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val skin = LocalSkin.current
     val view = LocalView.current
-    val angle by animateFloatAsState(if (checked) -32f else 32f, tween(220), label = "toggle")
+    val angle by animateFloatAsState(if (checked) 32f else -32f, tween(220), label = "toggle") // v0.6.2: lever leans RIGHT when on
     Canvas(
         modifier
             .size(width = 44.dp, height = 44.dp)
@@ -411,7 +412,10 @@ fun MetalToggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Bool
             drawLine(Color.White.copy(alpha = 0.8f), c + Offset(-r * 0.06f, 0f), c + Offset(-r * 0.06f, -r * 1.55f), r * 0.08f, StrokeCap.Round)
             drawCircle(Color(0xFFDADDE2), r * 0.24f, c + Offset(0f, -r * 1.62f))
         }
-        drawCircle(if (checked) skin.glow else Color(0xFF2A2A2A), r * 0.16f, Offset(size.width - r * 0.3f, r * 0.3f))
+        // Engraved OFF and ON dots under the lever's two positions; the ON dot glows when on.
+        val dotY = c.y + r * 1.45f
+        drawCircle(Color.White.copy(alpha = if (checked) 0.10f else 0.35f), r * 0.10f, Offset(c.x - r * 0.95f, dotY))
+        drawCircle(if (checked) skin.glow else Color(0xFF2A2A2A), r * 0.16f, Offset(c.x + r * 0.95f, dotY))
     }
 }
 

@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">Ondelune</string>
+    <!-- v0.7 (B): the home-screen widget. -->
+    <string name="widget_name">Ondelune · Turntable</string>
+    <string name="widget_description">A small living turntable: the record turns while the music plays.</string>
 </resources>

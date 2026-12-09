@@ -230,6 +230,8 @@ fun PortraitScreen(
 ) {
     val skin = LocalSkin.current
     val reduce = rememberReduceMotion()
+    DayLightDriver(reduce)
+    TrackRoomCover(state.motion, state)
     val reveal = rememberLyricsReveal(state.ui.lyricsOpen)
     BoxWithConstraints(Modifier.fillMaxSize().background(skin.background)) {
         val dens = LocalDensity.current
@@ -331,6 +333,7 @@ private fun HeroPortrait(
             RoomDeck(Modifier.fillMaxSize(), geo, plateImg, vinyl, art, motion, skin, deckActions, procedural = procedural, overRecord = overRecord, nightPlate = night)
             RecordBoxHighlight(box, { pop.value }, skin)
             if (volCtrl != null) VolumeLayer(volCtrl, motion, drawBase = plateImg == null, nightTint = night != null)
+            DayLightLayer(motion, synth = night == null, reduceMotion = reduce, tabletopY = geo.tabletopY) // v0.7 (B): Room follows the clock
             val pool = spec.night.hero(view)
             val nightScene = remember(geo, pool, night != null) { NightScene.room(geo, pool, night != null) }
             NightLayer(motion, nightScene, reduce)

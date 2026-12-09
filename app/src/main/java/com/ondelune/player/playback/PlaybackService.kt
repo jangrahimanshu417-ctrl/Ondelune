@@ -130,6 +130,15 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             onTrackChanged()
             onTransition(mediaItem, reason)
+            updateWidget()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updateWidget()
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+            updateWidget()
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -237,6 +246,55 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         onTrackChanged()
+        current = this
+        updateWidget()
+    }
+
+    // ---------- v0.7 (B): the home-screen widget ----------
+
+    /** Sends what is playing to the widget (it renders off the main thread, and only when one is placed). */
+    private fun updateWidget() {
+        val p = session?.player ?: player ?: return
+        val md = p.mediaMetadata
+        val art = md.artworkUri
+        val albumId = if (art != null && art.authority == CarArt.AUTHORITY && art.pathSegments.size == 2 && art.pathSegments[0] == "album") {
+            art.pathSegments[1].toLongOrNull()
+        } else {
+            null
+        }
+        val hasMedia = p.mediaItemCount > 0
+        WidgetState.push(
+            applicationContext,
+            WidgetNow(
+                title = md.title?.toString()?.takeIf { hasMedia && it.isNotBlank() } ?: "Ondelune",
+                artist = md.artist?.toString()?.takeIf { hasMedia && it.isNotBlank() } ?: "Drop the needle",
+                albumId = if (hasMedia) albumId else null,
+                playing = p.isPlaying,
+            ),
+        )
+    }
+
+    /** The widget's previous, play/pause and next buttons, on the main thread, through the session's player. */
+    fun widgetCommand(action: String) {
+        main.post {
+            val p = session?.player ?: return@post
+            when (action) {
+                WidgetTurntable.ACTION_PREV -> p.seekToPrevious()
+                WidgetTurntable.ACTION_NEXT -> if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+                WidgetTurntable.ACTION_PLAY -> when {
+                    p.mediaItemCount == 0 -> Unit
+                    p.playbackState == Player.STATE_ENDED -> {
+                        p.seekTo(0, 0L)
+                        p.play()
+                    }
+                    p.isPlaying -> p.pause()
+                    else -> {
+                        if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                        p.play()
+                    }
+                }
+            }
+        }
     }
 
     // ---------- Android Auto: library callback, custom buttons, car connection ----------
@@ -821,6 +879,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        if (current === this) current = null
         Store.flush()
         val s = session
         if (s != null) {
@@ -834,6 +893,16 @@ class PlaybackService : MediaLibraryService() {
         worker.shutdown()
         scope.cancel()
         super.onDestroy()
+        // The widget goes idle: its buttons now open the app.
+        WidgetState.push(applicationContext, null)
+    }
+
+    companion object {
+        /** The running service, for the widget's buttons (main thread only; null when it is not running). */
+        @Volatile
+        @android.annotation.SuppressLint("StaticFieldLeak")
+        var current: PlaybackService? = null
+            private set
     }
 }
 
