@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -45,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,6 +90,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -105,9 +111,12 @@ import androidx.compose.ui.zIndex
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.Library
+import com.ondelune.player.library.Album
 import com.ondelune.player.library.Track
 import com.ondelune.player.playlistio.PlaylistAutoImport
 import com.ondelune.player.playlistio.PlaylistIo
+import com.ondelune.player.skin.BrowseSpec
+import com.ondelune.player.skin.WallGeo
 import com.ondelune.player.store.Playlist
 import com.ondelune.player.store.RuleField
 import com.ondelune.player.store.SmartEngine
@@ -163,7 +172,19 @@ private fun destKey(d: CrateDest?): String? = when (d) {
 fun PlaylistWall(state: AppState) {
     val ui = state.ui
     val reduce = rememberReduceMotion()
-    LaunchedEffect(ui.wallOpen) { if (!ui.wallOpen) ui.wallDest = null }
+    LaunchedEffect(ui.wallOpen) {
+        if (!ui.wallOpen) {
+            ui.wallDirect = false
+            ui.wallDest = null
+        }
+    }
+    // v0.8: a list opened straight from the browse screen: putting its liner notes away closes the wall too.
+    LaunchedEffect(ui.wallDest) {
+        if (ui.wallDest == null && ui.wallDirect && ui.wallOpen) {
+            ui.wallDirect = false
+            ui.wallOpen = false
+        }
+    }
     // "Go to album / artist / folder" from a song's menu opens the crate, which lives below the wall.
     LaunchedEffect(ui.crateOpen) { if (ui.crateOpen) ui.wallOpen = false }
     AnimatedVisibility(
@@ -199,7 +220,7 @@ private fun WallRoom(state: AppState) {
     // The list lifted off the wall: the frame flies forward, the room dims, the liner notes rise.
     val lift = remember { Animatable(0f) }
     var shown by remember { mutableStateOf<CrateDest?>(null) }
-    var liftFrom by remember { mutableStateOf(Rect.Zero) }
+    var liftFrom by remember { mutableStateOf(if (ui.wallDirect) ui.pullFrom else Rect.Zero) }
     val dest = ui.wallDest
     LaunchedEffect(dest) {
         if (dest != null) {
@@ -267,7 +288,10 @@ private fun WallRoom(state: AppState) {
                 runCatching { SmartEngine.evaluate(list, l, Store.favourites(), Store.allStats()) }.getOrDefault(emptyList())
             }
             playTracks(tracks, smartContext(list), shuffle)
-            if (close && tracks.isNotEmpty()) ui.wallOpen = false
+            if (close && tracks.isNotEmpty()) {
+                ui.wallOpen = false
+                ui.crateOpen = false
+            }
         }
     }
 
@@ -282,11 +306,17 @@ private fun WallRoom(state: AppState) {
                 val tracks = p.trackIds.mapNotNull { l.byId[it] }
                 items += LinerAction("Play") {
                     playTracks(tracks, playlistContext(p), false)
-                    if (tracks.isNotEmpty()) ui.wallOpen = false
+                    if (tracks.isNotEmpty()) {
+                        ui.wallOpen = false
+                        ui.crateOpen = false
+                    }
                 }
                 items += LinerAction("Shuffle") {
                     playTracks(tracks, playlistContext(p), true)
-                    if (tracks.isNotEmpty()) ui.wallOpen = false
+                    if (tracks.isNotEmpty()) {
+                        ui.wallOpen = false
+                        ui.crateOpen = false
+                    }
                 }
                 items += LinerAction("Rename or reorder…") { ui.mixtape = p.id }
                 items += LinerAction("Cover photo…") {
@@ -921,7 +951,13 @@ private fun LinerHeader(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
             BrassPlaque("Play", enabled = tracks.isNotEmpty()) { onPlay(tracks, 0) }
             BrassPlaque("Shuffle", enabled = tracks.size > 1) { onPlay(tracks.shuffled(), 0) }
-            for (a in plaques) BrassPlaque(a.label) { a.perform() }
+        }
+        // v0.8: the extra actions (Queue, More, Rules…) on a second, smaller row, so a phone never clips them.
+        if (plaques.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
+                for (a in plaques) BrassPlaque(a.label, compact = true) { a.perform() }
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text(
@@ -1207,5 +1243,445 @@ private fun LinerNotesLayer(state: AppState, look: SettingsLook, lift: Animatabl
         Box(Modifier.statusBarsPadding().padding(start = 6.dp, top = 6.dp).graphicsLayer { alpha = lift.value }) {
             GlyphIcon(Glyph.BACK, look.goldBright, 18.dp) { ui.wallDest = null }
         }
+    }
+}
+
+// ---------------------------------------------------------------- v0.8 · C — The wall (the browse screen)
+
+/*
+ * The listening room's wall as the way into the music: playlists first, then the favourite and most-played
+ * records, hung in a salon arrangement (mixed sizes) between the plate's "top" and "bottom", each under a
+ * brass picture light in the room's own frame (gilt, black lacquer, walnut or slim chrome), with a small
+ * engraved caption. Pan sideways for more. Brass plaques on the ledge open the engraved directory panel.
+ * Without the room's wall plate (wall_phone.webp, wall_unfolded.webp) the v0.7 wall backdrop is used.
+ */
+
+private const val FRAME_GILT = 0
+private const val FRAME_LACQUER = 1
+private const val FRAME_WALNUT = 2
+private const val FRAME_CHROME = 3
+
+private fun frameStyleFor(id: String): Int = when (id) {
+    "gramophone", "salon" -> FRAME_GILT
+    "noir", "midnight" -> FRAME_LACQUER
+    "study", "kissa" -> FRAME_WALNUT
+    "modern", "studio" -> FRAME_CHROME
+    else -> FRAME_GILT
+}
+
+/** A picture frame in the room's material; the gilt one is the v0.7 brass frame. The content sits inside it. */
+private fun Modifier.roomFrame(style: Int, look: SettingsLook, thickness: Dp): Modifier {
+    if (style == FRAME_GILT) return this.brassFrame(look, thickness)
+    val t = if (style == FRAME_CHROME) thickness * 0.55f else thickness
+    return this
+        .shadow(10.dp, RectangleShape)
+        .drawWithCache {
+            val tp = t.toPx()
+            val w = size.width
+            val h = size.height
+            val colors = when (style) {
+                FRAME_LACQUER -> listOf(Color(0xFF2C2C31), Color(0xFF060607), Color(0xFF1C1C20), Color(0xFF020202), Color(0xFF26262A))
+                FRAME_WALNUT -> listOf(Color(0xFF6E4728), Color(0xFF3B2414), Color(0xFF5C3A20), Color(0xFF2A190C), Color(0xFF64412A))
+                else -> listOf(Color(0xFFF0F2F5), Color(0xFF8E939B), Color(0xFFD8DCE2), Color(0xFF686D75), Color(0xFFE4E7EB))
+            }
+            val face = Brush.linearGradient(colors, Offset.Zero, Offset(w, h))
+            val hi = Color.White.copy(alpha = if (style == FRAME_LACQUER) 0.22f else 0.35f)
+            val lo = Color.Black.copy(alpha = 0.5f)
+            val lw = max(1f, tp * 0.16f)
+            // Black lacquer keeps a fine gold fillet at the opening; walnut a dark rebate.
+            val fillet = if (style == FRAME_LACQUER) look.gold.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.45f)
+            val filletW = max(1f, tp * 0.12f)
+            val filletStroke = Stroke(filletW)
+            onDrawWithContent {
+                drawRect(face)
+                drawContent()
+                drawRect(fillet, Offset(tp - filletW, tp - filletW), Size(w - 2 * tp + 2 * filletW, h - 2 * tp + 2 * filletW), style = filletStroke)
+                drawLine(hi, Offset(0f, 0.5f), Offset(w, 0.5f), lw)
+                drawLine(hi, Offset(0.5f, 0f), Offset(0.5f, h), lw)
+                drawLine(lo, Offset(0f, h - 0.5f), Offset(w, h - 0.5f), lw)
+                drawLine(lo, Offset(w - 0.5f, 0f), Offset(w - 0.5f, h), lw)
+            }
+        }
+        .padding(t)
+}
+
+private sealed class SalonEntry(val key: String, val name: String, val kind: String) {
+    class Mix(val playlist: Playlist) : SalonEntry("p:" + playlist.id, playlist.name, "Playlist")
+    class Record(val album: Album, kind: String) : SalonEntry("a:" + album.id, album.title, kind)
+}
+
+/** One frame's place on the wall (screen pixels, before the pan). */
+private class SalonSlot(val x: Float, val y: Float, val side: Float)
+
+/**
+ * A salon hang: a big frame, two stacked, two stacked, a medium one, two stacked… each column centred in the
+ * band [top, bottom] with room for its picture light above and its caption below.
+ */
+private fun salonLayout(count: Int, top: Float, bottom: Float, screenW: Float, margin: Float, caption: Float): List<SalonSlot> {
+    val out = ArrayList<SalonSlot>(count)
+    val band = (bottom - top).coerceAtLeast(caption * 3f)
+    val light = 0.14f
+    val single = ((band - caption) / (1f + light)).coerceAtLeast(10f)
+    val pairRoom = ((band - caption * 2f - caption * 0.5f) / (1f + light) / 1f).coerceAtLeast(10f)
+    val gapX = max(margin * 0.8f, single * 0.1f)
+    val big = min(single * 0.8f, screenW * 0.5f)
+    val medium = min(single * 0.6f, screenW * 0.4f)
+    val pattern = intArrayOf(1, 2, 2, 1, 2)
+    val pairs = arrayOf(floatArrayOf(0.5f, 0.42f), floatArrayOf(0.4f, 0.52f), floatArrayOf(0.46f, 0.46f))
+    var x = margin
+    var k = 0
+    var col = 0
+    while (k < count) {
+        val kind = pattern[col % pattern.size]
+        if (kind == 1 || k == count - 1) {
+            val side = if (col % 2 == 0) big else medium
+            val total = side * (1f + light) + caption
+            val nudge = if (col % 4 == 3) band * 0.04f else -band * 0.02f
+            val y = top + (band - total) / 2f + side * light + nudge
+            out += SalonSlot(x, y.coerceAtLeast(top + side * light), side)
+            x += side + gapX
+            k += 1
+        } else {
+            val pr = pairs[col % pairs.size]
+            val a = min(pairRoom * pr[0], screenW * 0.36f)
+            val b = min(pairRoom * pr[1], screenW * 0.36f)
+            val w = max(a, b)
+            val total = a * (1f + light) + caption + caption * 0.5f + b * (1f + light) + caption
+            val y0 = top + (band - total) / 2f
+            val ax = x + (w - a) / 2f + (if (col % 2 == 0) w * 0.04f else -w * 0.04f).coerceIn(-(w - a) / 2f - 1f, (w - a) / 2f + 1f)
+            val bx = x + (w - b) / 2f
+            out += SalonSlot(ax, y0 + a * light, a)
+            out += SalonSlot(bx, y0 + a * (1f + light) + caption * 1.5f + b * light, b)
+            x += w + gapX
+            k += 2
+        }
+        col++
+    }
+    return out
+}
+
+@Composable
+internal fun BrowseWall(state: AppState, look: SettingsLook) {
+    val ui = state.ui
+    val skin = LocalSkin.current
+    val spec = skin.spec
+    val lib = state.library
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val reduce = rememberReduceMotion()
+    val storeVersion by Store.version.collectAsState()
+    val playlists = remember(storeVersion) { Store.playlists().sortedByDescending { it.createdAt } }
+    // The favourite and most-played records (worked out off the main thread), else the newest ones.
+    val records by produceState<List<SalonEntry.Record>>(emptyList(), lib, storeVersion) {
+        val l = lib
+        value = if (l == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    val fav = Store.favourites()
+                    val stats = Store.allStats()
+                    val scored = l.albums.map { a ->
+                        var f = 0
+                        var p = 0
+                        for (t in a.tracks) {
+                            if (t.id in fav) f++
+                            p += stats[t.id]?.playCount ?: 0
+                        }
+                        Triple(a, f, p)
+                    }
+                    val favs = scored.filter { it.second > 0 }.sortedByDescending { it.second * 1000 + it.third }.map { SalonEntry.Record(it.first, "Favourite") }
+                    val played = scored.filter { it.second == 0 && it.third > 0 }.sortedByDescending { it.third }.map { SalonEntry.Record(it.first, "Most played") }
+                    val picked = (favs + played).take(24)
+                    if (picked.isEmpty()) l.recentlyAdded.take(16).map { SalonEntry.Record(it, "New") } else picked
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
+    val entries: List<SalonEntry> = remember(playlists, records) {
+        val out = ArrayList<SalonEntry>(playlists.size + records.size)
+        for (p in playlists) out += SalonEntry.Mix(p)
+        out.addAll(records)
+        out
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val dens = LocalDensity.current
+        val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val hPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val wide = maxWidth >= 600.dp && maxWidth.value > maxHeight.value * 0.75f
+        val geo: WallGeo? = if (wide) spec.browse.wallUnfolded else spec.browse.wallPhone
+        val plate = rememberSkinImage(spec.id, if (geo != null) (if (wide) BrowseSpec.WALL_UNFOLDED else BrowseSpec.WALL_PHONE) else null, wPx.toInt(), hPx.toInt())
+        val img = plate
+        val fit: CoverFit? = if (img != null && geo != null) CoverFit.of(wPx, hPx, img.width.toFloat(), img.height.toFloat()) else null
+        val headerPx = WindowInsets.statusBars.getTop(dens).toFloat() + with(dens) { 64.dp.toPx() }
+        val plaqueHalf = with(dens) { 22.dp.toPx() }
+        val bandTop: Float
+        val bandBottom: Float
+        val ledgeY: Float
+        if (fit != null && geo != null) {
+            bandTop = max(fit.oy + geo.top * fit.dh, headerPx)
+            bandBottom = fit.oy + geo.bottom * fit.dh
+            // Not coerceIn: a band that reaches the screen's foot would make its bounds cross (an exception).
+            ledgeY = (fit.oy + geo.ledgeY * fit.dh).coerceAtLeast(bandBottom).coerceAtMost(hPx - plaqueHalf * 2f)
+        } else {
+            bandTop = headerPx + with(dens) { 24.dp.toPx() }
+            bandBottom = hPx * (if (wide) 0.74f else 0.7f)
+            ledgeY = (bandBottom + with(dens) { 44.dp.toPx() }).coerceAtMost(hPx - plaqueHalf * 3f)
+        }
+
+        // ---- The wall itself
+        if (img != null && fit != null) {
+            Spacer(
+                Modifier.fillMaxSize().drawWithCache {
+                    val topShade = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), 0f, headerPx)
+                    onDrawBehind {
+                        if (!drawCovered(img, fit)) drawRect(Color.Black.copy(alpha = 0.7f))
+                        drawRect(topShade)
+                    }
+                },
+            )
+        } else {
+            val config = LocalConfiguration.current
+            val screenW = with(dens) { config.screenWidthDp.dp.roundToPx() }
+            val gallery = spec.lower.gallery
+            val wallImg = rememberSkinImage(spec.id, gallery.image, screenW, (screenW / 3).coerceAtLeast(1))
+            val still = remember { mutableFloatStateOf(0f) }
+            WallTexture(wallImg, gallery.railY, look, still, Modifier.fillMaxSize())
+            // A plain ledge in code under the hanging band.
+            Spacer(
+                Modifier.fillMaxSize().drawWithCache {
+                    val ledgeH = 7.dp.toPx()
+                    val wood = Brush.verticalGradient(listOf(look.goldBright.copy(alpha = 0.55f), lerp(look.stock, Color.Black, 0.4f), lerp(look.stock, Color.Black, 0.75f)), ledgeY - ledgeH, ledgeY + ledgeH)
+                    val shade = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), ledgeY + ledgeH, ledgeY + ledgeH * 5f)
+                    onDrawBehind {
+                        drawRect(wood, Offset(0f, ledgeY - ledgeH), Size(size.width, ledgeH * 2f))
+                        drawRect(shade, Offset(0f, ledgeY + ledgeH), Size(size.width, ledgeH * 4f))
+                    }
+                },
+            )
+        }
+
+        // ---- The frames, in a salon hang that pans sideways
+        val margin = with(dens) { 22.dp.toPx() }
+        val captionPx = with(dens) { 32.dp.toPx() }
+        val slots = remember(entries.size, bandTop, bandBottom, wPx) { salonLayout(entries.size, bandTop, bandBottom, wPx, margin, captionPx) }
+        val contentW = (slots.maxOfOrNull { it.x + it.side } ?: 0f) + margin
+        val minPan = min(0f, wPx - contentW)
+        val pan = remember { Animatable(0f) }
+        val dragPan = remember { floatArrayOf(0f) }
+        LaunchedEffect(minPan) { if (pan.value < minPan) pan.snapTo(minPan) }
+        val bucketW = wPx * 0.5f
+        val bucket by remember(bucketW) { derivedStateOf { floor(-pan.value / bucketW).toInt() } }
+        val style = frameStyleFor(spec.id)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(minPan) {
+                    val tracker = VelocityTracker()
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            tracker.resetTracking()
+                            dragPan[0] = pan.value
+                            scope.launch { pan.stop() }
+                        },
+                        onDragEnd = {
+                            val v = tracker.calculateVelocity().x
+                            val target = (dragPan[0] + v * 0.35f).coerceIn(minPan, 0f)
+                            scope.launch {
+                                if (reduce) pan.snapTo(target) else pan.animateTo(target, spring(dampingRatio = 1f, stiffness = 70f), initialVelocity = v)
+                            }
+                        },
+                        onDragCancel = { },
+                        onHorizontalDrag = { change, dx ->
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            dragPan[0] = (dragPan[0] + dx).coerceIn(minPan - 40f, 40f)
+                            val p = dragPan[0]
+                            scope.launch { pan.snapTo(p) }
+                        },
+                    )
+                },
+        ) {
+            val lo = (bucket - 1) * bucketW
+            val hi = (bucket + 3) * bucketW
+            entries.forEachIndexed { i, e ->
+                val slot = slots.getOrNull(i)
+                if (slot != null && slot.x + slot.side >= lo && slot.x <= hi) {
+                    androidx.compose.runtime.key(e.key) {
+                        SalonFrame(state, e, slot, pan, look, style, view)
+                    }
+                }
+            }
+            if (lib == null || lib.isEmpty) {
+                Box(Modifier.fillMaxSize().padding(top = with(dens) { bandTop.toDp() })) { BrowseEmpty(lib == null, look) }
+            } else if (entries.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(top = with(dens) { (bandTop + 40f).toDp() }), contentAlignment = Alignment.Center) {
+                    Text("Play a few records and they will hang here.", color = look.inkDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 17.sp)
+                }
+            }
+        }
+
+        // ---- The brass plaques on the ledge
+        LedgePlaques(state, wide, Modifier.fillMaxWidth().padding(top = with(dens) { (ledgeY - plaqueHalf).coerceAtLeast(0f).toDp() }))
+
+        BrowseTopBar(state, look, "Ondelune · The wall")
+
+        // ---- The engraved directory panel over the dimmed wall
+        val detail = detailDest(ui.crateStack)
+        if ((ui.browsePage || detail != null) && lib != null && !lib.isEmpty) {
+            val title = when (detail) {
+                is CrateDest.ArtistAt -> "Artists"
+                is CrateDest.GenreAt -> "Genres"
+                is CrateDest.FolderAt -> "Folders"
+                else -> ui.crateTab.label
+            }
+            val tab = when (detail) {
+                is CrateDest.ArtistAt -> CrateTab.ARTISTS
+                is CrateDest.GenreAt -> CrateTab.GENRES
+                is CrateDest.FolderAt -> CrateTab.FOLDERS
+                else -> ui.crateTab
+            }
+            DirectoryPanel(state, look, title, Modifier.fillMaxSize().padding(top = with(dens) { headerPx.toDp() })) {
+                SectionBody(state, lib, tab, detail, look, if (wide) 3 else 2, Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+/** One framed sleeve on the wall: its picture light, the room's frame, and the engraved caption below. */
+@Composable
+private fun SalonFrame(
+    state: AppState,
+    e: SalonEntry,
+    slot: SalonSlot,
+    pan: Animatable<Float, AnimationVector1D>,
+    look: SettingsLook,
+    style: Int,
+    view: android.view.View,
+) {
+    val skin = LocalSkin.current
+    val lib = state.library
+    val dens = LocalDensity.current
+    val sideDp = with(dens) { slot.side.toDp() }
+    // Where the frame is now (it pans): the lifted sleeve or frame starts from there.
+    fun bounds(): Rect = Rect(slot.x + pan.value, slot.y, slot.x + pan.value + slot.side, slot.y + slot.side)
+    Column(
+        Modifier
+            .width(sideDp)
+            .graphicsLayer {
+                translationX = slot.x + pan.value
+                translationY = slot.y
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(sideDp)
+                .pictureLight(look) { 0.78f }
+                .roomFrame(style, look, sideDp * 0.06f)
+                .tapAndHold(
+                    onTap = {
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        when (e) {
+                            is SalonEntry.Mix -> state.ui.openList(CrateDest.PlaylistAt(e.playlist.id), bounds())
+                            is SalonEntry.Record -> openAlbum(state, e.album, bounds())
+                        }
+                    },
+                    onLongPress = {
+                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        if (e is SalonEntry.Mix) playlistMenu(state, e.playlist)
+                        if (e is SalonEntry.Record) state.ui.menu = MenuTarget(null, e.album)
+                    },
+                ),
+        ) {
+            when (e) {
+                is SalonEntry.Mix -> if (lib != null) PlaylistCover(e.playlist, lib, Modifier.fillMaxSize()) else Spacer(Modifier.fillMaxSize().background(placeholderBrush(e.name)))
+                is SalonEntry.Record -> ArtSleeve(e.album.id, e.album.tracks.firstOrNull(), e.album.title, Modifier.fillMaxSize(), corner = 0.dp)
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            e.name,
+            color = look.ink.copy(alpha = 0.9f),
+            fontFamily = skin.display,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 2f)),
+        )
+        Text(
+            e.kind.uppercase(),
+            color = look.gold.copy(alpha = 0.85f),
+            fontFamily = skin.body,
+            fontSize = 7.5.sp,
+            letterSpacing = 1.6.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/** The brass plaques on the ledge (at least 44 dp tall): the sections, and More on narrow screens. */
+@Composable
+private fun LedgePlaques(state: AppState, wide: Boolean, modifier: Modifier) {
+    val ui = state.ui
+    fun openSection(t: CrateTab) {
+        ui.crateStack = emptyList()
+        ui.crateTab = t
+        ui.browsePage = true
+    }
+    val main = listOf(CrateTab.ALBUMS, CrateTab.ARTISTS, CrateTab.GENRES, CrateTab.FOLDERS, CrateTab.SONGS)
+    Row(
+        modifier.padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        for (t in main) {
+            LedgePlaque(t.label, Modifier.weight(1f, fill = false).widthIn(min = 48.dp, max = 120.dp)) { openSection(t) }
+        }
+        if (wide) {
+            LedgePlaque("Recent", Modifier.weight(1f, fill = false).widthIn(min = 48.dp, max = 120.dp)) { openSection(CrateTab.RECENT) }
+            LedgePlaque("Playlists", Modifier.weight(1f, fill = false).widthIn(min = 48.dp, max = 120.dp)) { openSection(CrateTab.PLAYLISTS) }
+            LedgePlaque("Smart lists", Modifier.weight(1f, fill = false).widthIn(min = 48.dp, max = 130.dp)) { openSection(CrateTab.SMART) }
+        } else {
+            LedgePlaque("More", Modifier.weight(1f, fill = false).widthIn(min = 46.dp, max = 100.dp)) {
+                val more = listOf(CrateTab.RECENT, CrateTab.PLAYLISTS, CrateTab.SMART)
+                ui.choice = ChoiceRequest("More", more.map { it.label }, -1) { i -> more.getOrNull(i)?.let { openSection(it) } }
+            }
+        }
+    }
+}
+
+/** A brass plaque with engraved lettering, tall enough to tap. */
+@Composable
+private fun LedgePlaque(text: String, modifier: Modifier, onClick: () -> Unit) {
+    val skin = LocalSkin.current
+    val view = LocalView.current
+    val pal = skin.spec.palette
+    val shape = RoundedCornerShape(3.dp)
+    Box(
+        modifier
+            .heightIn(min = 44.dp)
+            .shadow(4.dp, shape)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(lerp(pal.accentBright, Color.White, 0.16f), pal.accent, lerp(pal.accent, Color.Black, 0.4f))))
+            .tap {
+                view.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
+                SoundFx.play(SoundFx.Kind.CLICK)
+                onClick()
+            }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = Color(0xFF2B1E0A),
+            fontFamily = skin.display,
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(shadow = Shadow(Color.White.copy(alpha = 0.45f), Offset(0f, 1.2f), 0f)),
+        )
     }
 }

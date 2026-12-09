@@ -194,16 +194,60 @@ class UiState {
 
     // ---------- end v0.7 (A) ----------
 
+    // ---------- v0.8: browsing (the record is the only door to the music) ----------
+
+    /**
+     * The open section of the browse screen ([crateTab]): the card grown into its page (Music cards), the
+     * directory panel (Record crate, The wall). False shows the overview (the carousel, the crate, the wall).
+     */
+    var browsePage by mutableStateOf(false)
+
+    /** The "Hi-res only" filter of the browse screen's albums, artists and songs. */
+    var browseHiRes by mutableStateOf(false)
+
+    /** Where the last tapped sleeve or frame was on screen, for the sleeve pull and the lifted frame (Rect.Zero: unknown). */
+    var pullFrom: androidx.compose.ui.geometry.Rect = androidx.compose.ui.geometry.Rect.Zero
+
+    /** The wall was opened straight to one list's liner notes (from the browse screen); closing them closes the wall. */
+    var wallDirect by mutableStateOf(false)
+
+    /** Opens a playlist's or smart list's liner notes (the v0.7 listening-room view) over the browse screen. */
+    fun openList(dest: CrateDest, from: androidx.compose.ui.geometry.Rect = androidx.compose.ui.geometry.Rect.Zero) {
+        pullFrom = from
+        wallDirect = true
+        wallDest = dest
+        wallOpen = true
+    }
+
+    // ---------- end v0.8 ----------
+
     val anyOpen: Boolean
         get() = samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
             eqScreen != null || mixtape != null || smartEdit != null || galleryOpen || outputOpen || searchOpen ||
             lyricsOpen || queueOpen || crateOpen || rearOpen || lightsDown || eggOpen || lookOpen || importResults != null ||
             wallOpen
 
+    /**
+     * Opens the browse screen in the active style (v0.8; it replaced the crate sheet), deep-linked to [tab] and
+     * [dest] when given; [origin] is the screen point it grows from (the record box).
+     */
     fun openCrate(tab: CrateTab? = null, dest: CrateDest? = null, origin: androidx.compose.ui.geometry.Offset? = null) {
         if (tab != null) crateTab = tab
         crateStack = if (dest != null) listOf(dest) else emptyList()
-        crateOrigin = origin
+        if (dest is CrateDest.AlbumAt) pullFrom = androidx.compose.ui.geometry.Rect.Zero
+        browsePage = tab != null && dest !is CrateDest.AlbumAt
+        if (!crateOpen) crateOrigin = origin
+        // The lyrics belong to the room under the browse screen; Back should close the browse screen first.
+        lyricsOpen = false
+        // "Go to album / artist / folder" from the queue's or search's song menu: those overlays sit above the
+        // browse screen and would hide the destination.
+        queueOpen = false
+        searchOpen = false
+        // A link from the listening room (a song's "Go to album") leaves the wall for the browse screen.
+        if (wallOpen) {
+            wallDirect = false
+            wallOpen = false
+        }
         crateOpen = true
     }
 
@@ -250,7 +294,13 @@ class UiState {
             eqScreen != null -> eqScreen = null
             mixtape != null -> mixtape = null
             smartEdit != null -> smartEdit = null
-            wallOpen && wallDest != null -> wallDest = null
+            wallOpen && wallDest != null -> {
+                wallDest = null
+                if (wallDirect) {
+                    wallDirect = false
+                    wallOpen = false
+                }
+            }
             wallOpen -> wallOpen = false
             galleryOpen -> galleryOpen = false
             outputOpen -> outputOpen = false
@@ -258,6 +308,7 @@ class UiState {
             lyricsOpen -> lyricsOpen = false
             queueOpen -> queueOpen = false
             crateOpen && crateStack.isNotEmpty() -> crateStack = crateStack.dropLast(1)
+            crateOpen && browsePage -> browsePage = false
             crateOpen -> crateOpen = false
             rearOpen && settingsPage != null -> settingsPage = null
             rearOpen -> rearOpen = false

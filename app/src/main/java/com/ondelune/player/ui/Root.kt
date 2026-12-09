@@ -426,7 +426,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         PanelTheme {
             if (!ui.rearOpen && !lookShown) CoachMarks(compact, enabled = !onboarding && !showIntro && state.library != null)
 
-            CrateSheet(state)
+            BrowseScreen(state) // v0.8: the record is the only door to the music (was CrateSheet)
             QueueDrawer(state)
             SearchOverlay(state)
             EggOverlay(state)

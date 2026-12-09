@@ -22,9 +22,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1522029
+      "sizeBytes": 1827213
     },
     {
       "id": "studio",
@@ -48,9 +52,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1969358
+      "sizeBytes": 2631580
     },
     {
       "id": "gramophone",
@@ -74,9 +82,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2581050
+      "sizeBytes": 3164794
     },
     {
       "id": "salon",
@@ -98,9 +110,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2110961
+      "sizeBytes": 2452305
     },
     {
       "id": "kissa",
@@ -122,9 +138,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 1910529
+      "sizeBytes": 2253935
     },
     {
       "id": "study",
@@ -146,9 +166,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2337990
+      "sizeBytes": 2935803
     },
     {
       "id": "noir",
@@ -170,9 +194,13 @@
         "night_full.webp",
         "night_close.webp",
         "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2175945
+      "sizeBytes": 2747532
     }
   ]
 }

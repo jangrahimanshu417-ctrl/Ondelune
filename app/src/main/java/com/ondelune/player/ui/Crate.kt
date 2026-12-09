@@ -1,23 +1,12 @@
 package com.ondelune.player.ui
 
-import android.os.SystemClock
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,258 +16,413 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.Album
 import com.ondelune.player.library.FolderNode
 import com.ondelune.player.library.Library
 import com.ondelune.player.library.Track
+import com.ondelune.player.store.Playlist
+import com.ondelune.player.store.SmartEngine
+import com.ondelune.player.store.SmartList
 import com.ondelune.player.store.Store
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
-/** The browse "crate": a dark glass sheet with letter-spaced tabs. Fades back after a few idle seconds. */
-@Composable
-fun CrateSheet(state: AppState) {
-    val ui = state.ui
-    val skin = LocalSkin.current
-    val open = ui.crateOpen
-    val touch = remember { longArrayOf(0L) }
-    // v0.7: the "Hi-res only" filter over Albums, Artists and Songs (Track.isHiRes()).
-    var hiResOnly by remember { mutableStateOf(false) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(open) {
-        if (open) {
-            touch[0] = SystemClock.uptimeMillis()
-            while (ui.crateOpen) {
-                delay(500)
-                val busy = ui.menu != null || ui.addToPlaylist != null || ui.choice != null || ui.trackInfo != null ||
-                    ui.searchOpen || ui.mixtape != null || ui.smartEdit != null || ui.rearOpen || ui.queueOpen || ui.galleryOpen ||
-                    ui.importResults != null || ui.wallOpen
-                // A system picker (playlist import or export) puts the app in the background; do not close under it.
-                val away = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                if (busy || away) touch[0] = SystemClock.uptimeMillis()
-                if (SystemClock.uptimeMillis() - touch[0] > 6000) ui.crateOpen = false
-            }
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // When the crate is opened from the record box it grows out of the box; otherwise it slides up.
-        val origin = ui.crateOrigin
-        val sheetW = minOf(maxWidth, 900.dp)
-        val sheetH = maxHeight * 0.86f
-        val dens = LocalDensity.current
-        val pivot = if (origin == null) {
-            TransformOrigin.Center
-        } else {
-            val leftPx = with(dens) { ((maxWidth - sheetW) / 2).toPx() }
-            val topPx = with(dens) { (maxHeight - sheetH).toPx() }
-            val wPx = with(dens) { sheetW.toPx() }.coerceAtLeast(1f)
-            val hPx = with(dens) { sheetH.toPx() }.coerceAtLeast(1f)
-            TransformOrigin((origin.x - leftPx) / wPx, (origin.y - topPx) / hPx)
-        }
-        val enter = if (origin != null) {
-            scaleIn(spring(dampingRatio = 0.86f, stiffness = 340f), initialScale = 0.08f, transformOrigin = pivot) + fadeIn(tween(240))
-        } else {
-            slideInVertically(tween(420)) { it / 2 } + fadeIn(tween(320))
-        }
-        val exit = if (origin != null) {
-            scaleOut(tween(420), targetScale = 0.08f, transformOrigin = pivot) + fadeOut(tween(380))
-        } else {
-            slideOutVertically(tween(700)) { it / 3 } + fadeOut(tween(700))
-        }
-        AnimatedVisibility(open, enter = fadeIn(tween(300)), exit = fadeOut(tween(600))) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .pointerInput(Unit) { detectTapGestures { ui.crateOpen = false } },
-            )
-        }
-        AnimatedVisibility(
-            open,
-            enter = enter,
-            exit = exit,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Column(
-                Modifier
-                    .widthIn(max = 900.dp)
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.86f)
-                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xF0151926), Color(0xF8070910))))
-                    .border(1.dp, skin.accent.copy(alpha = 0.2f), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                                touch[0] = SystemClock.uptimeMillis()
-                            }
-                        }
-                    }
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .navigationBarsPadding(),
-            ) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 10.dp)
-                        .size(width = 38.dp, height = 3.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(skin.accent.copy(alpha = 0.45f)),
-                )
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(CrateTab.entries.toList()) { tab ->
-                            val sel = tab == ui.crateTab && ui.crateStack.isEmpty()
-                            Column(
-                                Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .tap {
-                                        if (tab == CrateTab.PLAYLISTS || tab == CrateTab.SMART) {
-                                            // v0.7: playlists and smart lists hang on the listening-room wall.
-                                            ui.crateOpen = false
-                                            ui.wallOpen = true
-                                        } else {
-                                            ui.crateTab = tab
-                                            ui.crateStack = emptyList()
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                SmallCaps(tab.label, if (sel) skin.accentBright else skin.textDim, size = 11.sp, spacing = 2.8.sp)
-                                Spacer(Modifier.height(4.dp))
-                                Box(Modifier.size(width = 18.dp, height = 1.dp).background(if (sel) skin.accent else Color.Transparent))
-                            }
-                        }
-                        item {
-                            Box(
-                                Modifier
-                                    .padding(start = 6.dp, top = 4.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .border(1.dp, skin.accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                    .tap {
-                                        ui.crateOpen = false
-                                        ui.rearOpen = true
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                            ) {
-                                SmallCaps("Settings", skin.accent, size = 10.sp)
-                            }
-                        }
-                    }
-                    GlyphIcon(Glyph.QUEUE, skin.accentBright, 18.dp) { ui.queueOpen = true }
-                    GlyphIcon(Glyph.SEARCH, skin.accentBright, 20.dp) { ui.searchOpen = true }
-                }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    val lib = state.library
-                    if (lib == null || lib.isEmpty) {
-                        EmptyCrate(lib == null)
-                    } else {
-                        val dest = ui.crateStack.lastOrNull()
-                        if (dest != null) {
-                            CrateDetail(state, lib, dest)
-                        } else {
-                            val filtered = ui.crateTab == CrateTab.ALBUMS || ui.crateTab == CrateTab.ARTISTS || ui.crateTab == CrateTab.SONGS
-                            Column(Modifier.fillMaxSize()) {
-                                if (filtered) {
-                                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Chip("Hi-res only", hiResOnly) { hiResOnly = !hiResOnly }
-                                    }
-                                }
-                                Box(Modifier.fillMaxWidth().weight(1f)) {
-                                    when (ui.crateTab) {
-                                        CrateTab.ALBUMS -> AlbumsGrid(
-                                            state,
-                                            if (hiResOnly) lib.albums.filter { a -> a.tracks.any { it.isHiRes() } } else lib.albums,
-                                            header = null,
-                                        )
-                                        CrateTab.ARTISTS -> ArtistsList(state, lib, hiResOnly)
-                                        CrateTab.GENRES -> GenresGrid(state, lib)
-                                        CrateTab.FOLDERS -> FolderBrowser(state, lib, "")
-                                        CrateTab.SONGS -> SongsList(state, lib, hiResOnly)
-                                        CrateTab.RECENT -> RecentShelves(state, lib)
-                                        CrateTab.PLAYLISTS, CrateTab.SMART -> WallDoor(state, null)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+/*
+ * v0.8: the browse sections' contents, shared by the three browse styles: a Music card's page, the crate's
+ * directory card and the wall's directory panel. (Until v0.7 this file held the glass crate sheet.)
+ * Albums open with the sleeve pull (Browse.kt); playlists and smart lists open their liner notes on the
+ * listening-room wall (PlaylistWall.kt); a long press anywhere opens the usual item menu (Menus.kt).
+ */
 
-@Composable
-private fun EmptyCrate(loading: Boolean) {
-    val skin = LocalSkin.current
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(
-            if (loading) "Gathering your records…" else "The crate is empty for now. Add music to the phone, or choose other folders in Settings → Library.",
-            color = skin.textDim,
-            fontFamily = skin.displayItalic,
-            fontStyle = FontStyle.Italic,
-            fontSize = 17.sp,
-        )
-    }
-}
+/** The browse sections in carousel order (Music cards) and label order (the crate's strip, the cards' tab row). */
+internal val BROWSE_SECTIONS: List<CrateTab> = listOf(
+    CrateTab.RECENT, CrateTab.ARTISTS, CrateTab.ALBUMS, CrateTab.PLAYLISTS,
+    CrateTab.SONGS, CrateTab.GENRES, CrateTab.FOLDERS, CrateTab.SMART,
+)
 
 fun albumContext(album: Album): PlayContext = PlayContext(PlayContext.ALBUM, album.id.toString(), album.title)
 
-private fun push(state: AppState, dest: CrateDest) {
+internal fun browsePush(state: AppState, dest: CrateDest) {
     state.ui.crateStack = state.ui.crateStack + dest
 }
 
-private fun playAndClose(state: AppState, tracks: List<Track>, start: Int = 0, context: PlayContext? = null) {
+/** The sleeve pull of [album], from the sleeve's place on screen ([from]; Rect.Zero when unknown). */
+internal fun openAlbum(state: AppState, album: Album, from: Rect) {
+    state.ui.pullFrom = from
+    browsePush(state, CrateDest.AlbumAt(album.id))
+}
+
+/** What the section shows under a sleeve pull: the last destination that is not an album. */
+internal fun detailDest(stack: List<CrateDest>): CrateDest? = stack.lastOrNull { it !is CrateDest.AlbumAt }
+
+internal fun playAndClose(state: AppState, tracks: List<Track>, start: Int = 0, context: PlayContext? = null) {
+    if (tracks.isEmpty()) return
     SoundFx.play(SoundFx.Kind.SLIDE)
     state.play(tracks, start, context)
     state.ui.crateOpen = false
 }
 
+internal fun sectionCountLabel(tab: CrateTab, lib: Library?): String {
+    if (lib == null) return "Gathering…"
+    fun n(k: Int, one: String, many: String): String = "${"%,d".format(k)} ${if (k == 1) one else many}"
+    return when (tab) {
+        CrateTab.ALBUMS -> n(lib.albums.size, "album", "albums")
+        CrateTab.ARTISTS -> n(lib.artists.size, "artist", "artists")
+        CrateTab.GENRES -> n(lib.genres.size, "genre", "genres")
+        CrateTab.FOLDERS -> n(lib.folderRoot.children.size, "folder", "folders")
+        CrateTab.SONGS -> n(lib.tracks.size, "song", "songs")
+        CrateTab.RECENT -> n(lib.recentlyAdded.size.coerceAtMost(60), "new record", "new records")
+        CrateTab.PLAYLISTS -> n(Store.playlists().size, "playlist", "playlists")
+        CrateTab.SMART -> n(Store.smartLists().size + SmartEngine.presets.size + SmartEngine.moodLists.size, "smart list", "smart lists")
+    }
+}
+
+/** Albums of the recently played songs, newest first; the recently added records when nothing was played yet. */
+internal fun recentAlbums(lib: Library): List<Album> {
+    val seen = HashSet<Long>()
+    val out = ArrayList<Album>()
+    val played = Store.allStats().entries.filter { it.value.lastPlayed > 0 }.sortedByDescending { it.value.lastPlayed }
+    for (e in played) {
+        val t = lib.byId[e.key] ?: continue
+        if (seen.add(t.albumId)) lib.albumById[t.albumId]?.let { out += it }
+        if (out.size >= 40) break
+    }
+    return if (out.isEmpty()) lib.recentlyAdded else out
+}
+
+/** A playlist's long-press menu (play, queue, mixtape); cover, export and delete live on the listening-room wall. */
+internal fun playlistMenu(state: AppState, p: Playlist) {
+    val lib = state.library ?: return
+    val ui = state.ui
+    val tracks = p.trackIds.mapNotNull { lib.byId[it] }
+    val labels = listOf("Play", "Shuffle", "Add to the queue", "Rename or reorder…", "Cover, export, delete… (the listening room)")
+    fun pick(i: Int) {
+        if (i == 0) {
+            playAndClose(state, tracks, 0, playlistContext(p))
+        } else if (i == 1) {
+            playAndClose(state, tracks.shuffled(), 0, playlistContext(p))
+        } else if (i == 2) {
+            state.enqueue(tracks)
+        } else if (i == 3) {
+            ui.mixtape = p.id
+        } else if (i == 4) {
+            ui.wallDirect = false
+            ui.wallOpen = true
+        }
+    }
+    ui.choice = ChoiceRequest(p.name, labels, -1) { i -> pick(i) }
+}
+
+/** The long-press menu of an artist, a genre or a folder: the album menu's actions for all its songs. */
+internal fun groupMenu(state: AppState, title: String, tracks: List<Track>) {
+    if (tracks.isEmpty()) return
+    val ui = state.ui
+    fun pick(i: Int) {
+        if (i == 0) {
+            playAndClose(state, tracks)
+        } else if (i == 1) {
+            playAndClose(state, tracks.shuffled())
+        } else if (i == 2) {
+            state.playNext(tracks)
+        } else if (i == 3) {
+            state.enqueue(tracks)
+        } else if (i == 4) {
+            ui.addToPlaylist = tracks.map { it.id }
+        }
+    }
+    ui.choice = ChoiceRequest(title, listOf("Play", "Shuffle", "Play next", "Add to the queue", "Add to playlist…"), -1) { i -> pick(i) }
+}
+
+/** A smart list's long-press menu: play, shuffle, edit (a copy of a ready-made one) and delete. */
+internal fun smartMenu(state: AppState, s: SmartList, scope: CoroutineScope) {
+    val lib = state.library ?: return
+    val ui = state.ui
+    val labels = ArrayList<String>()
+    labels += "Play"
+    labels += "Shuffle"
+    labels += if (s.preset) "Edit a copy" else "Edit the rules"
+    if (!s.preset) labels += "Delete"
+    fun confirmDelete(k: Int) {
+        if (k == 0) Store.deleteSmartList(s.id)
+    }
+    fun play(shuffle: Boolean) {
+        scope.launch {
+            val tracks = withContext(Dispatchers.Default) {
+                runCatching { SmartEngine.evaluate(s, lib, Store.favourites(), Store.allStats()) }.getOrDefault(emptyList())
+            }
+            if (tracks.isEmpty()) state.toast("Nothing to play here yet") else playAndClose(state, if (shuffle) tracks.shuffled() else tracks, 0, smartContext(s))
+        }
+    }
+    fun pick(i: Int) {
+        if (i == 0) {
+            play(false)
+        } else if (i == 1) {
+            play(true)
+        } else if (i == 2) {
+            ui.smartEdit = if (s.preset) s.copy(id = UUID.randomUUID().toString(), name = s.name + " (mine)", preset = false) else s
+        } else if (i == 3) {
+            ui.choice = ChoiceRequest("Delete “${s.name}”?", listOf("Delete", "Keep it"), 1) { k -> confirmDelete(k) }
+        }
+    }
+    ui.choice = ChoiceRequest(s.name.ifBlank { "Untitled" }, labels, -1) { i -> pick(i) }
+}
+
+// ---------------------------------------------------------------- Shared pieces
+
+@Composable
+internal fun BrowseEmpty(loading: Boolean, look: SettingsLook, modifier: Modifier = Modifier) {
+    val skin = LocalSkin.current
+    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(
+            if (loading) "Gathering your records…" else "The crate is empty for now. Add music to the phone, or choose other folders in Settings → Library.",
+            color = look.inkDim,
+            fontFamily = skin.displayItalic,
+            fontStyle = FontStyle.Italic,
+            fontSize = 17.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun QuietLine(text: String, look: SettingsLook) {
+    val skin = LocalSkin.current
+    Text(
+        text,
+        color = look.inkDim,
+        fontFamily = skin.displayItalic,
+        fontStyle = FontStyle.Italic,
+        fontSize = 16.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun HiResChipRow(state: AppState) {
+    val ui = state.ui
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+        Chip("Hi-res only", ui.browseHiRes) { ui.browseHiRes = !ui.browseHiRes }
+    }
+}
+
+/** A small-caps heading between two fine gold rules. */
+@Composable
+private fun SectionRule(text: String, look: SettingsLook) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Hairline(look.gold.copy(alpha = 0.5f)) }
+        SmallCaps(text, look.goldBright, Modifier.padding(horizontal = 12.dp), size = 10.sp, spacing = 3.sp)
+        Box(Modifier.weight(1f)) { Hairline(look.gold.copy(alpha = 0.5f)) }
+    }
+}
+
+/** The header of an artist, a genre or a folder: the name in the display serif, a line, Play and Shuffle. */
+@Composable
+private fun GroupHeader(title: String, subtitle: String, tracks: List<Track>, state: AppState, look: SettingsLook, context: PlayContext? = null) {
+    val skin = LocalSkin.current
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = look.ink, fontFamily = skin.display, fontSize = 28.sp, lineHeight = 32.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(subtitle, color = look.gold, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BrassPlaque("Play", enabled = tracks.isNotEmpty(), compact = true) { playAndClose(state, tracks, 0, context) }
+            BrassPlaque("Shuffle", enabled = tracks.size > 1, compact = true) { playAndClose(state, tracks.shuffled(), 0, context) }
+        }
+    }
+}
+
+/** A line of the engraved directory: the name in the serif, dotted leaders, and a small count at the right. */
+@Composable
+internal fun DirRow(
+    name: String,
+    trailing: String,
+    look: SettingsLook,
+    leading: (@Composable () -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
+    onTap: () -> Unit,
+) {
+    val skin = LocalSkin.current
+    val textW = remember { mutableFloatStateOf(0f) }
+    val press = if (onLongPress != null) Modifier.tapAndHold(onTap, onLongPress) else Modifier.tap(onTap)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .then(press)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(12.dp))
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 36.dp)
+                    .drawBehind {
+                        val step = 4.dp.toPx()
+                        val dot = 0.7.dp.toPx()
+                        val y = size.height / 2f + 6.dp.toPx()
+                        var x = textW.floatValue + 6.dp.toPx()
+                        val end = size.width - 4.dp.toPx()
+                        while (x < end) {
+                            drawCircle(look.gold, dot, Offset(x, y), alpha = 0.55f)
+                            x += step
+                        }
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    name,
+                    color = look.ink,
+                    fontFamily = skin.display,
+                    fontSize = 19.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { textW.floatValue = it.size.width.toFloat() },
+                    modifier = Modifier.padding(end = 18.dp),
+                )
+            }
+            Text(trailing.uppercase(), color = look.inkDim, fontFamily = skin.body, fontSize = 9.sp, letterSpacing = 1.6.sp, maxLines = 1)
+        }
+        Hairline(look.gold.copy(alpha = 0.22f))
+    }
+}
+
+/** "Title · Artist ........ HR 4:12" on the dark directory: serif, dotted leaders, the hi-res badge and the time. */
+@Composable
+internal fun SongLine(t: Track, look: SettingsLook, onTap: () -> Unit, onLongPress: () -> Unit) {
+    val skin = LocalSkin.current
+    val textW = remember { mutableFloatStateOf(0f) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .tapAndHold(onTap, onLongPress)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .drawBehind {
+                    val step = 4.dp.toPx()
+                    val dot = 0.7.dp.toPx()
+                    val y = size.height / 2f + 6.dp.toPx()
+                    var x = textW.floatValue + 6.dp.toPx()
+                    val end = size.width - 2.dp.toPx()
+                    while (x < end) {
+                        drawCircle(look.gold, dot, Offset(x, y), alpha = 0.5f)
+                        x += step
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                "${t.title} · ${t.artist}",
+                color = look.ink,
+                fontFamily = skin.display,
+                fontSize = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { textW.floatValue = it.size.width.toFloat() },
+                modifier = Modifier.padding(end = 18.dp),
+            )
+        }
+        HiResBadge(t, small = true)
+        Spacer(Modifier.width(6.dp))
+        Text(formatTime(t.durationMs), color = look.inkDim, fontFamily = skin.body, fontSize = 12.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+    }
+}
+
+/** An album sleeve in a thin gold frame, its title in a thin serif below; tap for the sleeve pull, hold for the menu. */
+@Composable
+internal fun SleeveTile(state: AppState, album: Album, look: SettingsLook, modifier: Modifier = Modifier) {
+    val skin = LocalSkin.current
+    val view = LocalView.current
+    val bounds = remember { arrayOf(Rect.Zero) }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+                .tapAndHold(
+                    onTap = {
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        openAlbum(state, album, bounds[0])
+                    },
+                    onLongPress = {
+                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        state.ui.menu = MenuTarget(null, album)
+                    },
+                )
+                .border(0.8.dp, look.gold.copy(alpha = 0.75f))
+                .padding(3.dp),
+        ) {
+            ArtSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxSize(), corner = 0.dp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(album.title, color = look.ink, fontFamily = skin.display, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(
+            album.artist,
+            color = look.inkDim,
+            fontFamily = skin.displayItalic,
+            fontStyle = FontStyle.Italic,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Kept for search results: a plain album tile (art, title, artist). */
 @Composable
 fun AlbumTile(album: Album, modifier: Modifier = Modifier, onTap: () -> Unit, onLongPress: () -> Unit) {
     val skin = LocalSkin.current
@@ -290,105 +434,130 @@ fun AlbumTile(album: Album, modifier: Modifier = Modifier, onTap: () -> Unit, on
     }
 }
 
-@Composable
-private fun AlbumsGrid(state: AppState, albums: List<Album>, header: (@Composable () -> Unit)?) {
-    val view = LocalView.current
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(124.dp),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        if (header != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) { header() }
-        }
-        items(albums, key = { it.id }) { album ->
-            AlbumTile(
-                album,
-                onTap = {
-                    view.haptic(HapticFeedbackConstants.CONFIRM)
-                    playAndClose(state, album.tracks, 0, albumContext(album))
-                },
-                onLongPress = {
-                    view.haptic(HapticFeedbackConstants.LONG_PRESS)
-                    state.ui.menu = MenuTarget(null, album)
-                },
-            )
-        }
-    }
-}
+// ---------------------------------------------------------------- The section bodies
 
+/**
+ * One browse section's contents for [tab], or the destination [dest] inside it (an artist's, a genre's or a
+ * folder's records). [columns] is the album grid's width: 2 on phones, 3–4 unfolded.
+ */
 @Composable
-private fun ArtistsList(state: AppState, lib: Library, hiResOnly: Boolean) {
-    val skin = LocalSkin.current
-    val artists = remember(lib, hiResOnly) { if (hiResOnly) lib.artists.filter { a -> a.tracks.any { it.isHiRes() } } else lib.artists }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
-        items(artists, key = { it.name }) { artist ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .tap { push(state, CrateDest.ArtistAt(artist.name)) }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(width = 74.dp, height = 50.dp)) {
-                    artist.albums.take(3).forEachIndexed { i, a ->
-                        ArtSleeve(a.id, a.tracks.firstOrNull(), a.title, Modifier.offset(x = (i * 12).dp).size(50.dp))
+internal fun SectionBody(state: AppState, lib: Library, tab: CrateTab, dest: CrateDest?, look: SettingsLook, columns: Int, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        when (dest) {
+            is CrateDest.ArtistAt -> {
+                val a = lib.artistByName[dest.name]
+                if (a == null) {
+                    QuietLine("This artist is no longer in the library.", look)
+                } else {
+                    AlbumsBody(state, a.albums, look, columns, chip = false) {
+                        GroupHeader(a.name, "${a.albums.size} record${if (a.albums.size == 1) "" else "s"} · ${a.tracks.size} songs", a.tracks, state, look)
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(artist.name, color = skin.text, fontFamily = skin.display, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${artist.albums.size} record${if (artist.albums.size == 1) "" else "s"} · ${artist.tracks.size} songs",
-                        color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body,
-                    )
+            }
+            is CrateDest.GenreAt -> {
+                val g = lib.genres.firstOrNull { it.name == dest.name }
+                if (g == null) {
+                    QuietLine("No records under this genre any more.", look)
+                } else {
+                    AlbumsBody(state, g.albums, look, columns, chip = false) {
+                        GroupHeader(g.name, "${g.albums.size} record${if (g.albums.size == 1) "" else "s"} · ${g.tracks.size} songs", g.tracks, state, look)
+                    }
                 }
+            }
+            is CrateDest.FolderAt -> FoldersBody(state, lib, dest.path, look)
+            else -> when (tab) {
+                CrateTab.ALBUMS -> {
+                    val hi = state.ui.browseHiRes
+                    val albums = remember(lib, hi) { if (hi) lib.albums.filter { a -> a.tracks.any { it.isHiRes() } } else lib.albums }
+                    AlbumsBody(state, albums, look, columns, chip = true, header = null)
+                }
+                CrateTab.ARTISTS -> ArtistsBody(state, lib, look)
+                CrateTab.GENRES -> GenresBody(state, lib, look)
+                CrateTab.FOLDERS -> FoldersBody(state, lib, "", look)
+                CrateTab.SONGS -> SongsBody(state, lib, look)
+                CrateTab.RECENT -> RecentBody(state, lib, look, columns)
+                CrateTab.PLAYLISTS -> PlaylistsBody(state, lib, look, columns)
+                CrateTab.SMART -> SmartBody(state, look)
             }
         }
     }
 }
 
 @Composable
-private fun GenresGrid(state: AppState, lib: Library) {
-    val skin = LocalSkin.current
-    if (lib.genres.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text("Your files carry no genre tags yet.", color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp)
-        }
-        return
-    }
+internal fun AlbumsBody(
+    state: AppState,
+    albums: List<Album>,
+    look: SettingsLook,
+    columns: Int,
+    chip: Boolean,
+    header: (@Composable () -> Unit)?,
+) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        columns = GridCells.Fixed(columns.coerceAtLeast(1)),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(lib.genres, key = { it.name }) { g ->
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF2B1D12), Color(0xFF140D08))))
-                    .border(1.dp, skin.accent.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                    .tap { push(state, CrateDest.GenreAt(g.name)) }
-                    .padding(12.dp),
+        if (header != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        }
+        if (chip) {
+            item(span = { GridItemSpan(maxLineSpan) }) { HiResChipRow(state) }
+        }
+        if (albums.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { QuietLine("No records here.", look) }
+        }
+        items(albums, key = { it.id }) { album ->
+            SleeveTile(state, album, look)
+        }
+    }
+}
+
+@Composable
+private fun ArtistsBody(state: AppState, lib: Library, look: SettingsLook) {
+    val hi = state.ui.browseHiRes
+    val artists = remember(lib, hi) { if (hi) lib.artists.filter { a -> a.tracks.any { it.isHiRes() } } else lib.artists }
+    val view = LocalView.current
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
+        item(key = "chip") { HiResChipRow(state) }
+        items(artists, key = { "a:" + it.name }) { artist ->
+            DirRow(
+                artist.name,
+                "${artist.albums.size} record${if (artist.albums.size == 1) "" else "s"}",
+                look,
+                onLongPress = {
+                    view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                    groupMenu(state, artist.name, artist.tracks)
+                },
             ) {
-                Box(Modifier.fillMaxWidth().height(60.dp)) {
-                    g.albums.take(4).forEachIndexed { i, a ->
-                        ArtSleeve(
-                            a.id, a.tracks.firstOrNull(), a.title,
-                            Modifier
-                                .offset(x = (i * 22).dp, y = (i % 2 * 4).dp)
-                                .size(52.dp)
-                                .graphicsLayer { rotationZ = (i - 1.5f) * 3f },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(g.name, color = skin.text, fontFamily = skin.display, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${g.tracks.size} songs", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
+                view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                browsePush(state, CrateDest.ArtistAt(artist.name))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenresBody(state: AppState, lib: Library, look: SettingsLook) {
+    val view = LocalView.current
+    if (lib.genres.isEmpty()) {
+        QuietLine("Your files carry no genre tags yet.", look)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
+        items(lib.genres, key = { "g:" + it.name }) { g ->
+            DirRow(
+                g.name,
+                "${g.tracks.size} songs",
+                look,
+                onLongPress = {
+                    view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                    groupMenu(state, g.name, g.tracks)
+                },
+            ) {
+                view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                browsePush(state, CrateDest.GenreAt(g.name))
             }
         }
     }
@@ -399,16 +568,35 @@ private fun collectTracks(node: FolderNode, out: MutableList<Track>) {
     for (child in node.children.values) collectTracks(child, out)
 }
 
+/** Every song under a folder, in folder and track order. */
+internal fun folderTracks(node: FolderNode): List<Track> {
+    val all = ArrayList<Track>()
+    collectTracks(node, all)
+    return all.sortedWith(compareBy({ it.folder }, { it.trackNo }))
+}
+
+/** The records (albums) of the songs under a folder, in the library's order. */
+internal fun folderAlbums(lib: Library, node: FolderNode): List<Album> {
+    val ids = HashSet<Long>()
+    val all = ArrayList<Track>()
+    collectTracks(node, all)
+    for (t in all) ids += t.albumId
+    return lib.albums.filter { it.id in ids }
+}
+
 @Composable
-private fun FolderBrowser(state: AppState, lib: Library, path: String) {
+private fun FoldersBody(state: AppState, lib: Library, path: String, look: SettingsLook) {
     val skin = LocalSkin.current
+    val view = LocalView.current
     val node = lib.folderByPath[path] ?: lib.folderRoot
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+    val children = remember(node) { node.children.values.toList() }
+    val tracks = remember(node) { node.tracks.sortedBy { it.trackNo } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
+        item(key = "crumb") {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (path.isEmpty()) "All folders" else path.replace("/", "  ›  "),
-                    color = skin.accent,
+                    color = look.gold,
                     fontFamily = skin.body,
                     fontSize = 12.sp,
                     letterSpacing = 1.sp,
@@ -416,42 +604,41 @@ private fun FolderBrowser(state: AppState, lib: Library, path: String) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                GoldButton("Play folder") {
-                    val all = ArrayList<Track>()
-                    collectTracks(node, all)
-                    playAndClose(state, all.sortedWith(compareBy({ it.folder }, { it.trackNo })))
-                }
+                BrassPlaque("Play folder", compact = true) { playAndClose(state, folderTracks(node)) }
             }
         }
-        items(node.children.values.toList(), key = { "f:" + it.path }) { child ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .tap { push(state, CrateDest.FolderAt(child.path)) }
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        items(children, key = { "f:" + it.path }) { child ->
+            DirRow(
+                child.name,
+                "${child.totalCount}",
+                look,
+                leading = { GlyphIcon(Glyph.FOLDER, look.gold, 22.dp) },
+                onLongPress = {
+                    view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                    groupMenu(state, child.name, folderTracks(child))
+                },
             ) {
-                GlyphIcon(Glyph.FOLDER, skin.accent, 22.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(child.name, color = skin.text, fontFamily = skin.display, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${child.totalCount}", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
+                view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                browsePush(state, CrateDest.FolderAt(child.path))
             }
         }
-        val tracks = node.tracks.sortedBy { it.trackNo }
         itemsIndexed(tracks, key = { _, t -> "t:" + t.id }) { i, t ->
-            TrackRow(t, onClick = { playAndClose(state, tracks, i) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
+            SongLine(t, look, onTap = { playAndClose(state, tracks, i) }, onLongPress = {
+                view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                state.ui.menu = MenuTarget(t, null)
+            })
         }
     }
 }
 
 @Composable
-private fun SongsList(state: AppState, lib: Library, hiResOnly: Boolean) {
-    val skin = LocalSkin.current
+private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val songs = remember(lib, hiResOnly) { if (hiResOnly) lib.songsAZ.filter { it.isHiRes() } else lib.songsAZ }
-    val letterIndex: Map<Char, Int> = remember(lib, hiResOnly, songs) {
-        if (!hiResOnly) {
+    val hi = state.ui.browseHiRes
+    val songs = remember(lib, hi) { if (hi) lib.songsAZ.filter { it.isHiRes() } else lib.songsAZ }
+    val letterIndex: Map<Char, Int> = remember(lib, hi, songs) {
+        if (!hi) {
             lib.letterIndex
         } else {
             val m = LinkedHashMap<Char, Int>()
@@ -464,10 +651,19 @@ private fun SongsList(state: AppState, lib: Library, hiResOnly: Boolean) {
     }
     val letters = remember(letterIndex) { letterIndex.keys.toList() }
     val view = LocalView.current
+    val skin = LocalSkin.current
     Row(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxHeight(), state = listState, contentPadding = PaddingValues(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxHeight(),
+            state = listState,
+            contentPadding = PaddingValues(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 40.dp),
+        ) {
+            item(key = "chip") { HiResChipRow(state) }
             itemsIndexed(songs, key = { _, t -> t.id }) { i, t ->
-                TrackRow(t, onClick = { playAndClose(state, songs, i) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
+                SongLine(t, look, onTap = { playAndClose(state, songs, i) }, onLongPress = {
+                    view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                    state.ui.menu = MenuTarget(t, null)
+                })
             }
         }
         if (letters.size > 1) {
@@ -479,8 +675,9 @@ private fun SongsList(state: AppState, lib: Library, hiResOnly: Boolean) {
                     .pointerInput(letters, letterIndex) {
                         fun jump(y: Float) {
                             val i = ((y / size.height) * letters.size).toInt().coerceIn(0, letters.size - 1)
+                            // +1: the hi-res chip is the list's first item.
                             val idx = letterIndex[letters[i]] ?: return
-                            scope.launch { listState.scrollToItem(idx) }
+                            scope.launch { listState.scrollToItem(idx + 1) }
                             view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                         }
                         detectVerticalDragGestures(onDragStart = { jump(it.y) }) { change, _ ->
@@ -491,187 +688,168 @@ private fun SongsList(state: AppState, lib: Library, hiResOnly: Boolean) {
                     .pointerInput(letters, letterIndex) {
                         detectTapGestures { p ->
                             val i = ((p.y / size.height) * letters.size).toInt().coerceIn(0, letters.size - 1)
-                            letterIndex[letters[i]]?.let { idx -> scope.launch { listState.scrollToItem(idx) } }
+                            letterIndex[letters[i]]?.let { idx -> scope.launch { listState.scrollToItem(idx + 1) } }
                         }
                     },
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                letters.forEach { c -> Text(c.toString(), color = skin.accent, fontSize = 10.sp, fontFamily = skin.body) }
+                letters.forEach { c -> Text(c.toString(), color = look.gold, fontSize = 10.sp, fontFamily = skin.body) }
             }
         }
     }
 }
 
 @Composable
-private fun RecentShelves(state: AppState, lib: Library) {
-    val skin = LocalSkin.current
+private fun RecentBody(state: AppState, lib: Library, look: SettingsLook, columns: Int) {
+    val view = LocalView.current
     val storeVersion by Store.version.collectAsState()
     val played = remember(lib, storeVersion) {
         Store.allStats().entries.filter { it.value.lastPlayed > 0 }.sortedByDescending { it.value.lastPlayed }
-            .mapNotNull { lib.byId[it.key] }.take(40)
+            .mapNotNull { lib.byId[it.key] }.take(30)
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 10.dp)) {
-        item { ShelfTitle("Recently added") }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(lib.recentlyAdded, key = { it.id }) { a ->
-                    AlbumTile(a, Modifier.width(132.dp), onTap = { playAndClose(state, a.tracks, 0, albumContext(a)) }, onLongPress = { state.ui.menu = MenuTarget(null, a) })
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns.coerceAtLeast(1)),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) { SectionRule("Recently played", look) }
+        if (played.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { QuietLine("Records you play will gather here.", look) }
+        }
+        itemsIndexed(played, key = { _, t -> "p:" + t.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, t ->
+            SongLine(t, look, onTap = { playAndClose(state, played, i) }, onLongPress = {
+                view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                state.ui.menu = MenuTarget(t, null)
+            })
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) { SectionRule("Recently added", look) }
+        items(lib.recentlyAdded, key = { "a:" + it.id }) { album -> SleeveTile(state, album, look) }
+    }
+}
+
+@Composable
+private fun PlaylistsBody(state: AppState, lib: Library, look: SettingsLook, columns: Int) {
+    val skin = LocalSkin.current
+    val view = LocalView.current
+    val ui = state.ui
+    val storeVersion by Store.version.collectAsState()
+    val playlists = remember(storeVersion) { Store.playlists().sortedByDescending { it.createdAt } }
+    val importPlaylists = rememberPlaylistImporter(state)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns.coerceAtLeast(1)),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
+                BrassPlaque("Import…", compact = true) { importPlaylists() }
+                BrassPlaque("The listening room", compact = true) {
+                    ui.wallDirect = false
+                    ui.wallOpen = true
                 }
             }
         }
-        item { ShelfTitle("Recently played") }
-        if (played.isEmpty()) {
-            item {
-                Text(
-                    "Records you play will gather here.",
-                    color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp,
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                )
-            }
-        } else {
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(played, key = { _, t -> t.id }) { i, t ->
-                        Column(
-                            Modifier
-                                .width(120.dp)
-                                .tapAndHold({ playAndClose(state, played, i) }, { state.ui.menu = MenuTarget(t, null) }),
-                        ) {
-                            ArtSleeve(t.albumId, t, t.album, Modifier.size(120.dp))
-                            Spacer(Modifier.height(6.dp))
-                            Text(t.title, color = skin.text, fontFamily = skin.display, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.artist, color = skin.textDim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = skin.body)
-                        }
+        item(key = "new") {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .border(0.8.dp, look.gold.copy(alpha = 0.6f))
+                        .tap {
+                            view.haptic(HapticFeedbackConstants.CONFIRM)
+                            ui.mixtape = ""
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(28.dp)) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val r = size.minDimension / 2f
+                        drawLine(look.goldBright, c + Offset(-r, 0f), c + Offset(r, 0f), 2.dp.toPx(), StrokeCap.Round)
+                        drawLine(look.goldBright, c + Offset(0f, -r), c + Offset(0f, r), 2.dp.toPx(), StrokeCap.Round)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text("New playlist", color = look.ink, fontFamily = skin.display, fontSize = 15.sp, maxLines = 1)
+                Text("Build a mixtape", color = look.inkDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 12.sp, maxLines = 1)
             }
         }
-    }
-}
-
-@Composable
-private fun ShelfTitle(text: String) {
-    val skin = LocalSkin.current
-    Text(
-        text,
-        color = skin.text,
-        fontFamily = skin.displayItalic,
-        fontStyle = FontStyle.Italic,
-        fontSize = 20.sp,
-        modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 10.dp),
-    )
-}
-
-// ---------------------------------------------------------------- Detail pages
-
-@Composable
-private fun CrateDetail(state: AppState, lib: Library, dest: CrateDest) {
-    val skin = LocalSkin.current
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphIcon(Glyph.BACK, skin.accentBright, 18.dp) { state.ui.crateStack = state.ui.crateStack.dropLast(1) }
-            SmallCaps("Back", skin.textDim)
-        }
-        Box(Modifier.weight(1f)) {
-            when (dest) {
-                is CrateDest.AlbumAt -> lib.albumById[dest.id]?.let { AlbumDetail(state, it) }
-                is CrateDest.ArtistAt -> lib.artistByName[dest.name]?.let { ArtistDetail(state, it.name, it.albums, it.tracks) }
-                is CrateDest.GenreAt -> lib.genres.firstOrNull { it.name == dest.name }?.let { g ->
-                    AlbumsGrid(state, g.albums) { DetailHeader(g.name, "${g.albums.size} records · ${g.tracks.size} songs", g.tracks, state) }
+        items(playlists, key = { "p:" + it.id }) { p ->
+            val bounds = remember { arrayOf(Rect.Zero) }
+            val count = remember(p.trackIds, lib) { p.trackIds.count { lib.byId.containsKey(it) } }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+                        .tapAndHold(
+                            onTap = {
+                                view.haptic(HapticFeedbackConstants.CONFIRM)
+                                ui.openList(CrateDest.PlaylistAt(p.id), bounds[0])
+                            },
+                            onLongPress = {
+                                view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                                playlistMenu(state, p)
+                            },
+                        )
+                        .brassFrame(look, 5.dp),
+                ) {
+                    PlaylistCover(p, lib, Modifier.fillMaxSize())
                 }
-                is CrateDest.FolderAt -> FolderBrowser(state, lib, dest.path)
-                is CrateDest.PlaylistAt, is CrateDest.SmartAt -> WallDoor(state, dest)
+                Spacer(Modifier.height(8.dp))
+                Text(p.name, color = look.ink, fontFamily = skin.display, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("$count song${if (count == 1) "" else "s"}", color = look.inkDim, fontFamily = skin.body, fontSize = 11.sp, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun DetailHeader(
-    title: String,
-    subtitle: String,
-    tracks: List<Track>,
-    state: AppState,
-    context: PlayContext? = null,
-    extra: (@Composable () -> Unit)? = null,
-) {
-    val skin = LocalSkin.current
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(title, color = skin.text, fontFamily = skin.display, fontSize = 28.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            GoldButton("Play", filled = true, enabled = tracks.isNotEmpty()) { playAndClose(state, tracks, 0, context) }
-            GoldButton("Shuffle", enabled = tracks.isNotEmpty()) { playAndClose(state, tracks.shuffled(), 0, context) }
-            extra?.invoke()
-        }
-    }
-}
-
-@Composable
-private fun AlbumDetail(state: AppState, album: Album) {
-    // v0.7: the album's framed cover over the same liner notes as the listening-room wall.
-    val look = rememberSettingsLook()
-    val ink = rememberLinerInk()
-    val ctx = albumContext(album)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)) {
-        item(key = "cover") {
-            Box(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 22.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(176.dp).pictureLight(look) { 0.8f }.brassFrame(look, 8.dp)) {
-                    ArtSleeve(album.id, album.tracks.firstOrNull(), album.title, Modifier.fillMaxSize(), corner = 0.dp)
-                }
-            }
-        }
-        linerNotes(
-            key = "album:${album.id}",
-            title = album.title,
-            caption = songsAndTime(album.tracks.size, album.tracks.sumOf { it.durationMs }),
-            byline = album.artist + if (album.year > 0) " · ${album.year}" else "",
-            note = album.tracks.firstOrNull()?.formatTag(),
-            tracks = album.tracks,
-            context = ctx,
-            state = state,
-            ink = ink,
-            reorder = null,
-            plaques = emptyList(),
-        ) { list, i -> playAndClose(state, list, i, ctx) }
-    }
-}
-
-/** v0.7: playlists and smart lists hang on the listening-room wall; the crate's doors to them lead there. */
-@Composable
-private fun WallDoor(state: AppState, dest: CrateDest?) {
+private fun SmartBody(state: AppState, look: SettingsLook) {
+    val view = LocalView.current
     val ui = state.ui
-    LaunchedEffect(dest) {
-        if (ui.crateTab == CrateTab.PLAYLISTS || ui.crateTab == CrateTab.SMART) ui.crateTab = CrateTab.ALBUMS
-        ui.crateStack = emptyList()
-        ui.crateOpen = false
-        ui.wallOpen = true
-        if (dest != null) ui.wallDest = dest
+    val scope = rememberCoroutineScope()
+    val storeVersion by Store.version.collectAsState()
+    val mine = remember(storeVersion) { Store.smartLists() }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 40.dp)) {
+        item(key = "new") {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+                BrassPlaque("New smart list", compact = true) { ui.smartEdit = SmartList.blank() }
+            }
+        }
+        if (mine.isNotEmpty()) {
+            item(key = "h:mine") { SectionRule("Yours", look) }
+            items(mine, key = { "s:" + it.id }) { s -> SmartRow(state, s, look, scope, view) }
+        }
+        item(key = "h:ready") { SectionRule("Ready-made", look) }
+        items(SmartEngine.presets, key = { "r:" + it.id }) { s -> SmartRow(state, s, look, scope, view) }
+        item(key = "h:moods") { SectionRule("Moods", look) }
+        items(SmartEngine.moodLists, key = { "m:" + it.id }) { s -> SmartRow(state, s, look, scope, view) }
     }
 }
 
 @Composable
-private fun ArtistDetail(state: AppState, name: String, albums: List<Album>, tracks: List<Track>) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
-        item { Box(Modifier.padding(horizontal = 18.dp)) { DetailHeader(name, "${albums.size} records · ${tracks.size} songs", tracks, state) } }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(albums, key = { _, a -> a.id }) { i, a ->
-                    AlbumTile(
-                        a,
-                        Modifier.width(140.dp).graphicsLayer { rotationZ = if (i % 2 == 0) -2f else 2f },
-                        onTap = { playAndClose(state, a.tracks, 0, albumContext(a)) },
-                        onLongPress = { state.ui.menu = MenuTarget(null, a) },
-                    )
-                }
-            }
-        }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-            Box(Modifier.padding(horizontal = 18.dp)) {
-                TrackRow(t, onClick = { playAndClose(state, tracks, i) }, onLongPress = { state.ui.menu = MenuTarget(t, null) })
-            }
+private fun SmartRow(state: AppState, s: SmartList, look: SettingsLook, scope: CoroutineScope, view: android.view.View) {
+    val bounds = remember { arrayOf(Rect.Zero) }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { bounds[0] = it.boundsInRoot() }) {
+        DirRow(
+            s.name.ifBlank { "Untitled" },
+            if (s.preset) "ready-made" else "${s.rules.size} rule${if (s.rules.size == 1) "" else "s"}",
+            look,
+            leading = { EngravedRowIcon(RowIcon.SMART, Modifier.size(22.dp)) },
+            onLongPress = {
+                view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                smartMenu(state, s, scope)
+            },
+        ) {
+            view.haptic(HapticFeedbackConstants.CONFIRM)
+            state.ui.openList(CrateDest.SmartAt(s), bounds[0])
         }
     }
 }

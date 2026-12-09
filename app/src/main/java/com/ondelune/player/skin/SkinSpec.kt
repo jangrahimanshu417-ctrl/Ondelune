@@ -210,6 +210,39 @@ data class LowerSpec(
     }
 }
 
+/**
+ * v0.8: where the sleeves stand in a crate plate (crate_phone.webp, crate_unfolded.webp: an EMPTY crate), as
+ * fractions of the plate's width ([innerL], [innerR]: the inner side walls) and height ([backY]: the top of the
+ * back panel, [frontY]: the straight top edge of the front panel, which hides the sleeves' lower part).
+ */
+data class CrateGeo(val innerL: Float, val innerR: Float, val backY: Float, val frontY: Float)
+
+/** v0.8: the hanging band of a wall plate (wall_phone.webp, wall_unfolded.webp) and its ledge, as fractions of its height. */
+data class WallGeo(val top: Float, val bottom: Float, val ledgeY: Float)
+
+/**
+ * v0.8 browsing (the record is the door to the music). Every part is optional:
+ * - [style]: the room's own browse style, "cards", "crate" or "wall" (null: the app's map per room);
+ * - the crate and wall plates' measurements for the phone (portrait) and unfolded screens;
+ * - [ink]: lettering drawn over the plates (the crate's rail and captions); null: the room's gold.
+ */
+data class BrowseSpec(
+    val style: String? = null,
+    val cratePhone: CrateGeo? = null,
+    val crateUnfolded: CrateGeo? = null,
+    val wallPhone: WallGeo? = null,
+    val wallUnfolded: WallGeo? = null,
+    val ink: Color? = null,
+) {
+    companion object {
+        const val CRATE_PHONE = "crate_phone.webp"
+        const val CRATE_UNFOLDED = "crate_unfolded.webp"
+        const val WALL_PHONE = "wall_phone.webp"
+        const val WALL_UNFOLDED = "wall_unfolded.webp"
+        val STYLES: Set<String> = setOf("cards", "crate", "wall")
+    }
+}
+
 data class Palette(
     val accent: Color = Color(0xFFC9A35B),
     val accentBright: Color = Color(0xFFE8C987),
@@ -267,6 +300,8 @@ data class SkinSpec(
     val night: NightSpec = NightSpec(),
     /** Optional pilot-light style override (a style or a skin id, e.g. "moon" or "midnight"); null: keyed on [id]. */
     val pilot: String? = null,
+    /** v0.8: the browse style and the crate and wall plates' measurements; empty for older packs. */
+    val browse: BrowseSpec = BrowseSpec(),
 ) {
     companion object {
         val MIDNIGHT = SkinSpec()
@@ -359,6 +394,7 @@ data class SkinSpec(
                 table = nightPool(no.optJSONObject("table")),
             )
             val pilot = o.optString("pilot", "").trim().lowercase().takeIf { it.isNotEmpty() && it.length <= 24 } ?: fb.pilot
+            val browse: BrowseSpec = runCatching { parseBrowse(o.optJSONObject("browse"), fb.browse) }.getOrDefault(fb.browse)
             val rawId = o.optString("id", fb.id).ifBlank { fb.id }
             return SkinSpec(
                 id = if (rawId == "dj") "studio" else rawId,
@@ -376,7 +412,53 @@ data class SkinSpec(
                 strobeDots = o.optBoolean("strobeDots", o.optBoolean("strobe", fb.strobeDots)),
                 night = night,
                 pilot = pilot,
+                browse = browse,
             )
+        }
+
+        /**
+         * v0.8: {"style":"cards|crate|wall", "crate":{"phone":{innerL,innerR,backY,frontY},"unfolded":{…}},
+         * "wall":{"phone":{top,bottom,ledgeY},"unfolded":{…}}, "ink":"#hex"}. A part that is missing or out of
+         * range is null (the code's own crate, wall or colour is used instead).
+         */
+        private fun parseBrowse(o: JSONObject?, fb: BrowseSpec): BrowseSpec {
+            if (o == null) return fb
+            val style = o.optString("style", "").trim().lowercase().takeIf { it in BrowseSpec.STYLES }
+            val crate = o.optJSONObject("crate")
+            val wall = o.optJSONObject("wall")
+            // "ink" belongs to "browse"; one written inside "crate" is accepted too.
+            val inkRaw = o.optString("ink", "").trim().ifEmpty { crate?.optString("ink", "")?.trim() ?: "" }
+            val ink: Color? = if (inkRaw.isEmpty()) null else runCatching { Color(android.graphics.Color.parseColor(inkRaw)) }.getOrNull()
+            return BrowseSpec(
+                style = style,
+                cratePhone = crateGeo(crate?.optJSONObject("phone")),
+                crateUnfolded = crateGeo(crate?.optJSONObject("unfolded")),
+                wallPhone = wallGeo(wall?.optJSONObject("phone")),
+                wallUnfolded = wallGeo(wall?.optJSONObject("unfolded")),
+                ink = ink,
+            )
+        }
+
+        private fun crateGeo(o: JSONObject?): CrateGeo? {
+            if (o == null) return null
+            val l = f(o, "innerL", Float.NaN)
+            val r = f(o, "innerR", Float.NaN)
+            val back = f(o, "backY", Float.NaN)
+            val front = f(o, "frontY", Float.NaN)
+            if (l.isNaN() || r.isNaN() || back.isNaN() || front.isNaN()) return null
+            if (l !in 0f..1f || r !in 0f..1f || back !in 0f..1f || front !in 0f..1f) return null
+            if (r - l < 0.1f || front - back < 0.03f) return null
+            return CrateGeo(l, r, back, front)
+        }
+
+        private fun wallGeo(o: JSONObject?): WallGeo? {
+            if (o == null) return null
+            val top = f(o, "top", Float.NaN)
+            val bottom = f(o, "bottom", Float.NaN)
+            val ledge = f(o, "ledgeY", Float.NaN)
+            if (top.isNaN() || bottom.isNaN() || ledge.isNaN()) return null
+            if (top !in 0f..1f || bottom !in 0f..1f || ledge !in 0f..1f || bottom - top < 0.1f) return null
+            return WallGeo(top, bottom, ledge)
         }
 
         /** One night pool: {"poolX":0..1, "poolY":0..1, "poolR":0..1}; anything missing or out of range gives null. */

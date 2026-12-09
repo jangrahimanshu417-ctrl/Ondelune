@@ -196,7 +196,7 @@ fun BoxScope.CoachMarks(compact: Boolean, enabled: Boolean) {
     val skin = LocalSkin.current
     val marks = remember(compact) {
         listOf(
-            Coach("crate", "Tap the record box, or swipe up, for your crate", Alignment.BottomCenter, Glyph.BACK),
+            Coach("crate", "Tap the record box, or swipe up, for all your music", Alignment.BottomCenter, Glyph.BACK),
             Coach("search", "Pull down to search", Alignment.TopCenter, Glyph.SEARCH),
             Coach("swipe", "Swipe the record for the next or previous song", Alignment.Center, Glyph.NEXT),
             Coach("queue", "Hold the record to see the queue", Alignment.Center, Glyph.QUEUE),

@@ -109,7 +109,7 @@ enum class SettingsSection(val title: String) {
 }
 
 /** How far the side cards turn about their vertical axis; if they face outward on a device, flip the sign. */
-private const val CARD_YAW = 32f
+internal const val CARD_YAW = 32f // v0.8: shared with the Music cards (Browse.kt); this sign works on the device
 private const val CARD_RATIO = 1.6f
 
 internal const val MAT_VELVET = 0
@@ -167,7 +167,8 @@ private fun mix(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 /** Dims nothing itself: softly blurs and recedes the room while the settings are open (API 31+ blur; minSdk is 34). */
 fun Modifier.settingsBackdrop(state: AppState): Modifier = composed {
-    val open = state.ui.rearOpen
+    // v0.8: the browse screen (state.ui.crateOpen) blurs and recedes the room as the settings do.
+    val open = state.ui.rearOpen || state.ui.crateOpen
     val reduce = rememberReduceMotion()
     val veil = remember { Animatable(0f) }
     LaunchedEffect(open) {

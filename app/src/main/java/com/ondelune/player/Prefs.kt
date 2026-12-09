@@ -279,6 +279,19 @@ object Prefs {
 
     // ---------- end v0.7 (A) ----------
 
+    // ---------- v0.8 ----------
+
+    /** How the music is browsed (the record box): "room" (each room's own), "cards", "crate" or "wall". */
+    val BROWSE_STYLES = listOf("room", "cards", "crate", "wall")
+    val BROWSE_LABELS = listOf("Room's choice", "Music cards", "Record crate", "The wall")
+
+    /** One of [BROWSE_STYLES]; saved in the backup with every other preference. */
+    var browseStyle: String
+        get() = (sp.getString("browse_style", "room") ?: "room").takeIf { it in BROWSE_STYLES } ?: "room"
+        set(value) = putString("browse_style", if (value in BROWSE_STYLES) value else "room")
+
+    // ---------- end v0.8 ----------
+
     /** Everything in the preferences file, for backups. */
     fun exportJson(): JSONObject {
         val o = JSONObject()
@@ -296,6 +309,8 @@ object Prefs {
                 }
             }
         }
+        // v0.8: the browse style is always written, even while it is still the default.
+        if (!o.has("browse_style")) o.put("browse_style", JSONObject().put("t", "s").put("v", browseStyle))
         return o
     }
 

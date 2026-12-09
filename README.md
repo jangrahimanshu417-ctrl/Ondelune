@@ -2,6 +2,20 @@
 
 *music by moonlight* — a sample-exact, vinyl-turntable music player for Android 14 and later, designed for the Galaxy Z Fold 7.
 
+## What's new in v0.8
+
+### The record is the only door to your music
+- **Touch the record box** (or swipe up) and your music opens full screen, growing out of the box with a soft dissolve, in one of three styles. Settings are now settings only.
+- **Browse style** (Settings › Room): *Room's choice* (the default), *Music cards*, *Record crate* or *The wall*. With Room's choice, Midnight, Studio and Modern open the cards; Kissa, The Study and the Gramophone the crate; Salon and Noir the wall. A room pack can choose its own (`skin.json` `"browse":{"style":…}`).
+- **Music cards.** The Concierge carousel again (the same 3D turn, tick and snap), in deep lacquer with a gold hairline, so music never looks like settings: Recent, Artists, Albums, Playlists, Songs, Genres, Folders and Smart lists, each with a live face (a fan of real covers, an engraved medallion, tiny framed playlists, a record, the last cover you played) and a count in small caps. Tap the centre card and it grows into its page: a gold-hairline title, an engraved row of sections (swipe the title for the next one), sleeves in thin gold frames (2 across on phones, 4 unfolded) or an engraved directory with dotted leaders.
+- **Record crate.** Sleeves stand in the room's crate, the back ones higher and smaller with their top edges showing, cut by the crate's front panel. Pull down to flip: the front sleeve tips towards you and falls away, with a soft riffle tick; fling to riffle through many, touch a top edge further back to jump there, or use the small A–Z rail in a big library. A brass strip above names the sections: Albums, Recent and Playlists fill the crate; Artists, Genres, Folders, Songs and Smart lists open an engraved directory card, and choosing an artist, a genre or a folder fills the crate with its records. Until the room's crate art is downloaded, a dark-wood crate is drawn in code.
+- **The wall.** Your playlists first, then your favourite and most-played records, hung salon-style in mixed sizes under brass picture lights, in the room's own frames (gilt, black lacquer, walnut or slim chrome), each with a small caption. Pan sideways for more. Brass plaques on the ledge (Albums, Artists, Genres, Folders, Songs, and More or Recent, Playlists and Smart lists) open the engraved directory panel over the dimmed wall.
+- **The sleeve pull.** Opening a record from any style pulls its sleeve forward; the record slides out of its top (and turns while that album plays) and the cream liner notes list every track with dotted leaders, times and hi-res badges, with Play, Shuffle, Queue and More. Long albums scroll. On phones the notes sit below the sleeve, unfolded beside it. Playlists and smart lists open their liner notes from the listening room as before.
+- Search (the engraved magnifier), the queue, *Hi-res only*, and holding anything for its menu are everywhere. Playlist creation, smart lists (new, edit, delete), import and the listening room live in the Playlists and Smart lists sections. The browse screen no longer closes by itself after a few idle seconds, and at night (Suite, Candlelit) it dims with the room.
+
+### Art for skins
+Optional `crate_phone.webp` and `wall_phone.webp` (1080×2340, the phone and cover screen) and `crate_unfolded.webp` and `wall_unfolded.webp` (about 2184×1968, the unfolded screen): an EMPTY crate, an EMPTY wall. They are drawn to cover the screen (centred; the crate slightly low). `skin.json` gains an optional `"browse"` object, all fractions of the image's own width (x) and height (y): `{"style":"cards|crate|wall", "crate":{"phone":{"innerL":…,"innerR":…,"backY":…,"frontY":…},"unfolded":{…}}, "wall":{"phone":{"top":…,"bottom":…,"ledgeY":…},"unfolded":{…}}, "ink":"#hex"}`. A plate is used only with its measurements.
+
 ## What's new in v0.7
 
 ### The rooms of the house (settings and playlists)
@@ -105,12 +119,12 @@ Each pack can add `portrait_full.webp`, `portrait_close.webp`, `portrait_table.w
 
 | You want to… | Do this |
 |---|---|
-| Open the crate | Tap the record box on the deck, or swipe up anywhere |
+| Browse your music | Tap the record box on the deck, or swipe up anywhere (v0.8: cards, crate or wall, see Settings › Room › *Browse style*) |
 | Show the lyrics | Tap the "Ondelune" wordmark (or swipe in from the right edge) |
 | Change the volume | Turn the dial, slide the fader or wind the crank on the deck (or use the volume keys) |
 | Try another look | Pinch the deck, swipe the card, tap a chip, tap the card to keep |
 | Pick the shelf or the portrait view without Look | Settings (hold the wordmark) → Room → *Shelf* / *View* |
-| Import playlists | The listening-room wall → *Import*, or Settings → Library → *Import playlists…* |
+| Import playlists | Record box → Playlists → *Import…*, or Settings → Library → *Import playlists…* |
 | Export playlists | Hold a frame on the wall → *Export as M3U8*, or Settings → Library → *Export all playlists…* |
 
 Playlist matching tries, in order: the exact file path or content URI, the file name without extension, then the title and artist (accents, punctuation, "feat." and tags such as "(2011 Remaster)" or "[Live]" are ignored, any of several artists counts, and the duration breaks ties). YouTube Takeout files that only hold video ids say "No titles in this file".

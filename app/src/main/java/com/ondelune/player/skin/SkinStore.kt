@@ -49,6 +49,8 @@ object SkinStore {
         "portrait_full.webp", "portrait_close.webp", "portrait_table.webp", "portrait_minimal.webp",
         "vol_sprite.png", "vol_sprite_portrait.png", "preview.webp",
         "night_unfolded.webp", "night_full.webp", "night_close.webp", "night_table.webp",
+        // v0.8: the browse plates (an empty crate, an empty wall); optional.
+        BrowseSpec.CRATE_PHONE, BrowseSpec.CRATE_UNFOLDED, BrowseSpec.WALL_PHONE, BrowseSpec.WALL_UNFOLDED,
     )
     private val REQUIRED_FILES = setOf("skin.json", "plate_unfolded.webp")
 

@@ -42,7 +42,6 @@ import com.ondelune.player.library.LibrarySync
 import com.ondelune.player.library.Saf
 import com.ondelune.player.lyrics.LyricsRepo
 import com.ondelune.player.mood.MoodScheduler
-import com.ondelune.player.store.SmartList
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -193,7 +192,8 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
     SettingGroup("The room", first = true) {
         SettingStack(RowIcon.THEME, "Theme", "${skin.spec.name}. Rooms and decks to download, or try them live (also: pinch the deck)") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GoldButton("Gallery") { ui.galleryOpen = true }
+                // v0.8: the rooms (skins) gallery; it is a setting, not a way into the music, so it stays here.
+                GoldButton("Skins") { ui.galleryOpen = true }
                 GoldButton("Look", filled = true) {
                     ui.rearOpen = false
                     ui.openLook()
@@ -210,6 +210,17 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
             val cur = remember(prefsVersion) { Prefs.lowerStyle }
             RotaryDial(Prefs.LOWER_LABELS, Prefs.LOWER_STYLES.indexOf(cur).coerceAtLeast(0)) {
                 Prefs.lowerStyle = Prefs.LOWER_STYLES[it]
+            }
+        }
+        // v0.8: how the record box opens your music.
+        SettingStack(
+            RowIcon.PLAYLIST,
+            "Browse style",
+            "What opens when you touch the record box. Room's choice: Music cards in Midnight, Studio and Modern; the Record crate in Kissa, The Study and the Gramophone; The wall in Salon and Noir",
+        ) {
+            val cur = remember(prefsVersion) { Prefs.browseStyle }
+            Pills(Prefs.BROWSE_LABELS, Prefs.BROWSE_STYLES.indexOf(cur).coerceAtLeast(0)) {
+                Prefs.browseStyle = Prefs.BROWSE_STYLES[it]
             }
         }
     }
@@ -263,7 +274,6 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
 
 @Composable
 private fun LibrarySection(state: AppState, prefsVersion: Int) {
-    val ui = state.ui
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val skin = LocalSkin.current
@@ -364,20 +374,17 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
             GoldButton("Rescan") { state.libraryVersion++ }
         }
     }
-    SettingGroup("Playlists") {
+    // v0.8: setup only. Your playlists and smart lists (new, edit, play) live behind the record box.
+    SettingGroup("Playlist files") {
         SettingRow(
-            RowIcon.PLAYLIST,
-            "Playlists",
-            "${counts.first} playlist${if (counts.first == 1) "" else "s"} and ${counts.second} smart list${if (counts.second == 1) "" else "s"} of yours, framed on the listening-room wall",
-        ) { GoldButton("The wall", filled = true) { ui.wallOpen = true } }
-        SettingRow(RowIcon.IMPORT, "Import playlists…", "M3U, M3U8, PLS, XSPF, and CSV from Exportify or YouTube Music") {
+            RowIcon.IMPORT,
+            "Import playlists…",
+            "M3U, M3U8, PLS, XSPF, and CSV from Exportify or YouTube Music. You have ${counts.first} playlist${if (counts.first == 1) "" else "s"} and ${counts.second} smart list${if (counts.second == 1) "" else "s"}: touch the record box to see them",
+        ) {
             GoldButton("Import") { importPlaylists() }
         }
         SettingRow(RowIcon.EXPORT, "Export all playlists…", "Each playlist as an .m3u8 file in a folder you choose") {
             GoldButton("Export", enabled = lib != null) { exportAll() }
-        }
-        SettingRow(RowIcon.SMART, "Smart lists", "Rules that fill a list by themselves: format, plays, moods, dates…") {
-            GoldButton("New") { ui.smartEdit = SmartList.blank() }
         }
         SettingRow(RowIcon.FIND, "Find playlist files when syncing", "Playlists already in your music folders become Ondelune playlists, and stay up to date") {
             MetalToggle(findPlaylists) { Prefs.findPlaylists = it }
