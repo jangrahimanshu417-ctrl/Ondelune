@@ -1,7 +1,7 @@
 {
   "id": "studio",
   "name": "Studio",
-  "version": 4,
+  "version": 5,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -331,17 +331,17 @@
     "style": "cards",
     "crate": {
       "phone": {
-        "innerL": 0.11,
-        "innerR": 0.8903,
-        "backY": 0.5678,
-        "frontY": 0.6226,
+        "innerL": 0.068,
+        "innerR": 0.932,
+        "backY": 0.4761,
+        "frontY": 0.5499,
         "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.2314,
-        "innerR": 0.7678,
-        "backY": 0.5725,
-        "frontY": 0.6282,
+        "innerL": 0.19,
+        "innerR": 0.81,
+        "backY": 0.4852,
+        "frontY": 0.5601,
         "labelY": 0.8
       }
     },

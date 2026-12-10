@@ -1,7 +1,7 @@
 {
   "id": "midnight",
   "name": "Midnight",
-  "version": 4,
+  "version": 5,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -326,17 +326,17 @@
     "style": "cards",
     "crate": {
       "phone": {
-        "innerL": 0.1101,
-        "innerR": 0.8899,
-        "backY": 0.5857,
-        "frontY": 0.6348,
+        "innerL": 0.0669,
+        "innerR": 0.9339,
+        "backY": 0.4789,
+        "frontY": 0.55,
         "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.2332,
-        "innerR": 0.7665,
-        "backY": 0.5704,
-        "frontY": 0.6331,
+        "innerL": 0.19,
+        "innerR": 0.81,
+        "backY": 0.502,
+        "frontY": 0.5603,
         "labelY": 0.8
       }
     },

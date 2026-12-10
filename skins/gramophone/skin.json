@@ -1,7 +1,7 @@
 {
   "id": "gramophone",
   "name": "Gramophone",
-  "version": 4,
+  "version": 5,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -342,17 +342,17 @@
     "style": "crate",
     "crate": {
       "phone": {
-        "innerL": 0.11,
-        "innerR": 0.8902,
-        "backY": 0.5703,
-        "frontY": 0.6225,
+        "innerL": 0.068,
+        "innerR": 0.932,
+        "backY": 0.4758,
+        "frontY": 0.5499,
         "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.2211,
-        "innerR": 0.7787,
-        "backY": 0.5827,
-        "frontY": 0.6384,
+        "innerL": 0.19,
+        "innerR": 0.81,
+        "backY": 0.5028,
+        "frontY": 0.5596,
         "labelY": 0.8
       }
     },

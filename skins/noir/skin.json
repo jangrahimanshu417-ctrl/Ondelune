@@ -1,7 +1,7 @@
 {
   "id": "noir",
   "name": "Noir Marble",
-  "version": 4,
+  "version": 5,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -333,17 +333,17 @@
     "style": "wall",
     "crate": {
       "phone": {
-        "innerL": 0.1101,
-        "innerR": 0.8902,
-        "backY": 0.5751,
-        "frontY": 0.6279,
+        "innerL": 0.0772,
+        "innerR": 0.9222,
+        "backY": 0.4818,
+        "frontY": 0.5499,
         "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.2249,
-        "innerR": 0.7754,
-        "backY": 0.5972,
-        "frontY": 0.6499,
+        "innerL": 0.175,
+        "innerR": 0.825,
+        "backY": 0.4788,
+        "frontY": 0.5598,
         "labelY": 0.8
       }
     },

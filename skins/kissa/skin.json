@@ -1,7 +1,7 @@
 {
   "id": "kissa",
   "name": "Kissa",
-  "version": 4,
+  "version": 5,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -329,17 +329,17 @@
     "style": "crate",
     "crate": {
       "phone": {
-        "innerL": 0.1099,
-        "innerR": 0.8898,
-        "backY": 0.5599,
-        "frontY": 0.6103,
+        "innerL": 0.072,
+        "innerR": 0.928,
+        "backY": 0.4869,
+        "frontY": 0.55,
         "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.231,
-        "innerR": 0.7694,
-        "backY": 0.597,
-        "frontY": 0.6446,
+        "innerL": 0.185,
+        "innerR": 0.815,
+        "backY": 0.4884,
+        "frontY": 0.56,
         "labelY": 0.8
       }
     },

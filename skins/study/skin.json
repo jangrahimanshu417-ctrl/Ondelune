@@ -2,7 +2,7 @@
   "id": "study",
   "name": "The Study",
   "tagline": "Leather, mahogany and a green lamp",
-  "version": 4,
+  "version": 5,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -334,17 +334,17 @@
     "style": "crate",
     "crate": {
       "phone": {
-        "innerL": 0.1096,
-        "innerR": 0.8895,
-        "backY": 0.5714,
-        "frontY": 0.622,
+        "innerL": 0.0801,
+        "innerR": 0.9198,
+        "backY": 0.4779,
+        "frontY": 0.5498,
         "labelY": 0.775
       },
       "unfolded": {
-        "innerL": 0.2221,
-        "innerR": 0.7777,
-        "backY": 0.576,
-        "frontY": 0.6367,
+        "innerL": 0.1996,
+        "innerR": 0.7998,
+        "backY": 0.4924,
+        "frontY": 0.5604,
         "labelY": 0.8
       }
     },
