@@ -41,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -156,6 +157,7 @@ fun BrowseScreen(state: AppState) {
     val skin = LocalSkin.current
     val prefsVersion by Prefs.version.collectAsState()
     val style = remember(prefsVersion, skin.spec) { browseStyleFor(skin.spec, Prefs.browseStyle) }
+    SideEffect { FrameMeter.browse = style.name.lowercase() } // v0.9.5 T1
     val look = rememberSettingsLook()
     // The lamp's night also settles on the browse screen: a warm, dark veil (Suite, then Candlelit).
     val nightTarget = when (ui.lampStep) {

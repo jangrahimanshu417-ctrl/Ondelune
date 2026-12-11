@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -115,6 +117,9 @@ private val LABEL_INK = Color(0xFF3A2412)
 
 private const val SCENES = 7
 private const val SCENE_HOURS = 4
+
+/** v0.9.5 T6: The Gold Pressing has six scenes (intro, run-out, Side A, when, artist, print). */
+private const val PRESS_SCENES = 6
 
 private fun seg(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
 
@@ -174,7 +179,7 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
         value = if (demo) demoRecap(period, name) else runCatching { loadRecap(period, lib, name) }.getOrNull()
     }
     val d = data
-    val count = if (d == null || d.empty) 1 else SCENES
+    val count = if (d == null || d.empty) 1 else PRESS_SCENES
     val sc = scene.coerceIn(0, count - 1)
     val countState = rememberUpdatedState(count)
     val sceneNow = rememberUpdatedState(sc)
@@ -207,8 +212,7 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
         if (d == null || d.demo || d.empty) return@LaunchedEffect
         val id = when (sc) {
             2 -> d.topAlbum?.topTrackId ?: d.songs.firstOrNull()?.trackId
-            3 -> d.songs.firstOrNull()?.trackId
-            5 -> d.artist?.topTrackId ?: d.songs.firstOrNull()?.trackId
+            4 -> d.artist?.topTrackId ?: d.songs.firstOrNull()?.trackId
             else -> null
         }
         val t = lib.trackOrNull(id)
@@ -221,8 +225,6 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
         if (demo) RecapPlayer.close(state)
     }
 
-    val velvet by produceState<ImageBitmap?>(null, skin.spec.id) { value = loadRecapArt(context, skin.spec.id, "velvet_dark.webp", 1440) }
-    val sleevePlain by produceState<ImageBitmap?>(null, skin.spec.id) { value = loadRecapArt(context, skin.spec.id, "sleeve_plain.webp", 900) }
 
     fun go(dir: Int) {
         val n = countState.value
@@ -235,7 +237,6 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
     }
     val goFn = rememberUpdatedState<(Int) -> Unit>({ dir -> go(dir) })
 
-    val tint = if (d != null) hourTint(d.peakHour) else Color.Transparent
     Box(
         Modifier
             .fillMaxSize()
@@ -243,28 +244,31 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
                 detectTapGestures(onTap = { p -> goFn.value(if (p.x < size.width * 0.3f) -1 else 1) })
             },
     ) {
-        RecapBackdrop(velvet, clockFn, tint) {
-            if (sceneNow.value == SCENE_HOURS) ease(seg(enter.value, 0f, 0.55f)) else 0f
+        // v0.9.5 T6: The Gold Pressing (navy velvet, lamp beam and gold dust; the scenes in RecapPress.kt).
+        PressBackdrop(clockFn) {
+            when (sceneNow.value) {
+                0, PRESS_SCENES - 1 -> ease(seg(enter.value, 0.3f, 0.7f))
+                else -> 0.35f
+            }
         }
         Crossfade(targetState = sc, animationSpec = tween(if (reduce) 0 else 420), label = "recap") { s ->
             val enterFn: () -> Float = { if (s == sceneNow.value) enter.value else 1f }
             val dd = d
             when {
                 dd == null -> Box(Modifier.fillMaxSize())
-                dd.empty || s == 0 -> IntroScene(
+                dd.empty || s == 0 -> PressIntroScene(
                     dd, period, demo,
                     onPeriod = { period = it },
                     onDemo = { demo = !demo },
-                    onNext = { go(1) },
+                    onTitleTap = { go(1) },
                     enter = enterFn,
-                    sleeve = sleevePlain,
+                    clock = clockFn,
                 )
-                s == 1 -> HoursScene(dd, enterFn, clockFn)
-                s == 2 -> AlbumScene(state, dd, enterFn, clockFn)
-                s == 3 -> FiveScene(dd, enterFn)
-                s == 4 -> YourHoursScene(dd, enterFn, clockFn)
-                s == 5 -> ArtistScene(dd, enterFn)
-                else -> FinalScene(state, dd, enterFn)
+                s == 1 -> PressHoursScene(dd, enterFn, clockFn)
+                s == 2 -> PressAlbumScene(dd, enterFn)
+                s == 3 -> PressWhenScene(dd, enterFn, clockFn)
+                s == 4 -> PressArtistScene(dd, enterFn)
+                else -> PressFinalScene(state, dd, enterFn)
             }
         }
         // The progress ticks and the close mark.
@@ -1199,6 +1203,76 @@ private fun FinalScene(state: AppState, d: RecapData, enter: () -> Float) {
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** v0.9.5 T6: the final print (GoldPressingPrint) with Save image and Share; the image is the square print. */
+@Composable
+private fun PressFinalScene(state: AppState, d: RecapData, enter: () -> Float) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val layer = rememberGraphicsLayer()
+    var busy by remember { mutableStateOf(false) }
+    var shareOpen by remember { mutableStateOf(false) }
+
+    suspend fun capture(): Bitmap? = runCatching {
+        val b = layer.toImageBitmap().asAndroidBitmap()
+        if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+    }.getOrNull()
+
+    Box(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(40.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            val side = if (maxWidth < maxHeight) maxWidth else maxHeight
+            Box(
+                Modifier
+                    .size(side)
+                    .graphicsLayer {
+                        val p = ease(seg(enter(), 0f, 0.5f))
+                        alpha = p
+                        translationY = (1f - p) * 30.dp.toPx()
+                        val sc = 0.95f + 0.05f * p
+                        scaleX = sc
+                        scaleY = sc
+                    }
+                    .drawWithContent {
+                        layer.record { this@drawWithContent.drawContent() }
+                        drawLayer(layer)
+                    }
+                    .semantics { contentDescription = "Your Ondelune pressing, a gold-label record" },
+            ) {
+                GoldPressingPrint(d, Modifier.fillMaxSize())
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.rise(enter, 0.4f, 0.7f)) {
+            GoldButton("Save image", enabled = !busy) {
+                busy = true
+                scope.launch {
+                    val bmp = capture()
+                    val ok = bmp != null && withContext(Dispatchers.IO) { RecapPrint.save(context, bmp, d.stamp) }
+                    busy = false
+                    state.toast(if (ok) "Saved to Pictures › Ondelune" else "The picture could not be saved")
+                }
+            }
+            GoldButton("Share", filled = true, enabled = !busy) {
+                // v0.9.5 T7: a small sheet offers the square image or the looping video.
+                shareOpen = true
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+    RecapShareSheet(
+        open = shareOpen,
+        onDismiss = { shareOpen = false },
+        state = state,
+        d = d,
+        capture = { capture() },
+    )
     }
 }
 

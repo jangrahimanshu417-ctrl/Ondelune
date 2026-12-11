@@ -509,3 +509,14 @@ object PcmPacker {
         return null
     }
 }
+
+/** v0.9.5 T4: whether a USB device is still attached, so an I/O error can be told apart from an unplug. */
+object UsbPresence {
+    fun isAttached(context: android.content.Context, deviceName: String): Boolean = runCatching {
+        val um = context.getSystemService(android.hardware.usb.UsbManager::class.java) ?: return@runCatching true
+        um.deviceList.values.any { it.deviceName == deviceName }
+    }.getOrDefault(true)
+
+    /** Native return codes that a vanished device produces: ENODEV, EIO, EPROTO, ESHUTDOWN, EPIPE. */
+    fun isUnplugCode(rc: Int): Boolean = rc == -19 || rc == -5 || rc == -71 || rc == -108 || rc == -32
+}

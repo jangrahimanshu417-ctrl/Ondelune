@@ -106,6 +106,30 @@ object DirectEngine {
     /** Incremented when a passed safe-start check may resume playback. */
     val resumeRequests = MutableStateFlow(0)
 
+    /** v0.9.5 T4: a calm in-scene line (never an error) shown as the pilot-light whisper; [at] is elapsedRealtime. */
+    class GentleNote(val id: Int, val text: String, val at: Long)
+
+    val gentleNote = MutableStateFlow<GentleNote?>(null)
+    private var gentleId = 0
+
+    /** Posts a gentle note; the same line twice within two seconds shows once. Main thread or any thread. */
+    fun gentle(text: String) {
+        main.post {
+            val now = SystemClock.elapsedRealtime()
+            val last = gentleNote.value
+            if (last == null || last.text != text || now - last.at >= 2000L) {
+                gentleNote.value = GentleNote(++gentleId, text, now)
+            }
+        }
+    }
+
+    /** elapsedRealtime of the last unplug of the Direct DAC (0 = none), so late I/O errors read as the unplug. */
+    @Volatile var unpluggedAt = 0L
+        private set
+
+    fun unpluggedRecently(windowMs: Long = 5000L): Boolean =
+        unpluggedAt != 0L && SystemClock.elapsedRealtime() - unpluggedAt < windowMs
+
     val lastErrors = ArrayList<String>()
 
     /** Bits of the source that is playing and of the next item, from [FormatProbe] (null = unknown). */
@@ -545,7 +569,36 @@ object DirectEngine {
         if (rc == 0 || stopping) return
         // Hearing safety: the stream stays stopped (the sink cannot restart it) until the user plays again.
         faulted = true
+        // v0.9.5 T4: pause at once; an error that is really the DAC being unplugged is handled as the unplug.
+        val dev = device
         main.post {
+            pauseRequests.value = pauseRequests.value + 1
+            synchronized(lock) {
+                if (handle == h) {
+                    thread = null
+                    releaseWake()
+                }
+            }
+            if (looksUnplugged(dev, rc)) {
+                onUnplugged(dev)
+            } else {
+                // The detach broadcast can trail the failing transfer by a few hundred milliseconds.
+                main.postDelayed({
+                    if (looksUnplugged(dev, rc) || (dev != null && !UsbPresence.isAttached(app, dev.deviceName))) {
+                        onUnplugged(dev)
+                    } else {
+                        onStreamError(h, rc)
+                    }
+                }, 450L)
+            }
+        }
+    }
+
+    private fun looksUnplugged(dev: UsbDevice?, rc: Int): Boolean =
+        unpluggedRecently() || rc == -19 || (dev != null && UsbPresence.isUnplugCode(rc) && !UsbPresence.isAttached(app, dev.deviceName))
+
+    private fun onStreamError(h: Long, rc: Int) {
+        run {
             val msg = "The USB stream stopped (${errnoName(rc)}). Playback is paused; nothing more is sent."
             addError(msg)
             updateUi { it.copy(streaming = false, error = msg) }
@@ -570,10 +623,51 @@ object DirectEngine {
         }
     }
 
+    /**
+     * v0.9.5 T4: the DAC went away (detach broadcast, ENODEV, or an I/O error with the device gone). Not a
+     * failure: pause, stop the engine, release the interfaces, and hand back to the Android path paused, with
+     * the queue and position kept. The next connection starts at the safe 30% again. Idempotent.
+     */
+    fun onUnplugged(dev: UsbDevice? = device) {
+        val now = SystemClock.elapsedRealtime()
+        val repeat = now - unpluggedAt < 1500L
+        unpluggedAt = now
+        suspendedDevice = null
+        restoreVolRaw = -1
+        AudioBus.pauseOnNextRebuild = true
+        pauseRequests.value = pauseRequests.value + 1
+        safeStart.value = null
+        gated = false
+        gateFormat = null
+        if (dev == null || card.value?.device?.deviceName == dev.deviceName) card.value = null
+        if (repeat) return
+        runCatching { AndroidOutput.clearAllMixerPreferences() }
+        gentle("Switching to Android audio")
+        val name = deviceName
+        control.post {
+            synchronized(lock) { closeLocked(reattach = false) }
+            faulted = false
+            main.post {
+                addError("$name was unplugged; playback paused and handed back to the Android path.")
+                _ui.value = _ui.value.copy(open = false, streaming = false, hasVolume = false, error = null, note = null)
+                AudioBus.path.value = OutputPath.ANDROID
+            }
+        }
+    }
+
+    /** v0.9.5 T4: the service saw a player error while Direct was playing; true when it is the unplug (handled here). */
+    fun absorbPlayerError(): Boolean {
+        val d = device
+        val gone = unpluggedRecently() || (d != null && !UsbPresence.isAttached(app, d.deviceName)) || d == null
+        if (gone) onUnplugged(d)
+        return gone
+    }
+
     // The native engine is only freed under [lock], so every call into it holds the lock too.
     fun write(buf: ByteBuffer, len: Int): Int = synchronized(lock) {
         val h = handle
-        if (h == 0L) 0 else UsbNative.nativeWrite(h, buf, len)
+        // v0.9.5 T4: a native failure (negative) after an unplug writes nothing; the stream exit handles it.
+        if (h == 0L) 0 else UsbNative.nativeWrite(h, buf, len).coerceAtLeast(0)
     }
 
     fun freeFrames(): Long = synchronized(lock) { handle.let { if (it == 0L) 0L else UsbNative.nativeFreeFrames(it) } }
@@ -772,15 +866,8 @@ object DirectEngine {
     // ---------------------------------------------------------------- Detach and release
 
     private fun onDetached() {
-        suspendedDevice = null
-        restoreVolRaw = -1
-        AudioBus.pauseOnNextRebuild = true
-        pauseRequests.value = pauseRequests.value + 1
-        safeStart.value = null
-        gated = false
-        gateFormat = null
-        card.value = null
-        control.post { close(reattach = false, reason = "${deviceName} was unplugged") }
+        // v0.9.5 T4: an unplug is not a failure: pause, release, back to Android with a gentle note.
+        onUnplugged(device)
     }
 
     /** Called on the control thread. [reattach] hands the interfaces back to Android's driver. */

@@ -34,6 +34,9 @@ import com.ondelune.player.store.SmartEngine
 import com.ondelune.player.store.SmartList
 import com.ondelune.player.store.Store
 import com.ondelune.player.ui.PlayContext
+import com.ondelune.player.ui.folderSongOrder
+import com.ondelune.player.ui.folderTracks
+import com.ondelune.player.ui.naturalOrder
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -61,7 +64,8 @@ class CarQueue(val tracks: List<Track>, val start: Int, val context: PlayContext
  * The Android Auto browse tree, built from the same library, playlists, smart lists and statistics as the
  * phone. Everything here may block (MediaStore, files) and is called off the main thread.
  *
- * Ids: "root", "tab:playlists", "tab:recent", "tab:albums", "tab:artists", "shuffle:all", "album:<id>",
+ * Ids: "root", "tab:playlists", "tab:recent", "tab:albums", "tab:artists", "tab:folders", "folder:<encoded path>",
+ * "shuffle:all", "album:<id>",
  * "playlist:<id>", "smart:<id>", "artist:<encoded name>", "track:<id>" and "track:<id>@<parent id>" (a track
  * inside an album or list: it plays that album or list from the track).
  */
@@ -73,6 +77,11 @@ object CarLibrary {
     const val TAB_ARTISTS = "tab:artists"
     const val SHUFFLE = "shuffle:all"
     const val INFO = "info:open-phone"
+    /** v0.9.5: folder browsing; children are "folder:<encoded path>" nodes (browsable and playable, recursive). */
+    const val TAB_FOLDERS = "tab:folders"
+    /** v0.9.5: a drawn navy-and-gold record for nodes without their own cover (tabs, Shuffle all, artists without art). */
+    private val MARK_ART: Uri get() = CarArt.list("playlist", MARK_ID)
+    private const val MARK_ID = "_ondelune"
 
     // Content-style keys read by Android Auto (androidx.media's MediaConstants), as raw strings so no new
     // dependency is needed. Values: 1 = list, 2 = grid, 3 = category list, 4 = category grid.
@@ -118,7 +127,7 @@ object CarLibrary {
 
     fun isBrowseId(id: String): Boolean =
         id == SHUFFLE || id.startsWith("track:") || id.startsWith("album:") || id.startsWith("playlist:") ||
-            id.startsWith("smart:") || id.startsWith("artist:")
+            id.startsWith("smart:") || id.startsWith("artist:") || id.startsWith("folder:")
 
     // ---------------------------------------------------------------- Items
 
@@ -139,7 +148,7 @@ object CarLibrary {
             .setIsPlayable(playable)
             .setMediaType(type)
         if (subtitle != null) md.setSubtitle(subtitle)
-        if (art != null) md.setArtworkUri(art)
+        md.setArtworkUri(art ?: MARK_ART)
         if (extras != null) md.setExtras(extras)
         return MediaItem.Builder().setMediaId(id).setMediaMetadata(md.build()).build()
     }
@@ -194,9 +203,45 @@ object CarLibrary {
         folder("smart:${s.id}", s.name.ifBlank { "Smart list" }, MediaMetadata.MEDIA_TYPE_PLAYLIST, extras(STYLE_PLAYABLE to LIST), playable = true,
             subtitle = "Smart list", art = CarArt.list("smart", s.id))
 
-    private fun artistItem(name: String, albums: Int): MediaItem =
+    private fun artistItem(name: String, albums: Int, art: Uri? = null): MediaItem =
         folder("artist:${Uri.encode(name)}", name, MediaMetadata.MEDIA_TYPE_ARTIST, extras(STYLE_BROWSABLE to GRID), playable = true,
-            subtitle = if (albums == 1) "1 album" else "$albums albums")
+            subtitle = if (albums == 1) "1 album" else "$albums albums", art = art)
+
+    private fun artistArt(lib: Library, name: String): Uri? = lib.artistByName[name]?.albums?.firstOrNull()?.let { CarArt.album(it.id) }
+
+    // ---------------------------------------------------------------- Folders (v0.9.5)
+
+    private fun folderId(path: String): String = "folder:" + Uri.encode(path)
+
+    private fun folderPath(id: String): String = Uri.decode(id.removePrefix("folder:"))
+
+    private fun folderItem(node: com.ondelune.player.library.FolderNode): MediaItem {
+        val first = node.tracks.firstOrNull() ?: runCatching { folderTracks(node).firstOrNull() }.getOrNull()
+        val subs = node.children.size
+        val sub = when {
+            subs > 0 && node.tracks.isNotEmpty() -> "$subs folders · ${node.tracks.size} songs"
+            subs > 0 -> if (subs == 1) "1 folder" else "$subs folders"
+            else -> "${node.totalCount.coerceAtLeast(node.tracks.size)} songs"
+        }
+        return folder(folderId(node.path), node.name.ifBlank { "Storage" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+            extras(STYLE_BROWSABLE to LIST, STYLE_PLAYABLE to LIST), playable = true, subtitle = sub,
+            art = first?.let { CarArt.album(it.albumId) })
+    }
+
+    private fun folderChildren(lib: Library, path: String): List<MediaItem> {
+        val node = lib.folderByPath[path] ?: return emptyList()
+        val parent = folderId(path)
+        val dirs = node.children.values.sortedWith { a, b -> naturalOrder.compare(a.name, b.name) }.map { folderItem(it) }
+        val songs = node.tracks.sortedWith(folderSongOrder).map { trackItem(it, parent, numbered = true) }
+        return dirs + songs
+    }
+
+    /** The top of the folder tree: skips single-child chains ("storage/emulated/0/Music") so the car opens on real folders. */
+    private fun folderTop(lib: Library): String {
+        var node = lib.folderRoot
+        while (node.tracks.isEmpty() && node.children.size == 1) node = node.children.values.first()
+        return node.path
+    }
 
     private fun shuffleItem(): MediaItem = MediaItem.Builder()
         .setMediaId(SHUFFLE)
@@ -207,6 +252,7 @@ object CarLibrary {
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                .setArtworkUri(MARK_ART)
                 .build(),
         )
         .build()
@@ -238,11 +284,14 @@ object CarLibrary {
                 folder(TAB_RECENT, "Recently played", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, extras(STYLE_BROWSABLE to GRID, STYLE_PLAYABLE to GRID)),
                 folder(TAB_ALBUMS, "Albums", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, extras(STYLE_BROWSABLE to GRID, STYLE_PLAYABLE to LIST)),
                 folder(TAB_ARTISTS, "Artists", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS, extras(STYLE_BROWSABLE to CATEGORY_LIST)),
+                folder(TAB_FOLDERS, "Folders", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, extras(STYLE_BROWSABLE to LIST, STYLE_PLAYABLE to LIST)),
             )
+            parentId == TAB_FOLDERS -> runCatching { folderChildren(lib, folderTop(lib)) }.getOrDefault(emptyList())
+            parentId.startsWith("folder:") -> runCatching { folderChildren(lib, folderPath(parentId)) }.getOrDefault(emptyList())
             parentId == TAB_PLAYLISTS -> Store.playlists().map { playlistItem(it) } + allSmartLists().map { smartItem(it) }
             parentId == TAB_RECENT -> recent(lib)
             parentId == TAB_ALBUMS -> lib.albums.map { albumItem(it, group = true) }
-            parentId == TAB_ARTISTS -> lib.artists.map { artistItem(it.name, it.albums.size) }
+            parentId == TAB_ARTISTS -> lib.artists.map { artistItem(it.name, it.albums.size, it.albums.firstOrNull()?.let { a -> CarArt.album(a.id) }) }
             parentId.startsWith("album:") -> {
                 val a = parentId.removePrefix("album:").toLongOrNull()?.let { lib.albumById[it] }
                 a?.tracks?.map { trackItem(it, parentId, numbered = true) } ?: emptyList()
@@ -300,7 +349,8 @@ object CarLibrary {
             id.startsWith("album:") -> id.removePrefix("album:").toLongOrNull()?.let { lib.albumById[it] }?.let { albumItem(it, group = false) }
             id.startsWith("playlist:") -> Store.playlist(id.removePrefix("playlist:"))?.let { playlistItem(it) }
             id.startsWith("smart:") -> smartById(id.removePrefix("smart:"))?.let { smartItem(it) }
-            id.startsWith("artist:") -> lib.artistByName[Uri.decode(id.removePrefix("artist:"))]?.let { artistItem(it.name, it.albums.size) }
+            id.startsWith("artist:") -> lib.artistByName[Uri.decode(id.removePrefix("artist:"))]?.let { artistItem(it.name, it.albums.size, artistArt(lib, it.name)) }
+            id.startsWith("folder:") -> lib.folderByPath[folderPath(id)]?.let { folderItem(it) }
             else -> children(context, ROOT, 0, Int.MAX_VALUE).firstOrNull { it.mediaId == id }
         }
     }
@@ -343,6 +393,7 @@ object CarLibrary {
                 CarQueue(smartTracks(s, lib), 0, PlayContext(PlayContext.SMART, s.id, s.name.ifBlank { "Smart list" }))
             }
             id.startsWith("artist:") -> lib.artistByName[Uri.decode(id.removePrefix("artist:"))]?.let { CarQueue(it.tracks, 0, null) }
+            id.startsWith("folder:") -> lib.folderByPath[folderPath(id)]?.let { n -> runCatching { CarQueue(folderTracks(n), 0, null) }.getOrNull() }
             else -> null
         }
         return q?.takeIf { it.tracks.isNotEmpty() }
@@ -367,7 +418,7 @@ object CarLibrary {
         val out = ArrayList<MediaItem>()
         r.songs.take(20).forEach { out += trackItem(it.track, null, numbered = false) }
         r.albums.take(10).forEach { out += albumItem(it.album, group = false) }
-        r.artists.take(5).forEach { out += artistItem(it.artist.name, it.artist.albums.size) }
+        r.artists.take(5).forEach { out += artistItem(it.artist.name, it.artist.albums.size, it.artist.albums.firstOrNull()?.let { a -> CarArt.album(a.id) }) }
         val nq = normalize(query)
         Store.playlists().filter { normalize(it.name).contains(nq) }.take(5).forEach { out += playlistItem(it) }
         allSmartLists().filter { normalize(it.name).contains(nq) }.take(5).forEach { out += smartItem(it) }
@@ -421,10 +472,17 @@ object CarLibrary {
     fun artFile(context: Context, kind: String, id: String): File? {
         val dir = File(context.cacheDir, "carart").apply { mkdirs() }
         val file = File(dir, "${kind}_$id.jpg")
+        // v0.9.5: an album drawn as a placeholder (art not readable yet) is retried after 10 minutes instead of kept forever.
+        val phMark = File(dir, "${kind}_$id.ph")
         synchronized(artLock) {
-            val fresh = file.exists() && (kind == "album" || System.currentTimeMillis() - file.lastModified() < 6L * 3_600_000L)
+            val age = System.currentTimeMillis() - file.lastModified()
+            val fresh = file.exists() && (if (kind == "album") !phMark.exists() || age < 10L * 60_000L else age < 6L * 3_600_000L)
             if (fresh) return file
+            madePlaceholder = false
             val bmp = runCatching { makeArt(context, kind, id) }.getOrNull() ?: return if (file.exists()) file else null
+            if (kind == "album") {
+                if (madePlaceholder) runCatching { phMark.createNewFile() } else phMark.delete()
+            }
             val tmp = File(dir, "${kind}_$id.tmp")
             val ok = runCatching {
                 FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
@@ -438,14 +496,24 @@ object CarLibrary {
 
     private const val ART = 768
 
+    /** v0.9.5: album covers for the lock screen / Now Bar and the car, at up to 1024 px. */
+    private const val ART_ALBUM = 1024
+
+    /** Set by [makeArt] (under [artLock]) when it drew a placeholder instead of real art. */
+    private var madePlaceholder = false
+
     private fun makeArt(context: Context, kind: String, id: String): Bitmap? {
         val lib = library(context)
         if (kind == "album") {
             val albumId = id.toLongOrNull() ?: return null
             // Only albums of the library: an unknown id makes no file, so the cache cannot be filled from outside.
             val album = lib?.albumById?.get(albumId) ?: return null
-            return ArtCache.loadBitmap(context, albumId, album.tracks.firstOrNull(), ART) ?: placeholder(album.title)
+            val real = ArtCache.loadBitmap(context, albumId, album.tracks.firstOrNull(), ART_ALBUM)
+            if (real != null) return capped(real)
+            madePlaceholder = true
+            return placeholder(album.title)
         }
+        if (kind == "playlist" && id == MARK_ID) return placeholder(id)
         if (kind != "playlist" && kind != "smart") return null
         if (lib == null) return null
         val tracks: List<Track> = (if (kind == "playlist") Store.playlist(id)?.let { playlistTracks(it, lib) } else smartById(id)?.let { smartTracks(it, lib) })
@@ -463,6 +531,22 @@ object CarLibrary {
         }
         covers.forEach { c -> if (!c.isRecycled) c.recycle() }
         return out
+    }
+
+    /** Keeps the longest side at or under [ART_ALBUM] px (thumbnails can come back larger than asked). */
+    private fun capped(src: Bitmap): Bitmap {
+        val longest = maxOf(src.width, src.height)
+        if (longest <= ART_ALBUM) return src
+        val k = ART_ALBUM.toFloat() / longest
+        val out = Bitmap.createScaledBitmap(src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true)
+        if (out !== src) src.recycle()
+        return out
+    }
+
+    /** v0.9.5: the cached track for a media id, without loading the library (null when not loaded yet). */
+    fun cachedTrack(mediaId: String): Track? {
+        val id = mediaId.toLongOrNull() ?: return null
+        return lib?.byId?.get(id)
     }
 
     private fun scaled(src: Bitmap): Bitmap {

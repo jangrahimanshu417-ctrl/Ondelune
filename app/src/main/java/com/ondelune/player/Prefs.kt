@@ -68,6 +68,27 @@ object Prefs {
 
     private fun getSet(key: String): Set<String> = HashSet(sp.getStringSet(key, emptySet()) ?: emptySet())
 
+    // v0.9.5 T8/T9: hidden easter eggs ("Liner notes") and the First Pressing ceremony.
+    /** Found eggs as "id=foundAtMillis" entries. */
+    var eggsFound: Set<String>
+        get() = getSet("eggs_found")
+        set(value) = putSet("eggs_found", value)
+
+    /** Media ids that already received the 100-plays gold disc. */
+    var eggGoldIds: Set<String>
+        get() = getSet("egg_gold_ids")
+        set(value) = putSet("egg_gold_ids", value)
+
+    /** The local date (yyyy-MM-dd) of the last midnight session stamp. */
+    var eggMidnightDay: String
+        get() = sp.getString("egg_midnight_day", "") ?: ""
+        set(value) = putString("egg_midnight_day", value)
+
+    /** The First Pressing ceremony (0.9.5) has run. */
+    var ceremony095Seen: Boolean
+        get() = sp.getBoolean("ceremony_095_seen", false)
+        set(value) = putBoolean("ceremony_095_seen", value)
+
     var skinId: String
         get() {
             val v = sp.getString("skin_id", "midnight") ?: "midnight"
@@ -136,6 +157,15 @@ object Prefs {
         if (key.isBlank()) return
         putString("dac_choice_$key", choice)
     }
+
+    /** v0.9.5 T1: the hidden frame meter (Care, Workshop) and whether the workshop has been found. */
+    var frameMeter: Boolean
+        get() = sp.getBoolean("frame_meter", false)
+        set(value) = putBoolean("frame_meter", value)
+
+    var frameMeterUnlocked: Boolean
+        get() = sp.getBoolean("frame_meter_unlocked", false)
+        set(value) = putBoolean("frame_meter_unlocked", value)
 
     /** Look for .m3u/.m3u8/.pls/.xspf files in the music folders when the library syncs. */
     var findPlaylists: Boolean

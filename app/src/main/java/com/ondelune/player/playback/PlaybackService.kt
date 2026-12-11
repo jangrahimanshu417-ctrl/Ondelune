@@ -15,6 +15,7 @@ import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
@@ -156,6 +157,27 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             updateCustomLayout()
+        }
+
+        // v0.9.5 T4: headphones unplugged on the Android path: Media3 already paused; say so gently.
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY &&
+                builtKind != Kind.DIRECT && AudioBus.path.value == OutputPath.ANDROID && !DirectEngine.isOpen
+            ) {
+                runCatching { DirectEngine.gentle("Headphones unplugged · paused") }
+            }
+        }
+
+        // v0.9.5 T4: a Direct error caused by the DAC being unplugged is the unplug, not a failure: stay paused
+        // and rebuild on the Android path with the same queue and position (the errored player is discarded).
+        override fun onPlayerError(error: PlaybackException) {
+            if (builtKind != Kind.DIRECT) return
+            val p = player ?: return
+            val unplug = runCatching { DirectEngine.absorbPlayerError() }.getOrDefault(false)
+            if (!unplug) return
+            AudioBus.pauseOnNextRebuild = true
+            if (p.mediaItemCount > 0) rebuildTarget = Pair(p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0L))
+            p.pause()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -308,8 +330,19 @@ class PlaybackService : MediaLibraryService() {
 
     private fun resolveUris(items: List<MediaItem>): MutableList<MediaItem> = items.map { item ->
         val uri = item.requestMetadata.mediaUri
-        if (item.localConfiguration == null && uri != null) item.buildUpon().setUri(uri).build() else item
+        withArtwork(if (item.localConfiguration == null && uri != null) item.buildUpon().setUri(uri).build() else item)
     }.toMutableList()
+
+    /**
+     * v0.9.5: every queued item carries high-res artwork for the lock screen / Now Bar (the provider's album
+     * cover, up to 1024 px). Items that arrive without any (an outside controller) get it from the loaded library.
+     */
+    private fun withArtwork(item: MediaItem): MediaItem = runCatching {
+        val md = item.mediaMetadata
+        if (md.artworkUri != null || md.artworkData != null) return@runCatching item
+        val t = CarLibrary.cachedTrack(item.mediaId) ?: return@runCatching item
+        item.buildUpon().setMediaMetadata(md.buildUpon().setArtworkUri(CarArt.album(t.albumId)).build()).build()
+    }.getOrDefault(item)
 
     private fun isCar(controller: MediaSession.ControllerInfo): Boolean = controller.packageName == GEARHEAD
 

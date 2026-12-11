@@ -284,6 +284,14 @@ fun PilotLight(state: AppState, visible: Dp, whisper: Whisper, modifier: Modifie
     val samsung by AudioBus.samsungEffects.collectAsState()
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    // v0.9.5 T4: an unplug ("Switching to Android audio") shows as this whisper, never as an error.
+    val gentle by DirectEngine.gentleNote.collectAsState()
+    LaunchedEffect(gentle?.id) {
+        val g = gentle
+        if (g != null && android.os.SystemClock.elapsedRealtime() - g.at < 4000L) {
+            runCatching { whisper.show(scope, g.text) }
+        }
+    }
     val direct = status.path == OutputPath.DIRECT
     val target = when {
         direct -> PilotMoonlight

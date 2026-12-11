@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -550,11 +551,54 @@ private fun collectTracks(node: FolderNode, out: MutableList<Track>) {
     for (child in node.children.values) collectTracks(child, out)
 }
 
-/** Every song under a folder, in folder and track order. */
+/** v0.9.5: "Track 2" before "Track 10": digit runs compare by value, the rest case-insensitively. */
+internal val naturalOrder: Comparator<String> = Comparator { a, b ->
+    var i = 0
+    var j = 0
+    var result = 0
+    while (result == 0 && i < a.length && j < b.length) {
+        val ca = a[i]
+        val cb = b[j]
+        if (ca.isDigit() && cb.isDigit()) {
+            var ei = i
+            while (ei < a.length && a[ei].isDigit()) ei++
+            var ej = j
+            while (ej < b.length && b[ej].isDigit()) ej++
+            val da = a.substring(i, ei).trimStart('0')
+            val db = b.substring(j, ej).trimStart('0')
+            result = if (da.length != db.length) da.length - db.length else da.compareTo(db)
+            i = ei
+            j = ej
+        } else {
+            result = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+            i++
+            j++
+        }
+    }
+    if (result != 0) result else (a.length - i) - (b.length - j)
+}
+
+/** v0.9.5: songs inside one folder: track number first (unnumbered last), then the file name, naturally. */
+internal val folderSongOrder: Comparator<Track> = Comparator { x, y ->
+    val nx = if (x.trackNo > 0) x.trackNo else Int.MAX_VALUE
+    val ny = if (y.trackNo > 0) y.trackNo else Int.MAX_VALUE
+    if (nx != ny) nx.compareTo(ny) else naturalOrder.compare(x.fileName.ifEmpty { x.title }, y.fileName.ifEmpty { y.title })
+}
+
+/** Every song under a folder (recursive), folder by folder (natural order), then track number and name. */
 internal fun folderTracks(node: FolderNode): List<Track> {
     val all = ArrayList<Track>()
     collectTracks(node, all)
-    return all.sortedWith(compareBy({ it.folder }, { it.trackNo }))
+    return all.sortedWith { x, y ->
+        val f = naturalOrder.compare(x.folder, y.folder)
+        if (f != 0) f else folderSongOrder.compare(x, y)
+    }
+}
+
+/** v0.9.5: jumps the folder view to [path] ("" = all folders), replacing the folder steps on top of the stack. */
+internal fun folderJump(state: AppState, path: String) {
+    val base = state.ui.crateStack.dropLastWhile { it is CrateDest.FolderAt }
+    state.ui.crateStack = if (path.isEmpty()) base else base + CrateDest.FolderAt(path)
 }
 
 /** The records (albums) of the songs under a folder, in the library's order. */
@@ -571,22 +615,62 @@ private fun FoldersBody(state: AppState, lib: Library, path: String, look: Setti
     val skin = LocalSkin.current
     val view = LocalView.current
     val node = lib.folderByPath[path] ?: lib.folderRoot
-    val children = remember(node) { node.children.values.toList() }
-    val tracks = remember(node) { node.tracks.sortedBy { it.trackNo } }
+    val children = remember(node) { node.children.values.sortedWith { a, b -> naturalOrder.compare(a.name, b.name) } }
+    val tracks = remember(node) { node.tracks.sortedWith(folderSongOrder) }
+    val crumbs = remember(path) {
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        listOf("" to "All folders") + parts.mapIndexed { i, part -> parts.take(i + 1).joinToString("/") to part }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
         item(key = "crumb") {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (path.isEmpty()) "All folders" else path.replace("/", "  ›  "),
-                    color = look.gold,
-                    fontFamily = skin.body,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.sp,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BrassPlaque("Play folder", compact = true) { playAndClose(state, folderTracks(node)) }
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                // Breadcrumb: each step is tappable and jumps back up to that folder.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (path.isNotEmpty()) {
+                        Text(
+                            "‹",
+                            color = look.gold,
+                            fontFamily = skin.body,
+                            fontSize = 20.sp,
+                            modifier = Modifier
+                                .tap {
+                                    view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                                    folderJump(state, path.substringBeforeLast('/', ""))
+                                }
+                                .padding(end = 10.dp),
+                        )
+                    }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        crumbs.forEachIndexed { i, (p, label) ->
+                            val last = i == crumbs.size - 1
+                            if (i > 0) Text("  ›  ", color = look.gold.copy(alpha = 0.6f), fontFamily = skin.body, fontSize = 12.sp, maxLines = 1)
+                            Text(
+                                label,
+                                color = if (last) look.gold else look.gold.copy(alpha = 0.7f),
+                                fontFamily = skin.body,
+                                fontSize = 12.sp,
+                                letterSpacing = 1.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = (if (last) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 96.dp)).then(
+                                    if (last) Modifier else Modifier.tap {
+                                        view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                                        folderJump(state, p)
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BrassPlaque("Play folder", enabled = node.totalCount > 0 || node.tracks.isNotEmpty(), compact = true) {
+                        playAndClose(state, folderTracks(node))
+                    }
+                    BrassPlaque("Shuffle folder", enabled = node.totalCount > 1 || node.tracks.size > 1, compact = true) {
+                        playAndClose(state, folderTracks(node).shuffled())
+                    }
+                }
             }
         }
         items(children, key = { "f:" + it.path }, contentType = { "dir" }) { child ->

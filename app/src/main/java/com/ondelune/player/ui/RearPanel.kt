@@ -149,6 +149,9 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
         SettingStack(RowIcon.SEAL, "Signal certificate", "In Pure Direct, proves that the DAC receives exactly the file's own samples") {
             SignalCertificateButton(state)
         }
+        SettingRow(RowIcon.PATH, "Signal path", "Every station from the file to your ears, and where the sound is shaped") { // v0.9.5 T10
+            GoldButton("Show") { SignalPathUi.open = true }
+        }
         SettingRow(RowIcon.REPORT, "Sound report", "Everything about the signal path, copied as text to share") {
             GoldButton("Report") {
                 SoundReport.copyAndShare(context)
@@ -405,6 +408,7 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
         )
     }
     SettingGroup("Your listening") { OndeluneYearRow(state) } // v0.9 B: The Ondelune Year
+    LibraryAuditGroup(state) // v0.9.5 T11: library audit + "Not a true master"
 }
 
 // ---------------------------------------------------------------- Lyrics
@@ -492,6 +496,7 @@ private fun CareSection(state: AppState) {
         }
     }
     ListeningHistoryCare(state) // v0.9 B: your name, the Year, clear the listening history
+    CrashLogCare(state) // v0.9.5 T5: local-only crash log (view, copy, clear)
     SettingGroup("Once more") {
         SettingRow(RowIcon.REPLAY, "Replay intro", "The dust cover and the gesture hints, once more") {
             GoldButton("Replay") {
@@ -508,6 +513,7 @@ private fun CareSection(state: AppState) {
             }
         }
     }
+    FrameMeterCare(state) // v0.9.5 T1: hidden workshop (long-press the quiet strip)
     SettingGroup("About") {
         SettingRow(RowIcon.INFO, "Ondelune", "Version $version · music by moonlight") { StatusWord("OL-7") }
         Column(Modifier.padding(start = 38.dp, top = 2.dp, bottom = 8.dp)) {

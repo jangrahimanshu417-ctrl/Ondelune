@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Royal widget: brass "previous" glyph. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFE3C27A"
+        android:pathData="M6,5.5h1.8v13H6z M19,5.8v12.4c0,0.5 -0.5,0.8 -0.9,0.5L9.6,12.5c-0.35,-0.25 -0.35,-0.75 0,-1l8.5,-6.2C18.5,5 19,5.3 19,5.8z" />
+</vector>

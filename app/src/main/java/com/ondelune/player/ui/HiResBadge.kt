@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ondelune.player.audio.LibraryAudit
 import com.ondelune.player.library.Track
 import com.ondelune.player.library.TrackQuality
 
@@ -75,6 +76,11 @@ fun HiResBadge(track: Track, modifier: Modifier = Modifier, small: Boolean = fal
                 Spacer(Modifier.width(3.dp))
             }
             EngravedLabel(label, ink, fontSize, light = tier != BadgeTier.LOSSY)
+            // v0.9.5 T11: a faint "not a true master" mark when the library audit found a counterfeit master.
+            if (LibraryAudit.version.intValue >= 0 && LibraryAudit.notTrueMaster(track.uri.toString())) {
+                Spacer(Modifier.width(3.dp))
+                NotTrueMasterMark(ink)
+            }
         }
     }
 }
@@ -111,6 +117,17 @@ private fun HrMark(bright: Color) {
             style = TextStyle(fontFamily = skin.body, fontSize = 6.5.sp, letterSpacing = 0.4.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
         )
+    }
+}
+
+/** A tiny hollow ring with a hairline through it, at low alpha: noted, never alarming. */
+@Composable
+private fun NotTrueMasterMark(ink: Color) {
+    Canvas(Modifier.size(7.dp)) {
+        val r = size.minDimension / 2f - 0.6f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(ink.copy(alpha = 0.45f), r, c, style = Stroke(0.8f))
+        drawLine(ink.copy(alpha = 0.45f), Offset(c.x - r * 0.7f, c.y + r * 0.7f), Offset(c.x + r * 0.7f, c.y - r * 0.7f), 0.8f)
     }
 }
 

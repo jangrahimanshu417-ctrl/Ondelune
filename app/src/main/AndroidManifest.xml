@@ -99,6 +99,12 @@
                 android:resource="@xml/certificate_paths" />
         </provider>
 
+        <!-- v0.9.5 T11: the overnight library audit (charging + idle), started only by JobScheduler. -->
+        <service
+            android:name=".audio.LibraryAuditJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

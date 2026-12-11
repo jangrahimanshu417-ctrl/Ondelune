@@ -3,6 +3,9 @@ package com.ondelune.player.ui
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -80,7 +83,12 @@ import com.ondelune.player.skin.BrowseSpec
 import com.ondelune.player.skin.CrateGeo
 import com.ondelune.player.store.Playlist
 import com.ondelune.player.store.Store
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.sin
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -103,6 +111,44 @@ private const val CRATE_DEPTH = 10
 
 /** v0.9 A: how far the settled front sleeve leans towards you (degrees about its bottom edge). */
 private const val FRONT_TIP = 13f
+
+/* v0.9.5 T3: the approved, slower flip. One step of pos is a 770 ms clock: the front sleeve tips away over the
+ * first 750 ms, the sleeves behind start 120 ms in and rise over 650 ms; the new front then leans 0° → 8°. */
+private const val FRONT_LEAN = 8f
+private const val FALL_MS = 750f
+private const val RISE_DELAY_MS = 120f
+private const val RISE_MS = 650f
+private const val FLIP_CLOCK_MS = 770f
+private const val FALL_SCALE_PEAK = 0.025f
+private const val LABEL_OUT_MS = 220
+private const val LABEL_IN_MS = 420
+private const val LABEL_IN_DELAY_MS = 80L
+private const val LEAN_STIFFNESS = 90f
+/** The riffle decelerates 1.35× more slowly than v0.9 (spring period ∝ 1/√stiffness; fling reach × 1.35). */
+private const val RIFFLE_SLOW = 1.35f
+private const val RIFFLE_STIFFNESS = 110f / (RIFFLE_SLOW * RIFFLE_SLOW)
+private const val FLING_REACH = 0.32f * RIFFLE_SLOW
+/** Flings faster than this (sleeves/s) or jumps further than [QUEUE_MAX] riffle on the spring; others flip one by one. */
+private const val RIFFLE_V = 3f
+private const val QUEUE_MAX = 3f
+private val FALL_EASE = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
+private val RISE_EASE = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+/** The falling sleeve's tip progress (0..1) for its depth d < 0 on the flip clock. */
+private fun fallT(d: Float): Float {
+    if (d >= 0f) return 0f
+    val ms = (-d).coerceAtMost(1f) * FLIP_CLOCK_MS
+    return FALL_EASE.transform((ms / FALL_MS).coerceIn(0f, 1f))
+}
+
+/** The shown depth of a standing sleeve (d >= 0): each step waits 120 ms, then rises over 650 ms (ease-out). */
+private fun riseD(d: Float): Float {
+    if (d <= 0f) return d
+    val m = ceil(d)
+    val f = m - d
+    val p = RISE_EASE.transform(((f * FLIP_CLOCK_MS - RISE_DELAY_MS) / RISE_MS).coerceIn(0f, 1f))
+    return m - p
+}
 
 /** v0.9 A: where the name is printed below the crate when the plate gives no "labelY" (fraction of the plate's height). */
 private const val LABEL_Y_PHONE = 0.78f
@@ -420,10 +466,57 @@ private fun CrateSleeves(
         }
     }
 
+    // v0.9.5 T3: the front sleeve's lean (0° → 8°, critically damped) once a new sleeve has settled at the front.
+    val lean = remember { Animatable(FRONT_LEAN) }
+    var leanIdx by remember { mutableStateOf(0) }
+    val restingFront by remember {
+        derivedStateOf {
+            if (!dragging && !pos.isRunning && abs(pos.value - pos.value.roundToInt()) < 0.001f) pos.value.roundToInt() else -1
+        }
+    }
+    LaunchedEffect(restingFront) {
+        val k = restingFront
+        if (k >= 0) {
+            if (k != leanIdx) {
+                leanIdx = k
+                lean.snapTo(if (reduce) FRONT_LEAN else 0f)
+            }
+            if (lean.value != FRONT_LEAN) {
+                if (reduce) lean.snapTo(FRONT_LEAN) else lean.animateTo(FRONT_LEAN, spring(dampingRatio = 1f, stiffness = LEAN_STIFFNESS))
+            }
+        }
+    }
+
+    // v0.9.5 T3: flips queue on one runner: near steps play one by one on the linear flip clock (the sleeves map it
+    // to the approved curves); long jumps and hard flings riffle on a weighted spring.
+    val goal = remember { floatArrayOf(0f) }
+    val flipJob = remember { arrayOfNulls<Job>(1) }
+
     fun settle(target: Float, velocity: Float) {
         val t = target.roundToInt().coerceIn(0, (n - 1).coerceAtLeast(0)).toFloat()
-        scope.launch {
-            if (reduce) pos.snapTo(t) else pos.animateTo(t, spring(dampingRatio = 0.92f, stiffness = 110f), initialVelocity = velocity)
+        goal[0] = t
+        if (reduce) {
+            scope.launch { pos.snapTo(t) }
+            return
+        }
+        val running = flipJob[0]
+        if (running != null && running.isActive && abs(velocity) < RIFFLE_V) return
+        running?.cancel()
+        flipJob[0] = scope.launch {
+            var v0 = velocity
+            while (abs(goal[0] - pos.value) > 0.0005f) {
+                val g = goal[0]
+                val rem = g - pos.value
+                if (abs(rem) > QUEUE_MAX || abs(v0) >= RIFFLE_V) {
+                    pos.animateTo(g, spring(dampingRatio = 0.92f, stiffness = RIFFLE_STIFFNESS), initialVelocity = v0)
+                    v0 = 0f
+                } else {
+                    val next = if (abs(rem) <= 1f) g else if (rem > 0f) floor(pos.value) + 1f else ceil(pos.value) - 1f
+                    val ms = (FLIP_CLOCK_MS * abs(next - pos.value)).roundToInt().coerceAtLeast(1)
+                    pos.animateTo(next, tween(ms, easing = LinearEasing))
+                    v0 = 0f
+                }
+            }
         }
     }
 
@@ -461,7 +554,7 @@ private fun CrateSleeves(
                 detectTapGestures(
                     onTap = { p ->
                         if (p.x in left..right && p.y > headerPx && p.y < layout.frontY) {
-                            val front = pos.value.roundToInt().toFloat()
+                            val front = if (flipJob[0]?.isActive == true) goal[0] else pos.value.roundToInt().toFloat()
                             if (p.y >= layout.top(0f)) {
                                 openFront()
                             } else {
@@ -487,7 +580,7 @@ private fun CrateSleeves(
                     onDragEnd = {
                         dragging = false
                         val v = tracker.calculateVelocity().y / stepPx
-                        settle(dragPos[0] + v * 0.32f, v)
+                        settle(dragPos[0] + v * FLING_REACH, v)
                     },
                     onDragCancel = {
                         dragging = false
@@ -509,7 +602,7 @@ private fun CrateSleeves(
         if (last >= first) {
             for (i in last downTo first) {
                 key(items[i].key) {
-                    CrateSleeve(state, items[i], i, pos, layout, w0Dp, wPx, hPx, look)
+                    CrateSleeve(state, items[i], i, pos, layout, w0Dp, wPx, hPx, look, lean, { leanIdx })
                 }
             }
         }
@@ -529,8 +622,8 @@ private fun CrateSleeves(
 /**
  * v0.9 A: the name of the settled front sleeve, printed below the crate at [labelY] (concept 2): the title in the
  * room's serif and a small letter-spaced caption ("Playlist · 24 songs", "Album · Artist"). While a flip, a fling
- * or a riffle is moving it fades out (about 150 ms); once the crate settles it fades in for the new sleeve
- * (about 260 ms) with a slight 6 dp rise.
+ * or a riffle is moving it fades out (220 ms); 80 ms after the crate settles it fades in for the new sleeve
+ * (420 ms) with a slight 6 dp rise.
  */
 @Composable
 private fun CrateLabel(
@@ -557,10 +650,10 @@ private fun CrateLabel(
     val itemsKey = items.firstOrNull()?.key + "|" + items.size
     LaunchedEffect(moving, settledIndex, itemsKey) {
         if (moving) {
-            if (reduce) alpha.snapTo(0f) else alpha.animateTo(0f, tween(150))
+            if (reduce) alpha.snapTo(0f) else alpha.animateTo(0f, tween(LABEL_OUT_MS))
         } else {
             if (shownIndex != settledIndex && alpha.value > 0.01f) {
-                if (reduce) alpha.snapTo(0f) else alpha.animateTo(0f, tween(150))
+                if (reduce) alpha.snapTo(0f) else alpha.animateTo(0f, tween(LABEL_OUT_MS))
             }
             shownIndex = settledIndex
             if (reduce) {
@@ -568,8 +661,9 @@ private fun CrateLabel(
                 alpha.snapTo(1f)
             } else if (alpha.value < 0.99f) {
                 rise.snapTo(1f)
-                launch { rise.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
-                alpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+                delay(LABEL_IN_DELAY_MS)
+                launch { rise.animateTo(0f, tween(LABEL_IN_MS, easing = FastOutSlowInEasing)) }
+                alpha.animateTo(1f, tween(LABEL_IN_MS, easing = FastOutSlowInEasing))
             }
         }
     }
@@ -629,7 +723,7 @@ private fun CrateLabel(
 
 /**
  * One sleeve standing in the crate at depth i - pos, cut at the front panel; past it, it tips forward unclipped.
- * v0.9 A: the settled front sleeve leans towards you ([FRONT_TIP]) and is drawn from art decoded at its size.
+ * v0.9 A: the settled front sleeve leans towards you ([FRONT_LEAN] since v0.9.5; was [FRONT_TIP]) and is drawn from art decoded at its size.
  */
 @Composable
 private fun CrateSleeve(
@@ -642,6 +736,8 @@ private fun CrateSleeve(
     wPx: Float,
     hPx: Float,
     look: SettingsLook,
+    lean: Animatable<Float, AnimationVector1D>,
+    leanIdx: () -> Int,
 ) {
     val lib = state.library
     val jitter = wobble(i)
@@ -654,7 +750,7 @@ private fun CrateSleeve(
             // In screen space (the sleeve is laid out at the screen's corner): cut at the front panel's edge.
             .drawWithContent {
                 val d = i - pos.value
-                if (d < -0.16f) {
+                if (fallT(d) > 0.16f) {
                     drawContent()
                 } else {
                     clipRect(-wPx, -hPx, wPx * 2f, layout.frontY) {
@@ -667,27 +763,30 @@ private fun CrateSleeve(
                 val w0 = layout.w0
                 transformOrigin = TransformOrigin(0.5f, 1f)
                 cameraDistance = 12f * this.density
+                // v0.9.5 T3: only the settled front sleeve carries the lean (0° → 8°); it fades as that sleeve goes back.
+                val leanNow = if (i == leanIdx()) lean.value else 0f
                 if (d >= 0f) {
-                    val wd = layout.width(d)
+                    val dd = riseD(d)
+                    val wd = layout.width(dd)
                     val s = wd / w0
-                    // The settled front sleeve leans towards you; the next one straightens as it comes forward.
-                    val tip = FRONT_TIP * (1f - d).coerceIn(0f, 1f)
-                    translationX = layout.cx - w0 / 2f + jitter * w0 * 0.025f * min(d, 1f)
-                    translationY = layout.bottom(d) - w0
+                    // The settled front sleeve leans towards you; the next one rises straight and leans once settled.
+                    val tip = leanNow * (1f - dd).coerceIn(0f, 1f)
+                    translationX = layout.cx - w0 / 2f + jitter * w0 * 0.025f * min(dd, 1f)
+                    translationY = layout.bottom(dd) - w0
                     scaleX = s
                     scaleY = s
                     rotationX = FLIP_SIGN * tip
-                    rotationZ = jitter * 1.2f * min(d, 1f) - 1.6f * (1f - d).coerceIn(0f, 1f)
-                    alpha = (CRATE_DEPTH + 1f - d).coerceIn(0f, 1f)
+                    rotationZ = jitter * 1.2f * min(dd, 1f) - 1.6f * (1f - dd).coerceIn(0f, 1f)
+                    alpha = (CRATE_DEPTH + 1f - dd).coerceIn(0f, 1f)
                 } else {
-                    // Falling away: it tips further forward about its bottom edge, comes closer and fades.
-                    val t = (-d).coerceIn(0f, 1f)
-                    val s = 1f + 0.12f * t
+                    // Falling away: it tips further forward about its bottom edge (750 ms, eased), swells 2.5 % mid-tip and fades.
+                    val t = fallT(d)
+                    val s = 1f + FALL_SCALE_PEAK * sin(PI.toFloat() * t)
                     translationX = layout.cx - w0 / 2f
                     translationY = layout.bottom(0f) - w0 + w0 * 0.22f * t
                     scaleX = s
                     scaleY = s
-                    rotationX = FLIP_SIGN * (FRONT_TIP + (86f - FRONT_TIP) * t)
+                    rotationX = FLIP_SIGN * (leanNow + (86f - leanNow) * t)
                     rotationZ = -1.6f * (1f - t)
                     alpha = (1f - ((t - 0.55f) / 0.45f).coerceIn(0f, 1f))
                 }
@@ -695,7 +794,8 @@ private fun CrateSleeve(
             .drawWithContent {
                 drawContent()
                 val d = i - pos.value
-                if (d > 0.02f) drawRect(Color.Black, alpha = (0.075f * d).coerceAtMost(0.6f))
+                val dd = riseD(d)
+                if (dd > 0.02f) drawRect(Color.Black, alpha = (0.075f * dd).coerceAtMost(0.6f))
                 // The sleeve's top edge catches the light.
                 drawRect(Color.White.copy(alpha = 0.16f), Offset.Zero, Size(size.width, 1.5f))
             },

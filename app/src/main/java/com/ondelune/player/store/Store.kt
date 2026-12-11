@@ -231,6 +231,13 @@ object Store {
             .put("stats", st)
             .put("moods", mo)
             .put("prefs", Prefs.exportJson())
+            .also { o ->
+                // v0.9.5 T5: the listening history, versioned; older apps simply ignore it.
+                runCatching {
+                    o.put("listenHistoryVersion", com.ondelune.player.history.ListenHistory.BACKUP_VERSION)
+                    o.put("listenHistory", com.ondelune.player.history.ListenHistory.exportJsonBlocking())
+                }
+            }
     }
 
     fun importAll(o: JSONObject): Boolean {
@@ -244,6 +251,10 @@ object Store {
             dirty += MOODS
         }
         o.optJSONObject("prefs")?.let { Prefs.importJson(it) }
+        // v0.9.5 T5: merged, never replaced; backups without the key are left as they are.
+        o.optJSONArray("listenHistory")?.let { arr ->
+            runCatching { com.ondelune.player.history.ListenHistory.mergeJsonBlocking(arr) }
+        }
         EqEngine.update(eq())
         flush()
         bump()

@@ -40,6 +40,9 @@ import java.util.concurrent.Executors
  * and skin on a background thread, 30° apart, flipping every 110 ms. Paused, the layout without the flipper is
  * used, so nothing turns. There are no periodic updates; the playback service updates it on track changes and on
  * play/pause. Images are served as small PNGs by [CarArtProvider] ("widget" kind), never parcelled as bitmaps.
+ *
+ * v0.9.5 royal look: midnight-navy card with a gold hairline, serif title, small-caps gold artist, brass vector
+ * buttons and a tiny crescent mark. Same provider, receiver and view ids, so placed widgets keep working.
  */
 class WidgetTurntable : AppWidgetProvider() {
 
@@ -168,14 +171,15 @@ object WidgetState {
             }
             v.setOnClickPendingIntent(R.id.widget_sleeve, open)
             v.setOnClickPendingIntent(R.id.widget_bg, open)
-            v.setImageViewResource(R.id.widget_play, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            v.setImageViewResource(R.id.widget_play, if (playing) R.drawable.widget_brass_pause else R.drawable.widget_brass_play)
             v.setContentDescription(R.id.widget_play, if (playing) "Pause" else "Play")
             v.setOnClickPendingIntent(R.id.widget_play, command(WidgetTurntable.ACTION_PLAY, 2))
             if (wide) {
                 v.setTextViewText(R.id.widget_title, n.title)
                 v.setTextViewText(R.id.widget_artist, n.artist)
-                v.setTextColor(R.id.widget_title, pal.text.toArgb())
-                v.setTextColor(R.id.widget_artist, pal.textDim.toArgb())
+                // v0.9.5 royal look: ivory serif title, gold small-caps artist (fixed, on the navy card).
+                v.setTextColor(R.id.widget_title, ROYAL_IVORY)
+                v.setTextColor(R.id.widget_artist, ROYAL_GOLD)
                 v.setOnClickPendingIntent(R.id.widget_prev, command(WidgetTurntable.ACTION_PREV, 1))
                 v.setOnClickPendingIntent(R.id.widget_next, command(WidgetTurntable.ACTION_NEXT, 3))
             }
@@ -187,7 +191,20 @@ object WidgetState {
         val small = build(if (playing) R.layout.widget_turntable_small_playing else R.layout.widget_turntable_small, false)
         val views = RemoteViews(mapOf(SizeF(110f, 110f) to small, SizeF(220f, 110f) to wide))
         val m = AppWidgetManager.getInstance(context) ?: return
-        for (id in ids) runCatching { m.updateAppWidget(id, views) }
+        for (id in ids) runCatching { m.updateAppWidget(id, chooseBySize(m, id, views, small, wide)) }
+    }
+
+    /**
+     * v0.9.5: the launcher's size list picks 4x2 or 2x2 by itself; a launcher that reports only min/max sizes
+     * (or none) gets the layout chosen here from the widget's current width.
+     */
+    private fun chooseBySize(m: AppWidgetManager, id: Int, responsive: RemoteViews, small: RemoteViews, wide: RemoteViews): RemoteViews {
+        val opts = runCatching { m.getAppWidgetOptions(id) }.getOrNull() ?: return responsive
+        val sizes = runCatching { opts.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java) }.getOrNull()
+        if (!sizes.isNullOrEmpty()) return responsive
+        val w = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        if (w <= 0) return responsive
+        return if (w >= 200) wide else small
     }
 
     // ------------------------------------------------------------------ Images (files served by CarArtProvider)
@@ -234,11 +251,12 @@ object WidgetState {
     }
 
     private fun ensureBackground(context: Context, skin: String, pal: Palette): Uri? {
-        val name = "bg_$skin.png"
+        // v0.9.5: the royal card (midnight navy, gold hairline) for every skin; the old "bg_" files are left unused.
+        val name = "bgroyal_$skin.png"
         val f = File(dir(context), name)
         if (!f.isFile) {
             val ok = runCatching {
-                val b = background(pal)
+                val b = royalBackground()
                 save(b, f)
                 b.recycle()
             }.isSuccess
@@ -382,6 +400,33 @@ object WidgetState {
         c.drawRoundRect(RectF(5f, 5f, w - 5f, h - 5f), 24f, 24f, p)
         return bmp
     }
+
+    /** v0.9.5 royal card: midnight navy, a soft moonlit glow, a thin gold hairline inset from the edge. */
+    private fun royalBackground(): Bitmap {
+        val w = 480
+        val h = 240
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val card = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF101F46.toInt(), 0xFF040918.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(card, 30f, 30f, p)
+        p.shader = RadialGradient(w * 0.28f, h * 0.18f, w * 0.65f, 0x2A8FA8E0, 0x00000000, Shader.TileMode.CLAMP)
+        c.drawRoundRect(card, 30f, 30f, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.4f
+        p.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(0xCCF0D9A0.toInt(), 0x99C9A35B.toInt(), 0xCC8A6A30.toInt()), null, Shader.TileMode.CLAMP)
+        c.drawRoundRect(RectF(7f, 7f, w - 7f, h - 7f), 24f, 24f, p)
+        p.shader = null
+        p.strokeWidth = 0.8f
+        p.color = 0x33C9A35B
+        c.drawRoundRect(RectF(11f, 11f, w - 11f, h - 11f), 20f, 20f, p)
+        return bmp
+    }
+
+    private val ROYAL_IVORY = 0xFFF2E6C8.toInt()
+    private val ROYAL_GOLD = 0xFFC9A35B.toInt()
 
     private fun lighten(c: Int, f: Float): Int = scale(c, f)
 

@@ -19,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -45,6 +47,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlin.math.ceil
@@ -79,7 +82,9 @@ internal object SleeveArt {
 
     private val lock = Any()
     private val large = object : LruCache<String, ImageBitmap>(
-        (Runtime.getRuntime().maxMemory() / 1024L / 10L).coerceIn(12L * 1024L, 48L * 1024L).toInt(),
+        // v0.9.5 T2: sized from the app's heap (its memory class): a sixth of it, 16–128 MiB, so the large frames of the
+        // unfolded wall (1024 px, 4 MiB each) are not evicted and decoded again on every pan back.
+        (Runtime.getRuntime().maxMemory() / 1024L / 6L).coerceIn(16L * 1024L, 128L * 1024L).toInt(),
     ) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = (value.width * value.height * 4 / 1024).coerceAtLeast(1)
     }
@@ -93,6 +98,49 @@ internal object SleeveArt {
     private val inFlight = HashMap<String, Pending>()
     private val gate = Semaphore(4)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // v0.9.5 T2: prefetches (the wall's neighbours) run two at a time under their own parent, cancelled on a room switch.
+    private val prefetchGate = Semaphore(2)
+    private var prefetchParent = SupervisorJob()
+    private val queued = HashSet<String>()
+
+    /**
+     * Decodes the art for a sleeve drawn [px] pixels wide in the background (fire and forget), so a sleeve that
+     * scrolls or pans into view finds it in memory and draws it on its first frame.
+     */
+    fun prefetch(context: Context, albumId: Long?, track: Track?, px: Int) {
+        if (albumId == null) return
+        try {
+            val b = bucket(px)
+            if (peek(albumId, b) != null || isMissing(albumId)) return
+            val k = key(albumId, b)
+            val app = context.applicationContext
+            val parent = synchronized(lock) {
+                if (inFlight.containsKey(k) || !queued.add(k)) return
+                prefetchParent
+            }
+            scope.launch(parent) {
+                try {
+                    prefetchGate.withPermit { load(app, albumId, track, b) }
+                } catch (ignored: Exception) {
+                } finally {
+                    synchronized(lock) { queued.remove(k) }
+                }
+            }
+        } catch (ignored: Exception) {
+        }
+    }
+
+    /** Drops the queued prefetches (a room switch: the old wall's neighbours are no longer wanted). */
+    fun cancelPrefetch() {
+        val old = synchronized(lock) {
+            val j = prefetchParent
+            prefetchParent = SupervisorJob()
+            queued.clear()
+            j
+        }
+        runCatching { old.cancel() }
+    }
 
     /** The size bucket for a sleeve drawn [px] pixels wide. */
     fun bucket(px: Int): Int = when {
@@ -255,21 +303,10 @@ internal fun CachedSleeve(
     val reduce = rememberReduceMotion()
     val fade = remember(albumId) { SleeveFade(art) }
     val reveal = remember(albumId) { Animatable(1f) }
-    LaunchedEffect(art, albumId) {
-        if (art !== fade.cur) {
-            fade.under = fade.cur
-            fade.cur = art
-            if (art == null || reduce) {
-                reveal.snapTo(1f)
-            } else {
-                reveal.snapTo(0f)
-                reveal.animateTo(1f, tween(220))
-            }
-            fade.under = null
-        }
-    }
-    Box(
-        modifier.drawWithCache {
+    // v0.9.5 T2: the draw block is remembered, so a recomposition does not hand drawWithCache a new lambda (which
+    // would throw its cache away and build the Path, brushes, crops and shadow plan again).
+    val draw: CacheDrawScope.() -> DrawResult = remember<CacheDrawScope.() -> DrawResult>(title, corner, shadow, fade, reveal) {
+        {
             val w = size.width
             val h = size.height
             val r = corner.toPx()
@@ -290,7 +327,23 @@ internal fun CachedSleeve(
                     sleeveBody(placeholder, sheet, top, topCrop, low, lowCrop, a)
                 }
             }
-        },
+        }
+    }
+    LaunchedEffect(art, albumId) {
+        if (art !== fade.cur) {
+            fade.under = fade.cur
+            fade.cur = art
+            if (art == null || reduce) {
+                reveal.snapTo(1f)
+            } else {
+                reveal.snapTo(0f)
+                reveal.animateTo(1f, tween(220))
+            }
+            fade.under = null
+        }
+    }
+    Box(
+        modifier.drawWithCache(draw),
         contentAlignment = Alignment.BottomStart,
     ) {
         // v0.9 B: a wear overlay may be added to this sleeve's modifier.
@@ -361,6 +414,11 @@ private class CenterCrop(img: ImageBitmap, w: Float, h: Float) {
  */
 internal object SoftShadow {
     private val images = HashMap<Int, ImageBitmap>()
+
+    /** Renders the shadow bitmap for an elevation of [elevationPx] ahead of time (call off the main thread). */
+    fun warm(elevationPx: Float) {
+        runCatching { image((elevationPx * 0.8f).roundToInt().coerceIn(1, 64)) }
+    }
 
     /** The bitmap for a blur of [blurPx]: a black core of 3 blurs, a margin of 1.5 blurs round it. */
     private fun image(blurPx: Int): ImageBitmap = synchronized(images) {

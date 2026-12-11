@@ -81,11 +81,90 @@ object ListenHistory {
         bump()
     }
 
+    // ---------------------------------------------------------------- Backup (v0.9.5 T5)
+
+    /** Version of the "listenHistory" array in a backup. */
+    const val BACKUP_VERSION = 1
+
+    private val BACKUP_TEXT = arrayOf("mediaId", "title", "artist", "album", "albumKey", "format", "output")
+    private val BACKUP_LONG = arrayOf("startedAt", "listenedMs", "durationMs")
+    private val BACKUP_INT = arrayOf("completed", "bitPerfect", "sampleRate", "bitDepth")
+
+    /** Every play as JSON, for the backup. Blocking: call off the main thread. Empty when unavailable. */
+    fun exportJsonBlocking(): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        val d = runCatching { helper?.readableDatabase }.getOrNull() ?: return out
+        runCatching {
+            val cols = BACKUP_TEXT + BACKUP_LONG + BACKUP_INT
+            d.query("plays", cols, null, null, null, null, "startedAt ASC").use { c ->
+                while (c.moveToNext()) {
+                    val o = org.json.JSONObject()
+                    for (i in cols.indices) {
+                        val name = cols[i]
+                        when {
+                            name in BACKUP_TEXT -> o.put(name, c.getString(i) ?: "")
+                            name in BACKUP_LONG -> o.put(name, c.getLong(i))
+                            else -> o.put(name, c.getInt(i))
+                        }
+                    }
+                    out.put(o)
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Merges plays from a backup without duplicates (a play is its mediaId plus startedAt). Blocking: call off the
+     * main thread. Returns how many plays were added.
+     */
+    fun mergeJsonBlocking(arr: org.json.JSONArray): Int {
+        val job = java.util.concurrent.Callable<Int> {
+            val d = db()
+            var added = 0
+            if (d != null) runCatching {
+                val seen = HashSet<String>()
+                d.rawQuery("SELECT mediaId, startedAt FROM plays", arrayOf<String>()).use { c ->
+                    while (c.moveToNext()) seen += (c.getString(0) ?: "") + "|" + c.getLong(1)
+                }
+                d.beginTransaction()
+                try {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val mediaId = o.optString("mediaId", "")
+                        val startedAt = o.optLong("startedAt", 0L)
+                        if (mediaId.isEmpty() || startedAt <= 0L) continue
+                        if (!seen.add(mediaId + "|" + startedAt)) continue
+                        val v = ContentValues()
+                        for (k in BACKUP_TEXT) v.put(k, o.optString(k, ""))
+                        for (k in BACKUP_LONG) v.put(k, o.optLong(k, 0L))
+                        for (k in BACKUP_INT) v.put(k, o.optInt(k, 0))
+                        if (d.insert("plays", null, v) != -1L) added++
+                    }
+                    d.setTransactionSuccessful()
+                } finally {
+                    d.endTransaction()
+                }
+            }
+            added
+        }
+        val n = runCatching { writer.submit(job).get() ?: 0 }.getOrDefault(0)
+        if (n > 0) bump()
+        return n
+    }
+
     // ---------------------------------------------------------------- Queries
 
     suspend fun totalListenedMs(from: Long, to: Long): Long = query(0L) { d ->
         d.rawQuery("SELECT SUM(listenedMs) FROM plays WHERE startedAt >= ? AND startedAt < ?", args(from, to)).use { c ->
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+        }
+    }
+
+    /** v0.9.5 T8: all-time plays of one song (the gold disc egg). */
+    suspend fun playCountOfMedia(mediaId: String): Int = query(0) { d ->
+        d.rawQuery("SELECT COUNT(*) FROM plays WHERE mediaId = ?", arrayOf(mediaId)).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
         }
     }
 

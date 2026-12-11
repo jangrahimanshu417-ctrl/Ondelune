@@ -54,10 +54,11 @@ import com.ondelune.player.Prefs
 
 /** The coin itself (about 34 dp) with its 9 sp caption, inside a touch target of at least 48 dp. */
 @Composable
-fun SettingsCoin(accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsCoin(accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null) {
     val skin = LocalSkin.current
     val view = LocalView.current
     val cb by rememberUpdatedState(onClick)
+    val longCb by rememberUpdatedState(onLongPress)
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 90 else 220), label = "coinPress")
     val bright = remember(accent) { lerp(accent, Color.White, 0.28f) }
@@ -82,6 +83,14 @@ fun SettingsCoin(accent: Color, onClick: () -> Unit, modifier: Modifier = Modifi
                     onTap = {
                         view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                         cb()
+                    },
+                    // v0.9.5 T8: holding the coin opens the secret Liner notes (when the caller asks for it).
+                    onLongPress = {
+                        val lp = longCb
+                        if (lp != null) {
+                            view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                            lp()
+                        }
                     },
                 )
             }
@@ -177,6 +186,7 @@ fun BoxScope.SettingsCoinCorner(state: AppState, top: Dp, end: Dp = 6.dp) {
     SettingsCoin(
         LocalSkin.current.accent,
         onClick = { if (!ui.rearOpen && !ui.lookOpen) ui.rearOpen = true },
+        onLongPress = { if (!ui.rearOpen && !ui.lookOpen) com.ondelune.player.eggs.Eggs.linerOpen = true },
         modifier = Modifier
             .align(Alignment.TopEnd)
             .padding(top = top, end = end + cutoutEnd)

@@ -425,6 +425,7 @@ private fun CertificateCard(content: CertificateContent) {
                     if (!ok) DirectEngine.notice.value = "The certificate could not be shared."
                 }
             }
+            GoldButton("Signal path") { SignalPathUi.open = true } // v0.9.5 T10
             GoldButton("Close", filled = true) { CertificateUi.close() }
         }
     }

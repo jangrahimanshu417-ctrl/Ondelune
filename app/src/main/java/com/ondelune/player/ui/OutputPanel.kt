@@ -75,6 +75,8 @@ fun OutputPanel(state: AppState) {
                     SoundReport.copyAndShare(context)
                     state.toast("Sound report copied")
                 }
+                // v0.9.5 T10: the format badge opens this panel; the Signal Path card is one tap further.
+                GoldButton("Signal path") { SignalPathUi.open = true }
             }
             Spacer(Modifier.height(12.dp))
             Text(

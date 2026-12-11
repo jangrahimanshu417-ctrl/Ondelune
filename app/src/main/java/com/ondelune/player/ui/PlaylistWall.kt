@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +124,7 @@ import com.ondelune.player.store.RuleField
 import com.ondelune.player.store.SmartEngine
 import com.ondelune.player.store.SmartList
 import com.ondelune.player.store.Store
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1490,10 +1492,21 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
             }
         }
     }
+    // v0.9.5 T2: every play bumps the store version; the frames that did not change keep their entry instance, so
+    // they skip recomposition (and keep their draw caches) instead of the whole wall rebuilding "at random".
+    val entryPool = remember { HashMap<String, SalonEntry>() }
     val entries: List<SalonEntry> = remember(playlists, records) {
         val out = ArrayList<SalonEntry>(playlists.size + records.size)
-        for (p in playlists) out += SalonEntry.Mix(p)
-        out.addAll(records)
+        for (p in playlists) {
+            val old = entryPool["p:" + p.id]
+            out += if (old is SalonEntry.Mix && old.playlist == p) old else SalonEntry.Mix(p)
+        }
+        for (r in records) {
+            val old = entryPool[r.key]
+            out += if (old is SalonEntry.Record && old.album === r.album && old.kind == r.kind) old else r
+        }
+        entryPool.clear()
+        for (e in out) entryPool[e.key] = e
         out
     }
 
@@ -1503,7 +1516,21 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
         val hPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val wide = maxWidth >= 600.dp && maxWidth.value > maxHeight.value * 0.75f
         val geo: WallGeo? = if (wide) spec.browse.wallUnfolded else spec.browse.wallPhone
-        val plate = rememberSkinImage(spec.id, if (geo != null) (if (wide) BrowseSpec.WALL_UNFOLDED else BrowseSpec.WALL_PHONE) else null, wPx.toInt(), hPx.toInt())
+        val plateName = if (geo != null) (if (wide) BrowseSpec.WALL_UNFOLDED else BrowseSpec.WALL_PHONE) else null
+        val loadedPlate = rememberSkinImage(spec.id, plateName, wPx.toInt(), hPx.toInt())
+        // v0.9.5 T2: the decoded plate is kept for this room and size, so coming back to the wall (or recomposing it)
+        // draws it on the first frame instead of the fallback wall for a frame and then re-laying every frame; the
+        // plate decoding for another room is never drawn here (rememberSkinImage keeps its last value).
+        val plateKey = WallPlates.key(spec.id, plateName, wPx.toInt(), hPx.toInt())
+        val cachedPlate = remember(plateKey) { WallPlates.peek(plateKey) }
+        // What rememberSkinImage held when the key changed (the previous room's or size's plate): never kept as this one.
+        val stalePlate = remember(plateKey) { arrayOf(loadedPlate) }
+        LaunchedEffect(plateKey, loadedPlate) {
+            if (loadedPlate != null && plateName != null && loadedPlate !== stalePlate[0] && WallPlates.peek(plateKey) == null) {
+                WallPlates.put(spec.id, plateKey, loadedPlate)
+            }
+        }
+        val plate = cachedPlate?.takeIf { it.isAlive() } ?: loadedPlate
         val img = plate
         val fit: CoverFit? = if (img != null && geo != null) CoverFit.of(wPx, hPx, img.width.toFloat(), img.height.toFloat()) else null
         val headerPx = WindowInsets.statusBars.getTop(dens).toFloat() + with(dens) { 64.dp.toPx() }
@@ -1555,6 +1582,14 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
         }
 
         // ---- The frames, in a salon hang that pans sideways
+        // v0.9.5 T2: a room switch releases the old room's plates and its queued art prefetches.
+        LaunchedEffect(spec.id) {
+            WallPlates.releaseExcept(spec.id)
+            SleeveArt.cancelPrefetch()
+        }
+        // The frames' prerendered shadow, rendered off the main thread before the first frame needs it.
+        val shadowPx = with(dens) { 10.dp.toPx() }
+        LaunchedEffect(shadowPx) { withContext(Dispatchers.Default) { SoftShadow.warm(shadowPx) } }
         val margin = with(dens) { 22.dp.toPx() }
         val captionPx = with(dens) { 32.dp.toPx() }
         val slots = remember(entries.size, bandTop, bandBottom, wPx) { salonLayout(entries.size, bandTop, bandBottom, wPx, margin, captionPx) }
@@ -1566,18 +1601,22 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
         val bucketW = wPx * 0.5f
         val bucket by remember(bucketW) { derivedStateOf { floor(-pan.value / bucketW).toInt() } }
         val style = frameStyleFor(spec.id)
+        // v0.9.5 T2: the gesture is not restarted when the records arrive (a new minPan used to cancel a drag in
+        // progress: the first-swipe hitch); it reads the latest bound instead.
+        val minPanNow = rememberUpdatedState(minPan)
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(minPan) {
+                .pointerInput(Unit) {
                     val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
                         onDragStart = {
                             tracker.resetTracking()
                             dragPan[0] = pan.value
-                            scope.launch { pan.stop() }
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { pan.stop() }
                         },
                         onDragEnd = {
+                            val minPan = minPanNow.value
                             val v = tracker.calculateVelocity().x
                             val target = (dragPan[0] + v * 0.35f).coerceIn(minPan, 0f)
                             scope.launch {
@@ -1588,15 +1627,48 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
                         onHorizontalDrag = { change, dx ->
                             change.consume()
                             tracker.addPosition(change.uptimeMillis, change.position)
-                            dragPan[0] = (dragPan[0] + dx).coerceIn(minPan - 40f, 40f)
+                            dragPan[0] = (dragPan[0] + dx).coerceIn(minPanNow.value - 40f, 40f)
                             val p = dragPan[0]
-                            scope.launch { pan.snapTo(p) }
+                            // v0.9.5 T2: applied at once, in the same input event (no coroutine dispatched to a later
+                            // frame per move, which made the wall lag a frame and step unevenly under the finger).
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { pan.snapTo(p) }
                         },
                     )
                 },
         ) {
-            val lo = (bucket - 1) * bucketW
-            val hi = (bucket + 3) * bucketW
+            // v0.9.5 T2: one screen composed either side (was half a screen), so a fast fling does not compose and
+            // decode several frames inside one frame; the art of three more frames either side is decoded ahead.
+            val lo = (bucket - 2) * bucketW
+            val hi = (bucket + 4) * bucketW
+            val context = LocalContext.current
+            LaunchedEffect(bucket, entries, slots) {
+                try {
+                    var first = -1
+                    var last = -1
+                    for (i in entries.indices) {
+                        val sl = slots.getOrNull(i) ?: break
+                        if (sl.x + sl.side >= lo && sl.x <= hi) {
+                            if (first < 0) first = i
+                            last = i
+                        }
+                    }
+                    if (first >= 0) {
+                        val from = (first - 3).coerceAtLeast(0)
+                        val to = (last + 3).coerceAtMost(entries.size - 1)
+                        withContext(Dispatchers.Default) {
+                            // In order of distance from the screen, the frames on it first.
+                            val order = (from..to).sortedBy { i -> if (i in first..last) 0 else min(kotlin.math.abs(i - first), kotlin.math.abs(i - last)) }
+                            for (i in order) {
+                                val sl = slots.getOrNull(i) ?: continue
+                                prefetchSalon(context, entries[i], sl.side.roundToInt(), lib)
+                            }
+                        }
+                    }
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (ignored: Exception) {
+                }
+            }
             // v0.9 A: the frames hang on one layer that only translates while the wall pans; each frame keeps its own
             // recorded layer at a fixed place, so a pan frame redraws nothing.
             Box(Modifier.fillMaxSize().graphicsLayer { translationX = pan.value }) {
@@ -1645,6 +1717,55 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
     }
 }
 
+private val SALON_LIGHT: () -> Float = { 0.78f }
+
+/** v0.9.5 T2: the decoded wall plates of the current room, by name and size (released on a room switch). */
+private object WallPlates {
+    private val map = HashMap<String, ImageBitmap>()
+
+    fun key(skinId: String, name: String?, w: Int, h: Int): String = "$skinId/$name@${w}x$h"
+
+    @Synchronized
+    fun peek(key: String): ImageBitmap? = map[key]?.takeIf { it.isAlive() }
+
+    @Synchronized
+    fun put(skinId: String, key: String, img: ImageBitmap) {
+        val prefix = "$skinId/"
+        map.keys.removeAll { !it.startsWith(prefix) }
+        if (map.size >= 4) map.clear()
+        map[key] = img
+    }
+
+    @Synchronized
+    fun releaseExcept(skinId: String) {
+        val prefix = "$skinId/"
+        map.keys.removeAll { !it.startsWith(prefix) }
+    }
+}
+
+/** v0.9.5 T2: decodes a wall frame's art ahead of time (its sleeve, its cover photo or its collage's four sleeves). */
+private fun prefetchSalon(context: android.content.Context, e: SalonEntry, side: Int, lib: Library?) {
+    when (e) {
+        is SalonEntry.Record -> SleeveArt.prefetch(context, e.album.id, e.album.tracks.firstOrNull(), side)
+        is SalonEntry.Mix -> {
+            val path = e.playlist.coverPath
+            if (path != null) {
+                if (CoverPhotos.peek(path) == null) {
+                    runCatching { com.ondelune.player.library.ArtCache.decodeSampled(File(path).readBytes(), 384)?.asImageBitmap() }
+                        .getOrNull()?.let { CoverPhotos.put(path, it) }
+                }
+            } else if (lib != null) {
+                val seen = HashSet<Long?>()
+                for (id in e.playlist.trackIds) {
+                    val t = lib.byId[id] ?: continue
+                    if (seen.add(t.albumId)) SleeveArt.prefetch(context, t.albumId, t, 384)
+                    if (seen.size >= 4) break
+                }
+            }
+        }
+    }
+}
+
 /** One framed sleeve on the wall: its picture light, the room's frame, and the engraved caption below. */
 @Composable
 private fun SalonFrame(
@@ -1662,6 +1783,15 @@ private fun SalonFrame(
     val sideDp = with(dens) { slot.side.toDp() }
     // Where the frame is now (it pans): the lifted sleeve or frame starts from there.
     fun bounds(): Rect = Rect(slot.x + pan.value, slot.y, slot.x + pan.value + slot.side, slot.y + slot.side)
+    // v0.9.5 T2: the light, frame and shadow modifiers are built once per frame size and room, so a recomposition
+    // does not give their drawWithCache blocks new lambdas (which rebuilt their paths, gradients and shadow plans).
+    val decor = remember(sideDp, look, style) {
+        Modifier
+            .size(sideDp)
+            .pictureLight(look, SALON_LIGHT)
+            .roomFrame(style, look, sideDp * 0.06f)
+    }
+    val nameStyle = remember { TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 2f)) }
     Column(
         Modifier
             .width(sideDp)
@@ -1673,10 +1803,7 @@ private fun SalonFrame(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier
-                .size(sideDp)
-                .pictureLight(look) { 0.78f }
-                .roomFrame(style, look, sideDp * 0.06f)
+            decor
                 .tapAndHold(
                     onTap = {
                         view.haptic(HapticFeedbackConstants.CONFIRM)
@@ -1706,7 +1833,7 @@ private fun SalonFrame(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 2f)),
+            style = nameStyle,
         )
         Text(
             e.kind.uppercase(),

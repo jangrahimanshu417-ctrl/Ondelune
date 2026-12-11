@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Royal widget: a brass-rimmed button on midnight navy. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:endColor="#FF7A5A24"
+                android:startColor="#FFF0D9A0" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:endColor="#FF070D20"
+                android:startColor="#FF16244A" />
+        </shape>
+    </item>
+</layer-list>

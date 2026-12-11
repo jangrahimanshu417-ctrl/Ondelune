@@ -450,8 +450,11 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             if (lookShown) LookOverlay(state, compact, look, lookSwipe, prefsVersion)
             DirectOverlays(state)
             CertificateOverlay(state) // v0.7 (B)
+            SignalPathOverlay(state) // v0.9.5 T10: Signal Path card G
             RecapOverlay(state) // v0.9 B: The Ondelune Year
             Toast(ui.toast)
+            FrameMeterLayer(state) // v0.9.5 T1: hidden frame meter (no cost when off)
+            EggsLayer(state) // v0.9.5 T8: hidden easter eggs + Liner notes (hold the Settings coin)
 
             if (onboarding && !showIntro) {
                 Onboarding(state, granted, onAskPermission = { askPermission() }) {
@@ -465,6 +468,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     showIntro = false
                 }
             }
+            CeremonyOverlay(state, blocked = onboarding || showIntro) // v0.9.5 T9: First Pressing (once)
         }
     }
 }
