@@ -3,4 +3,6 @@
     <cache-path name="certificates" path="certificates/" />
     <!-- v0.9 B: the Ondelune Year's print, for the share sheet. -->
     <cache-path name="recap" path="recap/" />
+    <!-- v1.0.1: the frame report, for the share sheet. -->
+    <cache-path name="reports" path="reports/" />
 </paths>
