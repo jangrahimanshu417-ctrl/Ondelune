@@ -127,10 +127,14 @@ private const val LEAN_STIFFNESS = 90f
 /** The riffle decelerates 1.35× more slowly than v0.9 (spring period ∝ 1/√stiffness; fling reach × 1.35). */
 private const val RIFFLE_SLOW = 1.35f
 private const val RIFFLE_STIFFNESS = 110f / (RIFFLE_SLOW * RIFFLE_SLOW)
-private const val FLING_REACH = 0.32f * RIFFLE_SLOW
 /** Flings faster than this (sleeves/s) or jumps further than [QUEUE_MAX] riffle on the spring; others flip one by one. */
 private const val RIFFLE_V = 3f
 private const val QUEUE_MAX = 3f
+/** v0.9.8: a swipe moves at most ONE sleeve; the finger moves the sleeves at this fraction (a heavier feel). */
+private const val DRAG_WEIGHT = 0.62f
+/** v0.9.8: how far (in sleeves) a slow drag must travel, or how fast (sleeves/s) a flick must be, to turn one sleeve. */
+private const val TURN_DIST = 0.22f
+private const val TURN_V = 1.2f
 private val FALL_EASE = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
 private val RISE_EASE = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
@@ -570,9 +574,13 @@ private fun CrateSleeves(
             }
             .pointerInput(layout, n, contentKey) {
                 val tracker = VelocityTracker()
+                // v0.9.8: weighted, one sleeve per swipe: the drag is held to the sleeves either side of the one in
+                // front when it began, and a flick (however hard) turns just one.
+                val dragFrom = floatArrayOf(0f)
                 detectVerticalDragGestures(
                     onDragStart = {
                         tracker.resetTracking()
+                        dragFrom[0] = if (flipJob[0]?.isActive == true) goal[0] else pos.value.roundToInt().toFloat()
                         dragPos[0] = pos.value
                         dragging = true
                         scope.launch { pos.stop() }
@@ -580,7 +588,13 @@ private fun CrateSleeves(
                     onDragEnd = {
                         dragging = false
                         val v = tracker.calculateVelocity().y / stepPx
-                        settle(dragPos[0] + v * FLING_REACH, v)
+                        val delta = dragPos[0] - dragFrom[0]
+                        val dir = when {
+                            delta > TURN_DIST || (v > TURN_V && delta > 0.02f) -> 1f
+                            delta < -TURN_DIST || (v < -TURN_V && delta < -0.02f) -> -1f
+                            else -> 0f
+                        }
+                        settle(dragFrom[0] + dir, 0f)
                     },
                     onDragCancel = {
                         dragging = false
@@ -590,7 +604,9 @@ private fun CrateSleeves(
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
                         // Pull down to tip the front sleeve towards you; push up to bring the last one back.
-                        dragPos[0] = (dragPos[0] + dy / stepPx).coerceIn(-0.35f, (n - 1).coerceAtLeast(0) + 0.35f)
+                        val lo = max(-0.35f, dragFrom[0] - 1f)
+                        val hi = min((n - 1).coerceAtLeast(0) + 0.35f, dragFrom[0] + 1f)
+                        dragPos[0] = (dragPos[0] + dy * DRAG_WEIGHT / stepPx).coerceIn(lo, max(lo, hi))
                         val p = dragPos[0]
                         scope.launch { pos.snapTo(p) }
                     },

@@ -270,23 +270,6 @@ fun RoomScreen(
             NightLayer(motion, nightScene, reduce)
             EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)
             LyricsScrim(motion) { reveal.value }
-            if (!ui.lightsDown) {
-                Box(
-                    Modifier
-                        .offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }
-                        .size(with(density) { box.width.coerceAtLeast(48f).toDp() }, with(density) { box.height.coerceAtLeast(48f).toDp() })
-                        .tap {
-                            view.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
-                            SoundFx.play(SoundFx.Kind.SLIDE)
-                            scope.launch {
-                                pop.snapTo(0f)
-                                pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 520f))
-                                pop.animateTo(0f, tween(650))
-                            }
-                            ui.openCrate(origin = box.center)
-                        },
-                )
-            }
         }
         LowerPanel(
             state, spec, lowerStyle, lowerArt, status, lyricLine,
@@ -375,8 +358,32 @@ fun RoomScreen(
         } else {
             GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 14.dp, end = 14.dp + COIN_CLEARANCE)) // v0.9 A: left of the coin
         }
-        SettingsCoinCorner(state, top = statusTop + 14.dp, end = 14.dp) // v0.9 A: the Settings coin
         RightEdgeLyricsZone { ui.lyricsOpen = true }
+        // v0.9.8: the crate's tap target sits above the right-edge lyrics strip and every other hotspot but the coin
+        // (the strip used to swallow taps on crates at the screen edge). At least 56 dp, centred on the box.
+        if (!ui.lightsDown && !ui.lyricsOpen) {
+            val minT = with(density) { 56.dp.toPx() }
+            val tw = max(box.width, minT)
+            val th = max(box.height, minT)
+            val tx = (box.center.x - tw / 2f).coerceIn(0f, max(0f, wPx - tw))
+            val ty = (box.center.y - th / 2f).coerceIn(0f, max(0f, deckH - th))
+            Box(
+                Modifier
+                    .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                    .size(with(density) { tw.toDp() }, with(density) { th.toDp() })
+                    .tap {
+                        view.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
+                        SoundFx.play(SoundFx.Kind.SLIDE)
+                        scope.launch {
+                            pop.snapTo(0f)
+                            pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 520f))
+                            pop.animateTo(0f, tween(650))
+                        }
+                        ui.openCrate(origin = box.center)
+                    },
+            )
+        }
+        SettingsCoinCorner(state, top = statusTop + 14.dp, end = 14.dp) // v0.9 A: the Settings coin
     }
 }
 

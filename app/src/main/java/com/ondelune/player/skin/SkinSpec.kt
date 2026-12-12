@@ -579,7 +579,8 @@ data class SkinSpec(
             val p = o.optJSONObject("platter")
             val platter = when {
                 p == null -> def.platter
-                topDown || (p.has("r") && !p.has("rx")) -> {
+                // v0.9.8: a table platter may be measured as an ellipse ("rx" + "ry"); "r" alone stays a circle.
+                (topDown && !(p.has("rx") && p.has("ry"))) || (p.has("r") && !p.has("rx")) -> {
                     val r = f(p, "r", f(p, "rx", def.platter.rx)).coerceIn(0.02f, 1.5f)
                     EllipseSpec(f(p, "cx", def.platter.cx), f(p, "cy", def.platter.cy), r, r * aspect)
                 }

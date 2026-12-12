@@ -342,33 +342,6 @@ private fun HeroPortrait(
             NightLayer(motion, nightScene, reduce)
             EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)
             LyricsScrim(motion) { reveal.value }
-            if (!ui.lightsDown) {
-                // The visible part of the record box, at least 44 dp.
-                val minPx = with(dens) { 44.dp.toPx() }
-                val vl = box.left.coerceIn(0f, wPx)
-                val vr = box.right.coerceIn(0f, wPx)
-                val vt = box.top.coerceIn(0f, heroH)
-                val vb = box.bottom.coerceIn(0f, heroH)
-                val bw = max(vr - vl, minPx)
-                val bh = max(vb - vt, minPx)
-                val bx = ((vl + vr) / 2f - bw / 2f).coerceIn(0f, max(0f, wPx - bw))
-                val by = ((vt + vb) / 2f - bh / 2f).coerceIn(0f, max(0f, heroH - bh))
-                Box(
-                    Modifier
-                        .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
-                        .size(with(dens) { bw.toDp() }, with(dens) { bh.toDp() })
-                        .tap {
-                            view0.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
-                            SoundFx.play(SoundFx.Kind.SLIDE)
-                            scope.launch {
-                                pop.snapTo(0f)
-                                pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 520f))
-                                pop.animateTo(0f, tween(650))
-                            }
-                            ui.openCrate(origin = box.center)
-                        },
-                )
-            }
         }
 
         LowerPanel(
@@ -461,8 +434,36 @@ private fun HeroPortrait(
                 },
             )
         }
-        SettingsCoinCorner(state, top = statusTop + 4.dp) // v0.9 A: the Settings coin
         RightEdgeLyricsZone { ui.lyricsOpen = true }
+        if (!ui.lightsDown && !ui.lyricsOpen) {
+            // v0.9.8: the crate's tap target sits ABOVE the right-edge lyrics strip (which used to swallow taps on
+            // crates at the screen edge, as in every close-up). The visible part of the record box, at least 56 dp.
+            val minPx = with(dens) { 56.dp.toPx() }
+            val vl = box.left.coerceIn(0f, wPx)
+            val vr = box.right.coerceIn(0f, wPx)
+            val vt = box.top.coerceIn(0f, heroH)
+            val vb = box.bottom.coerceIn(0f, heroH)
+            val bw = max(vr - vl, minPx)
+            val bh = max(vb - vt, minPx)
+            val bx = ((vl + vr) / 2f - bw / 2f).coerceIn(0f, max(0f, wPx - bw))
+            val by = ((vt + vb) / 2f - bh / 2f).coerceIn(0f, max(0f, heroH - bh))
+            Box(
+                Modifier
+                    .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
+                    .size(with(dens) { bw.toDp() }, with(dens) { bh.toDp() })
+                    .tap {
+                        view0.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
+                        SoundFx.play(SoundFx.Kind.SLIDE)
+                        scope.launch {
+                            pop.snapTo(0f)
+                            pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 520f))
+                            pop.animateTo(0f, tween(650))
+                        }
+                        ui.openCrate(origin = box.center)
+                    },
+            )
+        }
+        SettingsCoinCorner(state, top = statusTop + 4.dp) // v0.9 A: the Settings coin (above the crate target)
     }
 }
 

@@ -60,7 +60,10 @@ import kotlin.math.roundToInt
  */
 
 /** True when the room has its own Lounge art; the choosers hide the Lounge otherwise. */
-fun hasLounge(spec: SkinSpec): Boolean = spec.portrait.lounge != null
+// v0.9.8: the Lounge is retired from the cover screen at the user's request: no room offers it, and a saved
+// "lounge" plays as the full deck. The view's code stays so a later version can bring it back.
+@Suppress("UNUSED_PARAMETER")
+fun hasLounge(spec: SkinSpec): Boolean = false
 
 /** The view actually shown: the Lounge falls back to the full deck in a room without its art. */
 fun effectivePortraitView(spec: SkinSpec, view: String): String = if (view == "lounge" && !hasLounge(spec)) "full" else view

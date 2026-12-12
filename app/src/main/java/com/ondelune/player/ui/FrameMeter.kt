@@ -227,7 +227,7 @@ fun FrameMeterCare(state: AppState) {
     val context = LocalContext.current
     val skin = LocalSkin.current
     val prefsVersion by Prefs.version.collectAsState()
-    val unlocked = remember(prefsVersion) { runCatching { Prefs.frameMeterUnlocked || Prefs.frameMeter }.getOrDefault(false) }
+    val unlocked = true // v0.9.8: the Workshop is always shown in Care (it was hidden behind a long-press)
     val on = remember(prefsVersion) { runCatching { Prefs.frameMeter }.getOrDefault(false) }
     if (!unlocked) {
         Spacer(

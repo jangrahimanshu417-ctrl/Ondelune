@@ -22,8 +22,9 @@ object Prefs {
 
     /** The portrait views (phones, the Fold's cover screen, split screen) in menu order; "close" is the default. */
     // v0.9 A: + "lounge" (the full-height room; shown only for rooms with its art, else it plays as "full").
-    val PORTRAIT_VIEWS = listOf("close", "full", "table", "minimal-record", "minimal-album", "lounge")
-    val PORTRAIT_LABELS = listOf("Close-up", "Full deck", "Table", "Minimal record", "Minimal album", "Lounge")
+    // v0.9.8: the Lounge is retired from every chooser; a saved "lounge" now plays as the full deck.
+    val PORTRAIT_VIEWS = listOf("close", "full", "table", "minimal-record", "minimal-album")
+    val PORTRAIT_LABELS = listOf("Close-up", "Full deck", "Table", "Minimal record", "Minimal album")
     const val DEFAULT_PORTRAIT = "close"
 
     /** Skins that no longer exist; a saved choice falls back to Midnight. */
@@ -136,6 +137,7 @@ object Prefs {
                 if (sp.contains("cover_style")) sp.edit().remove("cover_style").putString("portrait_hero", DEFAULT_PORTRAIT).apply()
                 return DEFAULT_PORTRAIT
             }
+            if (raw == "lounge") return "full" // v0.9.8: the retired Lounge
             return raw.takeIf { it in PORTRAIT_VIEWS } ?: DEFAULT_PORTRAIT
         }
         set(value) = putString("portrait_hero", if (value in PORTRAIT_VIEWS) value else DEFAULT_PORTRAIT)
