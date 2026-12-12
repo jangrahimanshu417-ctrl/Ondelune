@@ -1227,6 +1227,7 @@ internal fun PressFinalScene(state: AppState, d: RecapData, enter: () -> Float) 
     val layer = rememberGraphicsLayer()
     var busy by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
     suspend fun capture(): Bitmap? = runCatching {
         val b = layer.toImageBitmap().asAndroidBitmap()
@@ -1264,16 +1265,12 @@ internal fun PressFinalScene(state: AppState, d: RecapData, enter: () -> Float) 
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.rise(enter, 0.4f, 0.7f)) {
             GoldButton("Save image", enabled = !busy) {
-                busy = true
-                scope.launch {
-                    val bmp = capture()
-                    val ok = bmp != null && withContext(Dispatchers.IO) { RecapPrint.save(context, bmp, d.stamp) }
-                    busy = false
-                    state.toast(if (ok) "Saved to Pictures › Ondelune" else "The picture could not be saved")
-                }
+                // v1.0.2: the sheet offers the square or the 9:16 story.
+                saving = true
+                shareOpen = true
             }
             GoldButton("Share", filled = true, enabled = !busy) {
-                // v0.9.5 T7: a small sheet offers the square image or the looping video.
+                saving = false
                 shareOpen = true
             }
         }
@@ -1284,7 +1281,8 @@ internal fun PressFinalScene(state: AppState, d: RecapData, enter: () -> Float) 
         onDismiss = { shareOpen = false },
         state = state,
         d = d,
-        capture = { capture() },
+        saving = saving,
+        capture = { shape -> capture()?.let { b -> withContext(Dispatchers.Default) { RecapShare.fit(b, shape) } } },
     )
     }
 }

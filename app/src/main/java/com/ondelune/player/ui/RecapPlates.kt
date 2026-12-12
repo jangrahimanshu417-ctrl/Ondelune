@@ -590,10 +590,63 @@ internal object RecapPlates {
         val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         drawPrintSquare(canvas, src, c, fonts(context), d, 0f, 0f, side.toFloat())
-        val pc = c.print
-        PrintRing.label = (pc.radius / pc.shareSize).coerceIn(0.05f, 0.45f)
-        PrintRing.record = min(0.47f, pc.record / pc.shareSize).coerceAtLeast(PrintRing.label + 0.02f)
         return out
+    }
+
+    /**
+     * v1.0.2: the picture to save or share. From the wide print plate, so the whole record sits on the velvet:
+     * the square takes 1800 of the plate's 2340 rows around the spindle; the 9:16 story takes the full height.
+     * Without the wide plate, the tall plate is used (the story then a 9:16 cut of it). Off the main thread.
+     */
+    fun renderPrint(context: Context, d: RecapData, shape: ShareShape): Bitmap? {
+        val c = config(context)
+        val pc = c.print
+        val wide = cached(PRINT + "_wide") ?: decodeWideFull(context, PRINT)
+        val src = wide ?: bitmap(context, PRINT, targetHeight(context)) ?: return null
+        val sw = src.width.toFloat()
+        val sh = src.height.toFloat()
+        // The tall plate sits centred in the wide one at the same height.
+        val tallW = sh * c.plateW / c.plateH
+        val off = (sw - tallW) / 2f
+        val hx = off + pc.cx * tallW
+        val hy = pc.cy * sh
+        val cw: Float
+        val ch: Float
+        if (shape == ShareShape.SQUARE) {
+            val side = if (wide != null) sh * (1800f / 2340f) else tallW
+            cw = min(side, sw)
+            ch = min(side, sh)
+        } else {
+            ch = min(sh, sw * shape.h / shape.w)
+            cw = ch * shape.w / shape.h
+        }
+        val x0 = (hx - cw / 2f).coerceIn(0f, (sw - cw).coerceAtLeast(0f))
+        val y0 = (hy - ch / 2f).coerceIn(0f, (sh - ch).coerceAtLeast(0f))
+        val out = Bitmap.createBitmap(shape.w, shape.h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(0xFF060812.toInt())
+        val k = shape.w / cw
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(
+            src,
+            Rect(x0.roundToInt(), y0.roundToInt(), (x0 + cw).roundToInt(), (y0 + ch).roundToInt()),
+            RectF(0f, 0f, shape.w.toFloat(), shape.h.toFloat()),
+            p,
+        )
+        val r = pc.radius * tallW * k
+        PrintLabel(d, c, fonts(context), r).draw(canvas, (hx - x0) * k, (hy - y0) * k)
+        return out
+    }
+
+    /** The wide plate at full size for a one-off picture; not cached (it is large). */
+    private fun decodeWideFull(context: Context, key: String): Bitmap? {
+        val names = runCatching { context.assets.list("recap") }.getOrNull() ?: return null
+        val name = EXTS.map { "plate_${key}_wide.$it" }.firstOrNull { names.contains(it) } ?: return null
+        return runCatching {
+            val o = BitmapFactory.Options()
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888
+            context.assets.open("recap/$name").use { BitmapFactory.decodeStream(it, null, o) }
+        }.getOrNull()
     }
 }
 
@@ -1885,20 +1938,20 @@ private fun PrintPlate(
     )
     if (d == null) return
 
-    suspend fun capture(): Bitmap? = withContext(Dispatchers.Default) {
-        runCatching { RecapPlates.renderPrintSquare(context, d, 1080) }.getOrNull()
+    // v1.0.2: Save and Share both offer the square or the 9:16 story, drawn from the wide plate.
+    suspend fun capture(shape: ShareShape): Bitmap? = withContext(Dispatchers.Default) {
+        runCatching { RecapPlates.renderPrint(context, d, shape) }.getOrNull()
     }
 
+    var saving by remember { mutableStateOf(false) }
     val onSave: () -> Unit = {
-        busy = true
-        scope.launch {
-            val bmp = capture()
-            val ok = bmp != null && withContext(Dispatchers.IO) { RecapPrint.save(context, bmp, d.stamp) }
-            busy = false
-            state.toast(if (ok) "Saved to Pictures › Ondelune" else "The picture could not be saved")
-        }
+        saving = true
+        shareOpen = true
     }
-    val onShare: () -> Unit = { shareOpen = true }
+    val onShare: () -> Unit = {
+        saving = false
+        shareOpen = true
+    }
     // v0.9.9: engraved brass plaques (pre-rendered art with the lettering engraved in); the drawn pills remain only
     // as the fallback when the plaque pictures are missing.
     val plaqueSave by produceState<ImageBitmap?>(null) { value = withContext(Dispatchers.IO) { loadPlaque(context, pc.plaqueSave) } }
@@ -1927,7 +1980,8 @@ private fun PrintPlate(
         onDismiss = { shareOpen = false },
         state = state,
         d = d,
-        capture = { capture() },
+        saving = saving,
+        capture = { capture(it) },
     )
 }
 

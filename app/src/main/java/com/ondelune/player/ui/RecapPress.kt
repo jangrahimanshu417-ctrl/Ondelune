@@ -860,7 +860,6 @@ fun GoldPressingPrint(data: RecapData, modifier: Modifier = Modifier) {
         PlatePrintSquare(data, modifier)
         return
     }
-    SideEffect { PrintRing.reset() }
     val type = rememberPressType()
     val measurer = rememberTextMeasurer()
     val name = data.name.ifBlank { "Ansh" }

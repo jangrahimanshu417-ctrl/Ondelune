@@ -13,8 +13,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 21 // v1.0.1
-        versionName = "1.0.1" // v1.0.1
+        versionCode = 22 // v1.0.2
+        versionName = "1.0.2" // v1.0.2
 
         ndk {
             abiFilters += listOf("arm64-v8a")
