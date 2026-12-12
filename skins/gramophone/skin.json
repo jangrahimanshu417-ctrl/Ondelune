@@ -1,374 +1,376 @@
 {
-  "id": "gramophone",
-  "name": "Gramophone Salon",
-  "version": 6,
+ "id": "gramophone",
+ "name": "Gramophone Salon",
+ "version": 8,
+ "unfolded": {
+  "plate": "plate_unfolded.webp",
+  "imageW": 1254,
+  "imageH": 1254,
+  "platter": {
+   "cx": 0.4844,
+   "cy": 0.3413,
+   "rx": 0.1913,
+   "ry": 0.0587
+  },
+  "spindle": {
+   "x": 0.4841,
+   "y": 0.3401
+  },
+  "armBase": {
+   "x": 0.6858,
+   "y": 0.323
+  },
+  "armTop": {
+   "x": 0.6858,
+   "y": 0.2568
+  },
+  "lamp": {
+   "x": 0.0933,
+   "y": 0.2512,
+   "r": 0.09
+  },
+  "plinthFrontY": 0.4203,
+  "tabletopTopY": 0.5582,
+  "recordBox": {
+   "x": 0.8182,
+   "y": 0.3158,
+   "w": 0.1802,
+   "h": 0.1914
+  },
+  "volume": {
+   "type": "crank",
+   "cx": 0.6934,
+   "cy": 0.4576,
+   "len": 0.0882,
+   "minDeg": 0,
+   "maxDeg": 300,
+   "sprite": "vol_sprite.png",
+   "spriteW": 0.1123,
+   "pivotX": 0.0557,
+   "pivotY": 0.3003
+  },
+  "jewel": {
+   "x": 0.2831,
+   "y": 0.453,
+   "r": 0.008
+  }
+ },
+ "lower": {
+  "shelf": {
+   "image": "lower_shelf.webp",
+   "baseY": 0.62
+  },
+  "glass": {
+   "image": "lower_glass.webp",
+   "baseY": 0.62
+  },
+  "gallery": {
+   "image": "lower_gallery.webp",
+   "railY": 0.201
+  },
+  "drawer": {
+   "image": "lower_drawer.webp",
+   "floorTop": 0.161,
+   "floorBottom": 0.683,
+   "frontY": 0.721
+  },
+  "carousel": {
+   "image": "lower_carousel.webp",
+   "baseY": 0.62,
+   "arcRise": 0.062
+  }
+ },
+ "palette": {
+  "accent": "#C99141",
+  "accentBright": "#F1B249",
+  "text": "#FDF9DC",
+  "textDim": "#C5B795",
+  "background": "#0B1009",
+  "glow": "#FFD278",
+  "shadow": "#000000"
+ },
+ "fonts": {
+  "display": "IMFellEnglish.ttf",
+  "displayItalic": "IMFellEnglish-Italic.ttf",
+  "body": "IMFellEnglish.ttf"
+ },
+ "arm": {
+  "style": "brass",
+  "shape": "s",
+  "thickness": 1.25
+ },
+ "buttons": "brass-ornate",
+ "sounds": {
+  "set": "brass",
+  "volume": 0.3
+ },
+ "recordTint": "#120806",
+ "portrait": {
+  "full": {
+   "plate": "portrait_full.webp",
+   "imageW": 1080,
+   "imageH": 1560,
+   "platter": {
+    "cx": 0.4971,
+    "cy": 0.4641,
+    "rx": 0.2499,
+    "ry": 0.0708
+   },
+   "spindle": {
+    "x": 0.5009,
+    "y": 0.4583
+   },
+   "armBase": {
+    "x": 0.7,
+    "y": 0.4167
+   },
+   "armTop": {
+    "x": 0.7,
+    "y": 0.3603
+   },
+   "lamp": {
+    "x": 0.0917,
+    "y": 0.2404,
+    "r": 0.13
+   },
+   "recordBox": {
+    "x": 0.7796,
+    "y": 0.3173,
+    "w": 0.2204,
+    "h": 0.1795
+   },
+   "volume": {
+    "type": "crank",
+    "cx": 0.7657,
+    "cy": 0.6269,
+    "len": 0.0864,
+    "minDeg": 0,
+    "maxDeg": 300,
+    "sprite": "vol_sprite_portrait.png",
+    "spriteW": 0.11,
+    "pivotX": 0.0557,
+    "pivotY": 0.3003
+   },
+   "jewel": {
+    "x": 0.1759,
+    "y": 0.6154,
+    "r": 0.008
+   }
+  },
+  "close": {
+   "plate": "portrait_close.webp",
+   "imageW": 1080,
+   "imageH": 1560,
+   "platter": {
+    "cx": 0.1857,
+    "cy": 0.5421,
+    "rx": 0.5418,
+    "ry": 0.1548
+   },
+   "spindle": {
+    "x": 0.1857,
+    "y": 0.516
+   },
+   "armBase": {
+    "x": 0.7361,
+    "y": 0.4423
+   },
+   "armTop": {
+    "x": 0.7361,
+    "y": 0.3494
+   },
+   "lamp": {
+    "x": 0.0417,
+    "y": 0.1859,
+    "r": 0.17
+   },
+   "recordBox": {
+    "x": 0.8074,
+    "y": 0.3013,
+    "w": 0.1926,
+    "h": 0.2821
+   },
+   "volume": {
+    "type": "crank",
+    "cx": 0.7981,
+    "cy": 0.841,
+    "len": 0.1178,
+    "minDeg": 0,
+    "maxDeg": 300,
+    "sprite": "vol_sprite_portrait.png",
+    "spriteW": 0.15,
+    "pivotX": 0.0557,
+    "pivotY": 0.3003
+   },
+   "jewel": {
+    "x": 0.1019,
+    "y": 0.859,
+    "r": 0.008
+   }
+  },
+  "table": {
+   "plate": "portrait_table.webp",
+   "imageW": 1080,
+   "imageH": 1560,
+   "platter": {
+    "cx": 0.6009,
+    "cy": 0.5232,
+    "rx": 0.2361,
+    "ry": 0.1479,
+    "r": 0.2361
+   },
+   "sleeve": {
+    "cx": 0.2769,
+    "cy": 0.5227,
+    "size": 0.51,
+    "rotDeg": 8
+   },
+   "armBase": {
+    "x": 0.9519,
+    "y": 0.4423
+   },
+   "armTop": {
+    "x": 0.9519,
+    "y": 0.4103
+   },
+   "lamp": {
+    "x": 0.4907,
+    "y": 0.0577,
+    "r": 0.2
+   },
+   "recordBox": {
+    "x": 0.6917,
+    "y": 0.075,
+    "w": 0.3083,
+    "h": 0.2699
+   },
+   "volume": {
+    "type": "crank",
+    "cx": 0.8843,
+    "cy": 0.7987,
+    "len": 0.11,
+    "minDeg": 0,
+    "maxDeg": 300,
+    "sprite": "vol_sprite_portrait.png",
+    "spriteW": 0.14,
+    "pivotX": 0.0557,
+    "pivotY": 0.3003
+   },
+   "jewel": {
+    "x": 0.5463,
+    "y": 0.7244,
+    "r": 0.008
+   }
+  },
+  "minimal": {
+   "backdrop": "portrait_minimal.webp"
+  },
+  "lounge": {
+   "plate": "portrait_lounge.webp",
+   "imageW": 1080,
+   "imageH": 1560,
+   "platter": {
+    "cx": 0.5752,
+    "cy": 0.5353,
+    "rx": 0.279,
+    "ry": 0.0693
+   },
+   "spindle": {
+    "x": 0.5734,
+    "y": 0.5238
+   },
+   "armBase": {
+    "x": 0.868,
+    "y": 0.509
+   },
+   "armTop": {
+    "x": 0.868,
+    "y": 0.45
+   },
+   "lamp": {
+    "x": 0.128,
+    "y": 0.245,
+    "r": 0.09
+   },
+   "recordBox": {
+    "x": 0.9,
+    "y": 0.0,
+    "w": 0.1,
+    "h": 0.06
+   },
+   "volume": {
+    "type": "dial",
+    "cx": 0.785,
+    "cy": 0.652,
+    "r": 0.014,
+    "startDeg": -135,
+    "sweepDeg": 270
+   },
+   "jewel": {
+    "x": 0.22,
+    "y": 0.615,
+    "r": 0.008
+   }
+  }
+ },
+ "night": {
   "unfolded": {
-    "plate": "plate_unfolded.webp",
-    "imageW": 1254,
-    "imageH": 1254,
-    "platter": {
-      "cx": 0.4841,
-      "cy": 0.3401,
-      "rx": 0.1858,
-      "ry": 0.057
-    },
-    "spindle": {
-      "x": 0.4841,
-      "y": 0.3401
-    },
-    "armBase": {
-      "x": 0.6858,
-      "y": 0.323
-    },
-    "armTop": {
-      "x": 0.6858,
-      "y": 0.2568
-    },
-    "lamp": {
-      "x": 0.0933,
-      "y": 0.2512,
-      "r": 0.09
-    },
-    "plinthFrontY": 0.4203,
-    "tabletopTopY": 0.5582,
-    "recordBox": {
-      "x": 0.8182,
-      "y": 0.3158,
-      "w": 0.1802,
-      "h": 0.1914
-    },
-    "volume": {
-      "type": "crank",
-      "cx": 0.6934,
-      "cy": 0.4576,
-      "len": 0.0882,
-      "minDeg": 0,
-      "maxDeg": 300,
-      "sprite": "vol_sprite.png",
-      "spriteW": 0.1123,
-      "pivotX": 0.0557,
-      "pivotY": 0.3003
-    },
-    "jewel": {
-      "x": 0.2831,
-      "y": 0.453,
-      "r": 0.008
-    }
+   "poolX": 0.09,
+   "poolY": 0.495,
+   "poolR": 0.0885
   },
-  "lower": {
-    "shelf": {
-      "image": "lower_shelf.webp",
-      "baseY": 0.62
-    },
-    "glass": {
-      "image": "lower_glass.webp",
-      "baseY": 0.62
-    },
-    "gallery": {
-      "image": "lower_gallery.webp",
-      "railY": 0.201
-    },
-    "drawer": {
-      "image": "lower_drawer.webp",
-      "floorTop": 0.161,
-      "floorBottom": 0.683,
-      "frontY": 0.721
-    },
-    "carousel": {
-      "image": "lower_carousel.webp",
-      "baseY": 0.62,
-      "arcRise": 0.062
-    }
+  "full": {
+   "poolX": 0.095,
+   "poolY": 0.5121,
+   "poolR": 0.0958
   },
-  "palette": {
-    "accent": "#C99141",
-    "accentBright": "#F1B249",
-    "text": "#FDF9DC",
-    "textDim": "#C5B795",
-    "background": "#0B1009",
-    "glow": "#FFD278",
-    "shadow": "#000000"
+  "close": {
+   "poolX": 0.025,
+   "poolY": 0.3529,
+   "poolR": 0.08
   },
-  "fonts": {
-    "display": "IMFellEnglish.ttf",
-    "displayItalic": "IMFellEnglish-Italic.ttf",
-    "body": "IMFellEnglish.ttf"
+  "table": {
+   "poolX": 0.51,
+   "poolY": 0.1834,
+   "poolR": 0.087
   },
-  "arm": {
-    "style": "brass",
-    "shape": "s",
-    "thickness": 1.25
+  "lounge": {
+   "poolX": 0.13,
+   "poolY": 0.47,
+   "poolR": 0.15
+  }
+ },
+ "browse": {
+  "style": "crate",
+  "crate": {
+   "phone": {
+    "innerL": 0.068,
+    "innerR": 0.932,
+    "backY": 0.4758,
+    "frontY": 0.5499,
+    "labelY": 0.775
+   },
+   "unfolded": {
+    "innerL": 0.19,
+    "innerR": 0.81,
+    "backY": 0.5028,
+    "frontY": 0.5596,
+    "labelY": 0.8
+   }
   },
-  "buttons": "brass-ornate",
-  "sounds": {
-    "set": "brass",
-    "volume": 0.3
+  "wall": {
+   "phone": {
+    "top": 0.18,
+    "bottom": 0.66,
+    "ledgeY": 0.75
+   },
+   "unfolded": {
+    "top": 0.1,
+    "bottom": 0.72,
+    "ledgeY": 0.78
+   }
   },
-  "recordTint": "#120806",
-  "portrait": {
-    "full": {
-      "plate": "portrait_full.webp",
-      "imageW": 1080,
-      "imageH": 1560,
-      "platter": {
-        "cx": 0.4954,
-        "cy": 0.4637,
-        "rx": 0.2463,
-        "ry": 0.0672
-      },
-      "spindle": {
-        "x": 0.5009,
-        "y": 0.4583
-      },
-      "armBase": {
-        "x": 0.7,
-        "y": 0.4167
-      },
-      "armTop": {
-        "x": 0.7,
-        "y": 0.3603
-      },
-      "lamp": {
-        "x": 0.0917,
-        "y": 0.2404,
-        "r": 0.13
-      },
-      "recordBox": {
-        "x": 0.7796,
-        "y": 0.3173,
-        "w": 0.2204,
-        "h": 0.1795
-      },
-      "volume": {
-        "type": "crank",
-        "cx": 0.7657,
-        "cy": 0.6269,
-        "len": 0.0864,
-        "minDeg": 0,
-        "maxDeg": 300,
-        "sprite": "vol_sprite_portrait.png",
-        "spriteW": 0.11,
-        "pivotX": 0.0557,
-        "pivotY": 0.3003
-      },
-      "jewel": {
-        "x": 0.1759,
-        "y": 0.6154,
-        "r": 0.008
-      }
-    },
-    "close": {
-      "plate": "portrait_close.webp",
-      "imageW": 1080,
-      "imageH": 1560,
-      "platter": {
-        "cx": 0.1795,
-        "cy": 0.5446,
-        "rx": 0.5519,
-        "ry": 0.151
-      },
-      "spindle": {
-        "x": 0.1857,
-        "y": 0.516
-      },
-      "armBase": {
-        "x": 0.7361,
-        "y": 0.4423
-      },
-      "armTop": {
-        "x": 0.7361,
-        "y": 0.3494
-      },
-      "lamp": {
-        "x": 0.0417,
-        "y": 0.1859,
-        "r": 0.17
-      },
-      "recordBox": {
-        "x": 0.8074,
-        "y": 0.3013,
-        "w": 0.1926,
-        "h": 0.2821
-      },
-      "volume": {
-        "type": "crank",
-        "cx": 0.7981,
-        "cy": 0.841,
-        "len": 0.1178,
-        "minDeg": 0,
-        "maxDeg": 300,
-        "sprite": "vol_sprite_portrait.png",
-        "spriteW": 0.15,
-        "pivotX": 0.0557,
-        "pivotY": 0.3003
-      },
-      "jewel": {
-        "x": 0.1019,
-        "y": 0.859,
-        "r": 0.008
-      }
-    },
-    "table": {
-      "plate": "portrait_table.webp",
-      "imageW": 1080,
-      "imageH": 1560,
-      "platter": {
-        "cx": 0.6026,
-        "cy": 0.5227,
-        "r": 0.225
-      },
-      "sleeve": {
-        "cx": 0.2769,
-        "cy": 0.5227,
-        "size": 0.51,
-        "rotDeg": 8
-      },
-      "armBase": {
-        "x": 0.9519,
-        "y": 0.4423
-      },
-      "armTop": {
-        "x": 0.9519,
-        "y": 0.4103
-      },
-      "lamp": {
-        "x": 0.4907,
-        "y": 0.0577,
-        "r": 0.2
-      },
-      "recordBox": {
-        "x": 0.6917,
-        "y": 0.075,
-        "w": 0.3083,
-        "h": 0.2699
-      },
-      "volume": {
-        "type": "crank",
-        "cx": 0.8843,
-        "cy": 0.7987,
-        "len": 0.11,
-        "minDeg": 0,
-        "maxDeg": 300,
-        "sprite": "vol_sprite_portrait.png",
-        "spriteW": 0.14,
-        "pivotX": 0.0557,
-        "pivotY": 0.3003
-      },
-      "jewel": {
-        "x": 0.5463,
-        "y": 0.7244,
-        "r": 0.008
-      }
-    },
-    "minimal": {
-      "backdrop": "portrait_minimal.webp"
-    },
-    "lounge": {
-      "plate": "portrait_lounge.webp",
-      "imageW": 1080,
-      "imageH": 1560,
-      "platter": {
-        "cx": 0.5752,
-        "cy": 0.5353,
-        "rx": 0.279,
-        "ry": 0.0693
-      },
-      "spindle": {
-        "x": 0.5734,
-        "y": 0.5238
-      },
-      "armBase": {
-        "x": 0.868,
-        "y": 0.509
-      },
-      "armTop": {
-        "x": 0.868,
-        "y": 0.45
-      },
-      "lamp": {
-        "x": 0.128,
-        "y": 0.245,
-        "r": 0.09
-      },
-      "recordBox": {
-        "x": 0.9,
-        "y": 0.0,
-        "w": 0.1,
-        "h": 0.06
-      },
-      "volume": {
-        "type": "dial",
-        "cx": 0.785,
-        "cy": 0.652,
-        "r": 0.014,
-        "startDeg": -135,
-        "sweepDeg": 270
-      },
-      "jewel": {
-        "x": 0.22,
-        "y": 0.615,
-        "r": 0.008
-      }
-    }
-  },
-  "night": {
-    "unfolded": {
-      "poolX": 0.09,
-      "poolY": 0.495,
-      "poolR": 0.0885
-    },
-    "full": {
-      "poolX": 0.095,
-      "poolY": 0.5121,
-      "poolR": 0.0958
-    },
-    "close": {
-      "poolX": 0.025,
-      "poolY": 0.3529,
-      "poolR": 0.08
-    },
-    "table": {
-      "poolX": 0.51,
-      "poolY": 0.1834,
-      "poolR": 0.087
-    },
-    "lounge": {
-      "poolX": 0.13,
-      "poolY": 0.47,
-      "poolR": 0.15
-    }
-  },
-  "browse": {
-    "style": "crate",
-    "crate": {
-      "phone": {
-        "innerL": 0.068,
-        "innerR": 0.932,
-        "backY": 0.4758,
-        "frontY": 0.5499,
-        "labelY": 0.775
-      },
-      "unfolded": {
-        "innerL": 0.19,
-        "innerR": 0.81,
-        "backY": 0.5028,
-        "frontY": 0.5596,
-        "labelY": 0.8
-      }
-    },
-    "wall": {
-      "phone": {
-        "top": 0.18,
-        "bottom": 0.66,
-        "ledgeY": 0.75
-      },
-      "unfolded": {
-        "top": 0.1,
-        "bottom": 0.72,
-        "ledgeY": 0.78
-      }
-    },
-    "ink": "#FFE3A0"
-  },
-  "tagline": "Emerald velvet, a brass horn and lamplight"
+  "ink": "#FFE3A0"
+ },
+ "tagline": "Emerald velvet, a brass horn and lamplight"
 }

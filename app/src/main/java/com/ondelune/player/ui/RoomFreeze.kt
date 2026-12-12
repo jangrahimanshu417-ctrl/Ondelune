@@ -20,7 +20,7 @@ import kotlin.math.abs
 /*
  * v0.9 A — the room holds still behind the browse screen and the settings.
  *
- * While either is open the room is softly blurred (settingsBackdrop, a RenderEffect over the whole window). The
+ * While either is open (v0.9.9: or the wall) the room is softly blurred (settingsBackdrop, a RenderEffect over the whole window). The
  * room keeps animating underneath (the turning record, the lamp's breath, dust, tilt), so the whole-window blur was
  * recomputed on every frame of every scroll and swipe. Once the screen has settled open, the room is captured
  * once into a bitmap (through a GraphicsLayer) and that still is drawn in its place: the blur's input no longer
@@ -37,16 +37,24 @@ private class FrozenRoom {
 /** Put right after Modifier.settingsBackdrop on the box that holds the room. */
 fun Modifier.roomFreeze(state: AppState): Modifier = composed {
     val ui = state.ui
-    val covered = (ui.crateOpen || ui.rearOpen) && !ui.lookOpen
+    // v0.9.9: + the listening room's wall (opaque over the room: the room behind was still animating under it).
+    val covered = (ui.crateOpen || ui.rearOpen || ui.wallOpen) && !ui.lookOpen
     val prefsVersion by Prefs.version.collectAsState()
     val holder = remember { FrozenRoom() }
     val layer = rememberGraphicsLayer()
     LaunchedEffect(covered, prefsVersion, state.now.mediaId, ui.lampStep, ui.eggOpen) {
         holder.capture = false
+        if (!covered) {
+            // v0.9.9: closing: the still stays while the blur fades out (about 0.34 s), so the return to the room
+            // does not blur a live, animating room on every frame; then the room moves again.
+            if (holder.frozen != null) delay(380)
+            holder.frozen = null
+            return@LaunchedEffect
+        }
         holder.frozen = null
-        if (!covered) return@LaunchedEffect
-        // Past the browse screen's grow (about 0.35 s) and the blur's own fade (0.42 s).
-        delay(700)
+        // v0.9.9: captured at once (it used to wait 0.7 s, past the grow): the room under the blur is still from
+        // the first frames of the browse screen's grow, the wall's fade and the settings' rise.
+        withFrameNanos { }
         holder.capture = true
         // Two frames recorded through the layer, then the still is read from it.
         withFrameNanos { }

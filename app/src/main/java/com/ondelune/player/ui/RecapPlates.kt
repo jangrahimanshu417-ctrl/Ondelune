@@ -2,6 +2,7 @@ package com.ondelune.player.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -80,6 +81,7 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -172,6 +174,19 @@ internal class HoursCfg(
     val span: Float,
     val size: Float,
     val reveal: Float,
+    // The etched words (0.9.7): a quadratic baseline on the record plane (x of width, y of height),
+    // the letters' up vector (x of width, y of height), the reference text that sets letter size, max widening.
+    val p0x: Float = 0.2237f,
+    val p0y: Float = 0.6521f,
+    val ctlX: Float = 0.4565f,
+    val ctlY: Float = 0.6179f,
+    val p2x: Float = 0.6894f,
+    val p2y: Float = 0.5721f,
+    val ux: Float = -0.0170f,
+    val uy: Float = -0.0340f,
+    val ref: String = "142 hours",
+    val stretch: Float = 1.35f,
+    val scale: Float = 0.8f,
 )
 
 internal class SlotsCfg(val dashes: PDash, val tap: PText, val slots: List<PSlot>)
@@ -212,6 +227,17 @@ internal class PrintCfg(
     val shareCx: Float,
     val shareCy: Float,
     val shareSize: Float,
+    // 0.9.7: the pill's gold line as a fraction of plate width (the concept's ~3 px at 1080).
+    val btnStrokeW: Float = 0.0028f,
+    // v0.9.9: the brass plaques (plates.json "print.plaques"): centre y, centres x, body width (of plate width),
+    // the body's share of the picture width (the rest is shadow padding) and the two picture paths.
+    val plaqueY: Float = 0.9076f,
+    val plaqueX1: Float = 0.29f,
+    val plaqueX2: Float = 0.71f,
+    val plaqueW: Float = 0.36f,
+    val plaqueBody: Float = 0.9263f,
+    val plaqueSave: String = "recap/plaque_save.webp",
+    val plaqueShare: String = "recap/plaque_share.webp",
 )
 
 internal class PlateConfig(
@@ -258,7 +284,7 @@ internal class PlateConfig(
             val tapC = parseColor(colors.text("tap", ""), Color(0xFFCDAE6E))
             val goldC = parseColor(colors.text("gold", ""), Color(0xFFD9B26A))
             val offC = parseColor(colors.text("dashOff", ""), Color(0xFF8C8C8C))
-            val inkC = parseColor(colors.text("ink", ""), Color(0xFF2A1C0C))
+            val inkC = parseColor(colors.text("ink", ""), Color(0xFF101424))
             val creamC = parseColor(colors.text("cream", ""), Color(0xFFF2E6C8))
             val plate = root.obj("plate")
 
@@ -284,6 +310,13 @@ internal class PlateConfig(
                 PText.from(h.obj("tap"), PText(0.5f, 0.925f, 0.8f, 0.046f, 0f, false)),
                 g.num("cx", 0.10f), g.num("cy", 0.2008f), g.num("radius", 0.93f), g.num("angle", 68f),
                 g.num("span", 80f), g.num("size", 0.115f), g.num("reveal", 1.2f),
+                p0x = h.obj("etch").num("x0", 0.2237f), p0y = h.obj("etch").num("y0", 0.6521f),
+                ctlX = h.obj("etch").num("cx", 0.4565f), ctlY = h.obj("etch").num("cy", 0.6179f),
+                p2x = h.obj("etch").num("x1", 0.6894f), p2y = h.obj("etch").num("y1", 0.5721f),
+                ux = h.obj("etch").num("ux", -0.0170f), uy = h.obj("etch").num("uy", -0.0340f),
+                ref = h.obj("etch").text("ref", "142 hours").ifBlank { "142 hours" },
+                stretch = h.obj("etch").num("stretch", 1.35f).coerceIn(1f, 2.5f),
+                scale = h.obj("etch").num("scale", 0.8f).coerceIn(0.3f, 2f),
             )
 
             val a = root.obj("album")
@@ -321,6 +354,7 @@ internal class PlateConfig(
             val sz = p.obj("sizes")
             val btn = p.obj("buttons")
             val share = p.obj("share")
+            val plq = p.obj("plaques") // v0.9.9
             val print = PrintCfg(
                 PDash.from(p.obj("dashes"), PDash(0.061f, 0.19f, 0.80f, 0.031f, 0.0035f)),
                 lab.num("cx", 0.5f), lab.num("cy", 0.513f), lab.num("radius", 0.415f),
@@ -333,9 +367,17 @@ internal class PlateConfig(
                 sz.num("title", 0.082f), sz.num("pressed", 0.098f), sz.num("side", 0.066f), sz.num("song", 0.07f),
                 sz.num("hours", 0.088f), sz.num("stat", 0.066f), sz.num("listener", 0.06f),
                 sz.num("lineHeight", 1.3f), sz.num("tailLineHeight", 1.45f), sz.num("rule", 0.10f),
-                btn.num("y", 0.915f), btn.num("x1", 0.33f), btn.num("x2", 0.67f), btn.num("w", 0.294f),
-                btn.num("h", 0.092f), btn.num("text", 0.05f), btn.num("stroke", 1.5f),
+                btn.num("y", 0.9076f), btn.num("x1", 0.3088f), btn.num("x2", 0.6889f), btn.num("w", 0.3235f),
+                btn.num("h", 0.1019f), btn.num("text", 0.058f), btn.num("stroke", 1.5f),
                 share.num("cx", 0.5f), share.num("cy", 0.513f), share.num("size", 1.0f).coerceIn(0.2f, 1.5f),
+                btnStrokeW = btn.num("strokeW", 0.0028f).coerceIn(0.0005f, 0.02f),
+                plaqueY = plq.num("y", 0.9076f),
+                plaqueX1 = plq.num("x1", 0.29f),
+                plaqueX2 = plq.num("x2", 0.71f),
+                plaqueW = plq.num("w", 0.36f).coerceIn(0.1f, 0.5f),
+                plaqueBody = plq.num("bodyFrac", 0.9263f).coerceIn(0.5f, 1f),
+                plaqueSave = plq.text("save", "recap/plaque_save.webp"),
+                plaqueShare = plq.text("share", "recap/plaque_share.webp"),
             )
             return PlateConfig(
                 plate.num("w", 1080f).coerceAtLeast(1f),
@@ -347,7 +389,13 @@ internal class PlateConfig(
     }
 }
 
-internal class PlateFonts(val serif: Typeface, val italic: Typeface, val bold: Typeface)
+internal class PlateFonts(
+    val serif: Typeface,
+    val italic: Typeface,
+    val bold: Typeface,
+    val inkSerif: Typeface = serif,
+    val inkItalic: Typeface = italic,
+)
 
 // ---------------------------------------------------------------- Plates on disk
 
@@ -407,10 +455,13 @@ internal object RecapPlates {
         if (known != null) return known
         val serif = SkinStore.font(context, "CormorantGaramond.ttf", 400) ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
         val italic = SkinStore.font(context, "CormorantGaramond-Italic.ttf", 400) ?: Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+        // v0.9.9: the label's printed ink uses semibold cuts; the 400 cut read as feeble on gold.
+        val inkSerif = SkinStore.font(context, "CormorantGaramond.ttf", 600) ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        val inkItalic = SkinStore.font(context, "CormorantGaramond-Italic.ttf", 600) ?: Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         val bold = SkinStore.font(context, "PlayfairDisplay.ttf", 700)
             ?: SkinStore.font(context, "CormorantGaramond.ttf", 600)
             ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        val f = PlateFonts(serif, italic, bold)
+        val f = PlateFonts(serif, italic, bold, inkSerif, inkItalic)
         fontsCache = f
         return f
     }
@@ -444,6 +495,30 @@ internal object RecapPlates {
             b.prepareToDraw()
             synchronized(bitmaps) { bitmaps[key] = b }
         }
+        return b
+    }
+
+    /** v0.9.9: the scene's wide picture (recap/plate_<key>_wide.*) for wide screens, decoded near screen height; null if absent. */
+    fun wideBitmap(context: Context, key: String, targetH: Int): Bitmap? {
+        val ck = key + "_wide"
+        cached(ck)?.let { return it }
+        val names = runCatching { context.assets.list("recap") }.getOrNull() ?: return null
+        val name = EXTS.map { "plate_${key}_wide.$it" }.firstOrNull { names.contains(it) } ?: return null
+        val b = runCatching {
+            val o = BitmapFactory.Options()
+            o.inJustDecodeBounds = true
+            context.assets.open("recap/$name").use { BitmapFactory.decodeStream(it, null, o) }
+            var sample = 1
+            if (o.outHeight > 0 && targetH > 0) {
+                while (o.outHeight / (sample * 2) >= targetH) sample *= 2
+            }
+            val o2 = BitmapFactory.Options()
+            o2.inSampleSize = sample
+            o2.inPreferredConfig = Bitmap.Config.ARGB_8888
+            context.assets.open("recap/$name").use { BitmapFactory.decodeStream(it, null, o2) }
+        }.getOrNull() ?: return null
+        b.prepareToDraw()
+        synchronized(bitmaps) { bitmaps[ck] = b }
         return b
     }
 
@@ -539,7 +614,11 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
             alpha = (c.print.inkAlpha * 255f).roundToInt().coerceIn(0, 255)
             letterSpacing = spacing
             if (smcp) fontFeatureSettings = "'smcp'"
-            blendMode = android.graphics.BlendMode.MULTIPLY
+            // v0.9.9: solid printed ink as in the concept: a hairline stroke gives the press-ink weight (Cormorant
+            // alone is too thin to read on gold), normal blending keeps the edges crisp.
+            style = Paint.Style.FILL_AND_STROKE
+            strokeWidth = max(0.6f, size * 0.016f)
+            strokeJoin = Paint.Join.ROUND
         }
 
     init {
@@ -547,12 +626,11 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
         rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = c.ink.toArgb()
             alpha = (pc.inkAlpha * 0.8f * 255f).roundToInt().coerceIn(0, 255)
-            strokeWidth = max(1f, r * 0.006f)
-            blendMode = android.graphics.BlendMode.MULTIPLY
+            strokeWidth = max(1.5f, r * 0.008f)
         }
         // Rim text along the top arc.
         rimText = "ONDELUNE · MUSIC BY MOONLIGHT · NO. 1 OF 1"
-        rimPaint = ink(c, f.serif, pc.rimSize * r, pc.rimTracking, false)
+        rimPaint = ink(c, f.inkSerif, pc.rimSize * r, pc.rimTracking, false)
         val rr = pc.rimRadius * r
         val sweep = (pc.rimTo - pc.rimFrom).coerceIn(10f, 340f)
         val arc = (rr * Math.toRadians(sweep.toDouble())).toFloat()
@@ -603,15 +681,15 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
             val strict = attempt < 9
             val paints = arrayOf(
                 ink(c, f.bold, pc.sTitle * r * scale, 0.01f, false),
-                ink(c, f.italic, pc.sPressed * r * scale, 0f, false),
-                ink(c, f.serif, pc.sSide * r * scale, 0.06f, true),
-                ink(c, f.serif, pc.sSong * r * scale, 0f, false),
-                ink(c, f.italic, pc.sHours * r * scale, 0f, false),
-                ink(c, f.serif, pc.sStat * r * scale, 0f, false),
-                ink(c, f.serif, pc.sStat * r * scale, 0f, false),
-                ink(c, f.italic, pc.sListener * r * scale, 0f, false),
+                ink(c, f.inkItalic, pc.sPressed * r * scale, 0f, false),
+                ink(c, f.bold, pc.sSide * r * scale, 0.06f, true),
+                ink(c, f.inkSerif, pc.sSong * r * scale, 0f, false),
+                ink(c, f.inkItalic, pc.sHours * r * scale, 0f, false),
+                ink(c, f.inkSerif, pc.sStat * r * scale, 0f, false),
+                ink(c, f.inkSerif, pc.sStat * r * scale, 0f, false),
+                ink(c, f.inkItalic, pc.sListener * r * scale, 0f, false),
             )
-            val statItalic = ink(c, f.italic, pc.sStat * r * scale, 0f, false)
+            val statItalic = ink(c, f.inkItalic, pc.sStat * r * scale, 0f, false)
             fun h(l: LLine, top: Boolean): Float {
                 if (l.kind == L_RULE) return pc.rule * r * scale
                 val lh = if (top || l.kind == L_SONG) pc.lineHeight else pc.tailLineHeight
@@ -793,11 +871,48 @@ private class Label(val text: String, val paint: TextPaint, cx: Float, cy: Float
     }
 }
 
-/** The plate itself, plus the blurred, darkened cover fill on the sides of wide screens. */
+/**
+ * v0.9.9: the scene's wide picture on wide screens (the unfolded Fold): the tall plate sits pixel-exact in its centre
+ * and the room continues to both edges, so every text position still maps through the tall plate's [PlateRect].
+ */
+internal val LocalWidePlate = androidx.compose.runtime.staticCompositionLocalOf<ImageBitmap?> { null }
+
+/** The plate itself, plus (wide screens) its wide picture or else the blurred, darkened cover fill on the sides. */
 @Composable
 private fun PlateImage(img: ImageBitmap?, rect: PlateRect, sw: Float, sh: Float, zoom: () -> Float, pivot: Offset) {
     if (img == null) return
     val covers = rect.left <= 0.5f && rect.top <= 0.5f && rect.left + rect.width >= sw - 0.5f && rect.top + rect.height >= sh - 0.5f
+    val wide = if (covers) null else LocalWidePlate.current
+    if (wide != null) {
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val z = zoom()
+                    scaleX = z
+                    scaleY = z
+                    transformOrigin = TransformOrigin(
+                        if (sw > 0f) (pivot.x / sw).coerceIn(0f, 1f) else 0.5f,
+                        if (sh > 0f) (pivot.y / sh).coerceIn(0f, 1f) else 0.5f,
+                    )
+                }
+                .drawBehind {
+                    // Same height as the tall plate, centred on it: the tall plate is the wide picture's centre.
+                    val h = rect.height
+                    val w = h * wide.width / wide.height.coerceAtLeast(1)
+                    val left = rect.left + rect.width / 2f - w / 2f
+                    drawImage(
+                        wide,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(wide.width, wide.height),
+                        dstOffset = IntOffset(left.roundToInt(), rect.top.roundToInt()),
+                        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+                        filterQuality = FilterQuality.Medium,
+                    )
+                },
+        )
+        return
+    }
     if (!covers) {
         val blur = with(LocalDensity.current) { 40.dp.toPx() }
         Spacer(
@@ -890,6 +1005,20 @@ internal fun PlateRecapFlow(
         }
         if (value.isNullOrEmpty()) RecapPlates.broken = true
     }
+    // v0.9.9: the wide pictures, decoded only for a wide window (the unfolded screen).
+    val cfgScreen = androidx.compose.ui.platform.LocalConfiguration.current
+    val wideScreen = cfgScreen.screenWidthDp > cfgScreen.screenHeightDp * 0.75f
+    val wides by produceState<Map<String, ImageBitmap>>(emptyMap(), wideScreen) {
+        value = if (!wideScreen) emptyMap() else withContext(Dispatchers.IO) {
+            val h = RecapPlates.targetHeight(context)
+            val m = HashMap<String, ImageBitmap>()
+            for (k in flow) {
+                val b = RecapPlates.wideBitmap(context, k, h)
+                if (b != null) m[k] = b.asImageBitmap()
+            }
+            m
+        }
+    }
     DisposableEffect(Unit) { onDispose { RecapPlates.release() } }
 
     // Optional scenes only when their plate really decoded.
@@ -923,15 +1052,12 @@ internal fun PlateRecapFlow(
     // The scenes' songs: real history only, never the demo.
     LaunchedEffect(key, d) {
         if (d == null || d.demo || d.empty) return@LaunchedEffect
-        val id = when (key) {
-            RecapPlates.HOURS -> d.songs.firstOrNull()?.trackId
-            RecapPlates.ALBUM -> d.topAlbum?.topTrackId ?: d.songs.firstOrNull()?.trackId
-            RecapPlates.CLOCK -> d.artist?.topTrackId ?: d.songs.firstOrNull()?.trackId
-            else -> null
-        }
+        // v0.9.9: the year's #1 song fades in from the first scene and plays under the whole Recap (cue() ignores
+        // the same song, so later scenes keep it going).
+        val id = d.songs.firstOrNull()?.trackId
         val t = state.library.trackOrNull(id)
         if (t != null) {
-            delay(350L)
+            delay(if (key == RecapPlates.INTRO) 900L else 350L)
             RecapPlayer.cue(state, t)
         }
     }
@@ -1003,6 +1129,7 @@ internal fun PlateRecapFlow(
                 }
                 val img = imgs?.get(k)
                 val pos = scenes.indexOf(k).coerceAtLeast(0)
+                androidx.compose.runtime.CompositionLocalProvider(LocalWidePlate provides wides[k]) {
                 Box(Modifier.fillMaxSize()) {
                     if (imgs == null) {
                         // Plates still decoding: the room stays dark for a moment.
@@ -1021,6 +1148,7 @@ internal fun PlateRecapFlow(
                         }
                     }
                 }
+                } // CompositionLocalProvider
             }
         }
     }
@@ -1199,40 +1327,8 @@ private fun HoursPlate(
                 textPaint(fonts.italic, rect.s(hc.tap.size), cfg.tap, 0.01f),
                 rect.x(hc.tap.x), rect.y(hc.tap.y), rect.s(hc.tap.width), false,
             )
-            // The groove arc: text runs left to right, upright, along a circle centred above it.
-            val gcx = rect.x(hc.cx)
-            val gcy = rect.y(hc.cy)
-            val gr = max(1f, rect.s(hc.radius))
-            val span = hc.span.coerceIn(5f, 300f)
-            val path = Path().apply {
-                addArc(RectF(gcx - gr, gcy - gr, gcx + gr, gcy + gr), hc.angle + span / 2f, -span)
-            }
-            val len = (gr * Math.toRadians(span.toDouble())).toFloat()
-            val gold = textPaint(fonts.serif, rect.s(hc.size), Color(0xFFE6C27A), 0.01f)
-            var tw = gold.measureText(words)
-            if (tw > len * 0.92f && tw > 0f) {
-                gold.textSize = gold.textSize * len * 0.92f / tw
-                tw = gold.measureText(words)
-            }
-            val h0 = max(0f, (len - tw) / 2f)
-            // Gold gradient along the words' run.
-            val a0 = Math.toRadians((hc.angle + span / 2f).toDouble())
-            val a1 = Math.toRadians((hc.angle - span / 2f).toDouble())
-            gold.shader = LinearGradient(
-                gcx + gr * kotlin.math.cos(a0).toFloat(), gcy + gr * kotlin.math.sin(a0).toFloat(),
-                gcx + gr * kotlin.math.cos(a1).toFloat(), gcy + gr * kotlin.math.sin(a1).toFloat(),
-                intArrayOf(0xFF8E6628.toInt(), 0xFFF3DCA2.toInt(), 0xFFC99A4A.toInt(), 0xFFF8E3A8.toInt(), 0xFF9A7030.toInt()),
-                floatArrayOf(0f, 0.3f, 0.5f, 0.7f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            val px = max(1f, rect.width / 1080f)
-            val shadow = textPaint(fonts.serif, gold.textSize, Color(0xFF140B03), 0.01f).apply { alpha = 220 }
-            val light = textPaint(fonts.serif, gold.textSize, Color(0xFFFFF0C8), 0.01f).apply { alpha = 95 }
-            // Write-on reveal: prefixes and offsets made once.
-            val len1 = words.length
-            val prefix = Array(len1 + 1) { words.substring(0, it) }
-            val chars = Array(len1) { words.substring(it, it + 1) }
-            val offs = FloatArray(len1) { gold.measureText(words, 0, it) }
+            // The etched words: an engraved strip drawn once, bent onto the record plane along the groove.
+            val etch = EtchedWords.build(words, fonts.serif, rect, hc)
             val reveal = max(0.05f, hc.reveal)
             onDrawBehind {
                 drawDashes(rect, hc.dashes, n, pos, cfg.gold, cfg.dashOff)
@@ -1240,35 +1336,144 @@ private fun HoursPlate(
                     val cv = c.nativeCanvas
                     title.draw(cv)
                     tap.draw(cv)
-                    if (len1 > 0) {
-                        val p = ((elapsed() - 0.45f) / reveal).coerceIn(0f, 1f) * len1
-                        val k = p.toInt().coerceIn(0, len1)
-                        val frac = p - k
-                        val whole = prefix[k]
-                        if (k > 0) {
-                            cv.drawTextOnPath(whole, path, h0, -px, shadow)
-                            cv.drawTextOnPath(whole, path, h0, px, light)
-                            cv.drawTextOnPath(whole, path, h0, 0f, gold)
-                        }
-                        if (k < len1 && frac > 0.01f) {
-                            val a = (frac * 255f).roundToInt().coerceIn(0, 255)
-                            val sa = shadow.alpha
-                            val la = light.alpha
-                            shadow.alpha = sa * a / 255
-                            light.alpha = la * a / 255
-                            gold.alpha = a
-                            cv.drawTextOnPath(chars[k], path, h0 + offs[k], -px, shadow)
-                            cv.drawTextOnPath(chars[k], path, h0 + offs[k], px, light)
-                            cv.drawTextOnPath(chars[k], path, h0 + offs[k], 0f, gold)
-                            shadow.alpha = sa
-                            light.alpha = la
-                            gold.alpha = 255
-                        }
+                    if (etch != null) {
+                        val p = ((elapsed() - 0.45f) / reveal).coerceIn(0f, 1f)
+                        etch.draw(cv, p)
                     }
                 }
             }
         },
     )
+}
+
+/**
+ * "142 hours" cut into the run-out, as in the concept: thin serif letters with a soft gold glow, a dark cut edge
+ * up-left, a lit rim down-right and an amber body, drawn flat into a bitmap once and then laid onto the tilted
+ * record with a bitmap mesh that follows the groove's curve and the letters' lean (plates.json hours.etch).
+ * The write-on reveal uncovers the strip left to right like a cutting stylus.
+ */
+private class EtchedWords(
+    private val full: Bitmap,
+    private val work: Bitmap,
+    private val workCanvas: Canvas,
+    private val verts: FloatArray,
+    private val cols: Int,
+) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val clip = Rect()
+    private var lastCut = -1
+
+    fun draw(cv: Canvas, p: Float) {
+        if (p <= 0f) return
+        val src = if (p >= 1f) {
+            full
+        } else {
+            val cut = (full.width * p).roundToInt().coerceIn(0, full.width)
+            if (cut != lastCut) {
+                work.eraseColor(0)
+                clip.set(0, 0, cut, full.height)
+                workCanvas.drawBitmap(full, clip, clip, null)
+                lastCut = cut
+            }
+            work
+        }
+        cv.drawBitmapMesh(src, cols, 1, verts, 0, null, 0, paint)
+    }
+
+    companion object {
+        fun build(words: String, tf: Typeface, rect: PlateRect, hc: HoursCfg): EtchedWords? {
+            if (words.isBlank()) return null
+            return try {
+                make(words, tf, rect, hc)
+            } catch (e: Throwable) {
+                null
+            }
+        }
+
+        private fun make(words: String, tf: Typeface, rect: PlateRect, hc: HoursCfg): EtchedWords? {
+            val p0x = rect.x(hc.p0x)
+            val p0y = rect.y(hc.p0y)
+            val cx = rect.x(hc.ctlX)
+            val cy = rect.y(hc.ctlY)
+            val p2x = rect.x(hc.p2x)
+            val p2y = rect.y(hc.p2y)
+            val ux = hc.ux * rect.width
+            val uy = hc.uy * rect.height
+            val uh = hypot(ux, uy)
+            if (uh < 2f) return null
+
+            // Letter size: the ascender of "h" spans the up vector, as measured on the concept.
+            val probe = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = tf
+                textSize = 100f
+            }
+            val hb = Rect()
+            probe.getTextBounds("h", 0, 1, hb)
+            if (hb.height() <= 0) return null
+            var fs = 100f * uh / hb.height() * hc.scale
+            probe.textSize = fs
+            val wref = max(1f, probe.measureText(hc.ref))
+            var w = probe.measureText(words)
+            if (w > wref * hc.stretch && w > 0f) {
+                fs *= wref * hc.stretch / w
+                probe.textSize = fs
+                w = probe.measureText(words)
+            }
+            val pad = max(2, (fs * 0.5f).roundToInt())
+            val bw = (w + 2f * pad).roundToInt().coerceIn(8, 4096)
+            val bh = (fs * 1.6f).roundToInt().coerceIn(8, 1024)
+            val base = fs * 1.15f
+            val x0 = pad.toFloat()
+
+            val full = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(full)
+            fun layer(color: Int, blur: Float): TextPaint =
+                TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                    typeface = tf
+                    textSize = fs
+                    this.color = color
+                    if (blur > 0.5f) maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                }
+            // Soft gold glow in the lamp light.
+            c.drawText(words, x0, base, layer(0x50E8B865, fs * 0.10f))
+            // The cut: a dark edge up-left where the groove wall falls into shadow.
+            c.drawText(words, x0 - fs * 0.014f, base - fs * 0.024f, layer(0xEB050302L.toInt(), fs * 0.012f))
+            // The lit rim down-right.
+            c.drawText(words, x0 + fs * 0.008f, base + fs * 0.014f, layer(0x6EFFF3CF, 0f))
+            // The gold body, bright at the top of the letters, deep amber at the foot.
+            val body = layer(0xFFFFFFFFL.toInt(), 0f).apply {
+                shader = LinearGradient(
+                    0f, base - uh, 0f, base,
+                    intArrayOf(0xFFF6D998L.toInt(), 0xFFDDAE62L.toInt(), 0xFFAE7C36L.toInt(), 0xFF7E5420L.toInt()),
+                    floatArrayOf(0f, 0.45f, 0.8f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            c.drawText(words, x0, base, body)
+
+            // Mesh: flat x runs along the quadratic baseline (the reference text spans it end to end, other
+            // texts are centred on it); flat y runs along the up vector. Two rows: the strip's top and bottom.
+            val cols = 32
+            val verts = FloatArray((cols + 1) * 2 * 2)
+            val off = (wref - w) / 2f
+            val sTop = base / uh
+            val sBot = (base - bh) / uh
+            for (i in 0..cols) {
+                val bx = bw * i / cols.toFloat()
+                val t = (bx - x0 + off) / wref
+                val mt = 1f - t
+                val px = mt * mt * p0x + 2f * t * mt * cx + t * t * p2x
+                val py = mt * mt * p0y + 2f * t * mt * cy + t * t * p2y
+                verts[i * 2] = px + sTop * ux
+                verts[i * 2 + 1] = py + sTop * uy
+                val j = (cols + 1 + i) * 2
+                verts[j] = px + sBot * ux
+                verts[j + 1] = py + sBot * uy
+            }
+            val work = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            return EtchedWords(full, work, Canvas(work), verts, cols)
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 3 / 4. Optional plates with text slots
@@ -1390,14 +1595,7 @@ private fun PrintPlate(
         runCatching { RecapPlates.renderPrintSquare(context, d, 1080) }.getOrNull()
     }
 
-    val bw = rect.s(pc.btnW)
-    val bh = rect.s(pc.btnH)
-    val bwDp = with(density) { bw.toDp() }
-    val bhDp = with(density) { bh.toDp() }
-    val textSp = with(density) { rect.s(pc.btnText).toSp() }
-    val serif = remember { FontFamily(fonts.serif) }
-    val btnTop = rect.y(pc.btnY) - bh / 2f
-    PlatePill("Save image", rect.x(pc.btnX1) - bw / 2f, btnTop, bwDp, bhDp, textSp, pc.btnStroke, cfg, serif, !busy) {
+    val onSave: () -> Unit = {
         busy = true
         scope.launch {
             val bmp = capture()
@@ -1406,8 +1604,29 @@ private fun PrintPlate(
             state.toast(if (ok) "Saved to Pictures › Ondelune" else "The picture could not be saved")
         }
     }
-    PlatePill("Share", rect.x(pc.btnX2) - bw / 2f, btnTop, bwDp, bhDp, textSp, pc.btnStroke, cfg, serif, !busy) {
-        shareOpen = true
+    val onShare: () -> Unit = { shareOpen = true }
+    // v0.9.9: engraved brass plaques (pre-rendered art with the lettering engraved in); the drawn pills remain only
+    // as the fallback when the plaque pictures are missing.
+    val plaqueSave by produceState<ImageBitmap?>(null) { value = withContext(Dispatchers.IO) { loadPlaque(context, pc.plaqueSave) } }
+    val plaqueShare by produceState<ImageBitmap?>(null) { value = withContext(Dispatchers.IO) { loadPlaque(context, pc.plaqueShare) } }
+    val ps = plaqueSave
+    val pr = plaqueShare
+    if (ps != null && pr != null) {
+        val body = rect.s(pc.plaqueW)
+        val pw = body / pc.plaqueBody
+        val ph = pw * ps.height / ps.width.coerceAtLeast(1)
+        val top = rect.y(pc.plaqueY) - ph / 2f
+        PlatePlaque(ps, "Save image", rect.x(pc.plaqueX1) - pw / 2f, top, pw, ph, !busy, onSave)
+        PlatePlaque(pr, "Share", rect.x(pc.plaqueX2) - pw / 2f, top, pw, ph, !busy, onShare)
+    } else {
+        val bw = rect.s(pc.btnW)
+        val bh = rect.s(pc.btnH)
+        val btnText = rect.s(pc.btnText)
+        val btnLine = max(1f, rect.s(pc.btnStrokeW))
+        val btnFont = remember { SkinStore.font(context, "CormorantGaramond.ttf", 500) ?: fonts.serif }
+        val btnTop = rect.y(pc.btnY) - bh / 2f
+        PlatePill("Save image", rect.x(pc.btnX1) - bw / 2f, btnTop, bw, bh, btnText, btnLine, btnFont, !busy, onSave)
+        PlatePill("Share", rect.x(pc.btnX2) - bw / 2f, btnTop, bw, bh, btnText, btnLine, btnFont, !busy, onShare)
     }
     RecapShareSheet(
         open = shareOpen,
@@ -1418,39 +1637,122 @@ private fun PrintPlate(
     )
 }
 
-/** An outlined gold pill: 1.5 dp gold stroke, transparent fill, cream serif text. */
+private fun loadPlaque(context: Context, path: String): ImageBitmap? = runCatching {
+    context.assets.open(path).use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+}.getOrNull()
+
+/** v0.9.9: one engraved brass plaque; it sinks a touch and darkens while pressed, and dims while busy. */
+@Composable
+private fun PlatePlaque(img: ImageBitmap, text: String, x: Float, y: Float, wPx: Float, hPx: Float, enabled: Boolean, onClick: () -> Unit) {
+    val density = LocalDensity.current
+    var pressed by remember { mutableStateOf(false) }
+    val cb by rememberUpdatedState(onClick)
+    val en by rememberUpdatedState(enabled)
+    Box(
+        Modifier
+            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+            .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
+            .graphicsLayer {
+                val s = if (pressed) 0.97f else 1f
+                scaleX = s
+                scaleY = s
+                alpha = if (en) 1f else 0.6f
+            }
+            .drawWithCache {
+                val dst = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
+                onDrawBehind {
+                    drawImage(img, dstSize = dst, filterQuality = FilterQuality.High)
+                    if (pressed) drawRect(Color.Black.copy(alpha = 0.18f))
+                }
+            }
+            .semantics { contentDescription = text }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { if (en) cb() },
+                )
+            },
+    )
+}
+
+/**
+ * The concept's pill (0.9.7): a near-black fill over the velvet, a hairline dark halo, a fine gold line and gold
+ * Cormorant text, all drawn natively at plate scale so it matches the concept at any screen size or font scale.
+ */
 @Composable
 private fun PlatePill(
     text: String,
     x: Float,
     y: Float,
-    w: androidx.compose.ui.unit.Dp,
-    h: androidx.compose.ui.unit.Dp,
-    textSize: androidx.compose.ui.unit.TextUnit,
-    stroke: Float,
-    cfg: PlateConfig,
-    family: FontFamily,
+    wPx: Float,
+    hPx: Float,
+    textPx: Float,
+    linePx: Float,
+    tf: Typeface,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(50)
+    val density = LocalDensity.current
+    val wDp = with(density) { wPx.toDp() }
+    val hDp = with(density) { hPx.toDp() }
     Box(
         Modifier
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-            .size(w, h)
-            .clip(shape)
-            .border(stroke.coerceIn(0.5f, 4f).dp, cfg.gold, shape)
+            .size(wDp, hDp)
+            .drawWithCache {
+                val inset = linePx / 2f + 1f
+                val box = RectF(inset, inset, size.width - inset, size.height - inset)
+                val r = box.height() / 2f
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF004050AL.toInt() }
+                val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = linePx * 2.4f
+                    color = 0x8C000000L.toInt()
+                }
+                val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = linePx
+                    shader = LinearGradient(
+                        0f, 0f, 0f, size.height,
+                        intArrayOf(0xFFF0CF8CL.toInt(), 0xFFD6AE68L.toInt(), 0xFFB08646L.toInt()),
+                        null,
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                    typeface = tf
+                    textSize = max(1f, textPx)
+                    textAlign = Paint.Align.CENTER
+                    shader = LinearGradient(
+                        0f, size.height * 0.28f, 0f, size.height * 0.72f,
+                        intArrayOf(0xFFF8DC9CL.toInt(), 0xFFE0BA74L.toInt()),
+                        null,
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                val maxW = size.width - size.height * 0.8f
+                val tw = tp.measureText(text)
+                if (tw > maxW && tw > 0f && maxW > 0f) tp.textSize = tp.textSize * maxW / tw
+                val fm = tp.fontMetrics
+                val baseline = size.height / 2f - (fm.ascent + fm.descent) / 2f
+                onDrawBehind {
+                    drawIntoCanvas { c ->
+                        val cv = c.nativeCanvas
+                        tp.alpha = if (enabled) 255 else 128
+                        cv.drawRoundRect(box, r, r, fill)
+                        cv.drawRoundRect(box, r, r, halo)
+                        cv.drawRoundRect(box, r, r, ring)
+                        cv.drawText(text, size.width / 2f, baseline, tp)
+                    }
+                }
+            }
+            .semantics { contentDescription = text }
             .tap { if (enabled) onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            color = if (enabled) cfg.cream else cfg.cream.copy(alpha = 0.5f),
-            fontFamily = family,
-            fontSize = textSize,
-            maxLines = 1,
-        )
-    }
+    )
 }
 
 /** GoldPressingPrint's plate branch: the square crop of the print plate around the record plus the label text. */
