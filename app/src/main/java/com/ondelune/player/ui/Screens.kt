@@ -257,7 +257,7 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(deckHdp)
                 .clipToBounds()
-                .volumeGestures(volCtrl) { !ui.lightsDown && !ui.lookOpen }
+                .volumeGestures(volCtrl) { !ui.lookOpen } // v1.0.3: works in Suite and Candlelit too
                 .eggCamera(motion, geo.center, geo.recRx),
         ) {
             // The night plate is only drawn over a real plate; otherwise the night is synthesised in code.
@@ -361,7 +361,7 @@ fun RoomScreen(
         RightEdgeLyricsZone { ui.lyricsOpen = true }
         // v0.9.8: the crate's tap target sits above the right-edge lyrics strip and every other hotspot but the coin
         // (the strip used to swallow taps on crates at the screen edge). At least 56 dp, centred on the box.
-        if (!ui.lightsDown && !ui.lyricsOpen) {
+        if (!ui.lyricsOpen) { // v1.0.3: the crate opens in Suite and Candlelit too
             val minT = with(density) { 56.dp.toPx() }
             val tw = max(box.width, minT)
             val th = max(box.height, minT)

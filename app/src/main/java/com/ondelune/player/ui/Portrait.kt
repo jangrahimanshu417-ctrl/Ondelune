@@ -330,7 +330,7 @@ private fun HeroPortrait(
                 .fillMaxWidth()
                 .height(heroHdp)
                 .clipToBounds()
-                .volumeGestures(volCtrl) { !ui.lightsDown && !ui.lookOpen }
+                .volumeGestures(volCtrl) { !ui.lookOpen } // v1.0.3: works in Suite and Candlelit too
                 .eggCamera(motion, geo.center, geo.recRx),
         ) {
             RoomDeck(Modifier.fillMaxSize(), geo, plateImg, vinyl, art, motion, skin, deckActions, procedural = procedural, overRecord = overRecord, nightPlate = night)
@@ -435,7 +435,7 @@ private fun HeroPortrait(
             )
         }
         RightEdgeLyricsZone { ui.lyricsOpen = true }
-        if (!ui.lightsDown && !ui.lyricsOpen) {
+        if (!ui.lyricsOpen) { // v1.0.3: the crate opens in Suite and Candlelit too
             // v0.9.8: the crate's tap target sits ABOVE the right-edge lyrics strip (which used to swallow taps on
             // crates at the screen edge, as in every close-up). The visible part of the record box, at least 56 dp.
             val minPx = with(dens) { 56.dp.toPx() }
