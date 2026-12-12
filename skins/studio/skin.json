@@ -1,7 +1,8 @@
 {
   "id": "studio",
-  "name": "Studio",
-  "version": 5,
+  "name": "Studio Noir",
+  "tagline": "Midnight in the recording room",
+  "version": 6,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -78,12 +79,12 @@
     }
   },
   "palette": {
-    "accent": "#E8A13A",
-    "accentBright": "#FFC872",
-    "text": "#F3EBDD",
-    "textDim": "#A59C8E",
-    "background": "#0B0A09",
-    "glow": "#FFB25A",
+    "accent": "#D9A65A",
+    "accentBright": "#F2CF8A",
+    "text": "#F1EAD8",
+    "textDim": "#9C9AA2",
+    "background": "#0A0D14",
+    "glow": "#FFC46E",
     "shadow": "#000000"
   },
   "fonts": {
@@ -115,7 +116,7 @@
         "ry": 0.0705
       },
       "spindle": {
-        "x": 0.4907,
+        "x": 0.504,
         "y": 0.4481
       },
       "armBase": {
@@ -307,18 +308,18 @@
       "poolR": 0.1108
     },
     "full": {
-      "poolX": 0.112,
-      "poolY": 0.4603,
+      "poolX": 0.155,
+      "poolY": 0.4498,
       "poolR": 0.1222
     },
     "close": {
-      "poolX": 0.0204,
-      "poolY": 0.3821,
+      "poolX": 0.0,
+      "poolY": 0.3772,
       "poolR": 0.08
     },
     "table": {
-      "poolX": 0.4731,
-      "poolY": 0.2218,
+      "poolX": 0.475,
+      "poolY": 0.2076,
       "poolR": 0.1009
     },
     "lounge": {
@@ -348,8 +349,8 @@
     "wall": {
       "phone": {
         "top": 0.18,
-        "bottom": 0.66,
-        "ledgeY": 0.75
+        "bottom": 0.699,
+        "ledgeY": 0.789
       },
       "unfolded": {
         "top": 0.1,

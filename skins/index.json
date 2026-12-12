@@ -34,8 +34,8 @@
     },
     {
       "id": "studio",
-      "name": "Studio",
-      "tagline": "Brushed steel, faders and quiet focus",
+      "name": "Studio Noir",
+      "tagline": "Midnight in the recording room",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
@@ -62,12 +62,12 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2881186
+      "sizeBytes": 3272877
     },
     {
       "id": "gramophone",
-      "name": "Vintage Gramophone",
-      "tagline": "Brass, mahogany and shellac",
+      "name": "Gramophone Salon",
+      "tagline": "Emerald velvet, a brass horn and lamplight",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
@@ -94,7 +94,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3786523
+      "sizeBytes": 4339299
     },
     {
       "id": "salon",
@@ -128,8 +128,8 @@
     },
     {
       "id": "kissa",
-      "name": "Kissa",
-      "tagline": "A Tokyo listening bar after rain",
+      "name": "Kissa at Midnight",
+      "tagline": "A Tokyo listening bar, rain on the window",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
@@ -154,12 +154,12 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2660469
+      "sizeBytes": 3444416
     },
     {
       "id": "study",
-      "name": "The Study",
-      "tagline": "Leather, mahogany and a green lamp",
+      "name": "Library at Midnight",
+      "tagline": "Ebony, navy velvet and a green lamp",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
@@ -184,7 +184,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3511949
+      "sizeBytes": 3499560
     },
     {
       "id": "noir",

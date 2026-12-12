@@ -1,0 +1,225 @@
+{
+  "version": 2,
+  "plate": {
+    "w": 1080,
+    "h": 2340
+  },
+  "colors": {
+    "title": "#E9D3A0",
+    "tap": "#CDAE6E",
+    "gold": "#D9B26A",
+    "dashOff": "#8C8C8C",
+    "ink": "#2A1C0C",
+    "cream": "#F2E6C8"
+  },
+  "intro": {
+    "dashes": {
+      "y": 0.052,
+      "x0": 0.24,
+      "x1": 0.755,
+      "gap": 0.028,
+      "stroke": 0.0035
+    },
+    "title": {
+      "x": 0.5,
+      "y": 0.186,
+      "width": 0.88,
+      "size": 0.0732,
+      "tracking": 0.28,
+      "fit": true
+    },
+    "whisper": {
+      "x": 0.5,
+      "y": 0.222,
+      "size": 0.036
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.922,
+      "size": 0.046
+    },
+    "lamp": {
+      "x": 0.455,
+      "y": 0.214,
+      "radius": 0.42,
+      "glow": 0.22
+    },
+    "beam": {
+      "top": 0.25,
+      "bottom": 0.46,
+      "halfTop": 0.18,
+      "halfBottom": 0.3,
+      "count": 46
+    },
+    "pushIn": 0.025
+  },
+  "hours": {
+    "dashes": {
+      "y": 0.058,
+      "x0": 0.25,
+      "x1": 0.74,
+      "gap": 0.028,
+      "stroke": 0.0035
+    },
+    "title": {
+      "x": 0.5,
+      "y": 0.131,
+      "width": 0.8,
+      "size": 0.06,
+      "tracking": 0.28,
+      "fit": true
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.925,
+      "size": 0.046
+    },
+    "groove": {
+      "cx": 0.0816,
+      "cy": 0.2008,
+      "radius": 0.9728,
+      "angle": 68.0,
+      "span": 80.0,
+      "size": 0.1,
+      "reveal": 1.2
+    }
+  },
+  "album": {
+    "dashes": {
+      "y": 0.058,
+      "x0": 0.22,
+      "x1": 0.78,
+      "gap": 0.028,
+      "stroke": 0.0035
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.925,
+      "size": 0.046
+    },
+    "slots": [
+      {
+        "text": "RECORD {ofWhat}",
+        "x": 0.5,
+        "y": 0.131,
+        "size": 0.05,
+        "width": 0.8,
+        "font": "caps",
+        "color": "#E9D3A0",
+        "tracking": 0.28
+      },
+      {
+        "text": "{album}",
+        "x": 0.5,
+        "y": 0.8,
+        "size": 0.075,
+        "width": 0.86,
+        "font": "serif",
+        "color": "#E9D3A0"
+      },
+      {
+        "text": "{albumArtist} \u00b7 {albumPlays}",
+        "x": 0.5,
+        "y": 0.84,
+        "size": 0.045,
+        "width": 0.86,
+        "font": "italic",
+        "color": "#CDAE6E"
+      }
+    ]
+  },
+  "clock": {
+    "dashes": {
+      "y": 0.058,
+      "x0": 0.22,
+      "x1": 0.78,
+      "gap": 0.028,
+      "stroke": 0.0035
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.925,
+      "size": 0.046
+    },
+    "slots": [
+      {
+        "text": "WHEN YOU LISTEN",
+        "x": 0.5,
+        "y": 0.131,
+        "size": 0.05,
+        "width": 0.8,
+        "font": "caps",
+        "color": "#E9D3A0",
+        "tracking": 0.28
+      },
+      {
+        "text": "{listener}",
+        "x": 0.5,
+        "y": 0.8,
+        "size": 0.07,
+        "width": 0.86,
+        "font": "italic",
+        "color": "#E9D3A0"
+      },
+      {
+        "text": "{mood}",
+        "x": 0.5,
+        "y": 0.84,
+        "size": 0.04,
+        "width": 0.86,
+        "font": "italic",
+        "color": "#CDAE6E"
+      }
+    ]
+  },
+  "print": {
+    "dashes": {
+      "y": 0.061,
+      "x0": 0.19,
+      "x1": 0.8,
+      "gap": 0.031,
+      "stroke": 0.0035
+    },
+    "label": {
+      "cx": 0.5023,
+      "cy": 0.5083,
+      "radius": 0.435,
+      "hole": 0.068,
+      "gapTop": 0.09,
+      "gapBottom": 0.14,
+      "innerTop": 0.8,
+      "innerBottom": 0.93,
+      "inkAlpha": 0.88
+    },
+    "rim": {
+      "radius": 0.87,
+      "from": 200.0,
+      "to": 340.0,
+      "size": 0.062,
+      "tracking": 0.25
+    },
+    "sizes": {
+      "title": 0.082,
+      "pressed": 0.098,
+      "side": 0.066,
+      "song": 0.07,
+      "hours": 0.088,
+      "stat": 0.066,
+      "listener": 0.06
+    },
+    "buttons": {
+      "y": 0.915,
+      "x1": 0.33,
+      "x2": 0.67,
+      "w": 0.294,
+      "h": 0.092,
+      "text": 0.05,
+      "stroke": 1.5
+    },
+    "share": {
+      "cx": 0.5023,
+      "cy": 0.5083,
+      "size": 1.0
+    }
+  }
+}

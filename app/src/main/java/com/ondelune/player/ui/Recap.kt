@@ -237,6 +237,16 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
     }
     val goFn = rememberUpdatedState<(Int) -> Unit>({ dir -> go(dir) })
 
+    // v0.9.6 RC1: the concept's art plates, when installed (RecapPlates.kt); otherwise the v0.9.5 scenes below.
+    if (RecapPlates.present(context) && (d == null || !d.empty)) {
+        PlateRecapFlow(
+            state, d, period, demo, reduce, clockFn,
+            onPeriod = { period = it },
+            onDemo = { demo = !demo },
+        )
+        return
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -1208,7 +1218,7 @@ private fun FinalScene(state: AppState, d: RecapData, enter: () -> Float) {
 
 /** v0.9.5 T6: the final print (GoldPressingPrint) with Save image and Share; the image is the square print. */
 @Composable
-private fun PressFinalScene(state: AppState, d: RecapData, enter: () -> Float) {
+internal fun PressFinalScene(state: AppState, d: RecapData, enter: () -> Float) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val layer = rememberGraphicsLayer()

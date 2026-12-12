@@ -217,6 +217,17 @@ private fun ShareChoice(title: String, sub: String, text: Color, dim: Color, onC
 }
 
 /** The work behind [RecapShareSheet]: bitmaps, files, the share intent and the video press. */
+/** v0.9.6 RC1: the looping video's turning ring (fractions of the square print's side); the plate print sets its own. */
+internal object PrintRing {
+    @Volatile var record = 0.47f
+    @Volatile var label = 0.47f * 0.64f
+
+    fun reset() {
+        record = 0.47f
+        label = 0.47f * 0.64f
+    }
+}
+
 object RecapShare {
     const val SIDE = 1080
     private const val FPS = 30
@@ -448,8 +459,8 @@ object RecapShare {
     private class Turntable(private val print: Bitmap, side: Int) {
         private val s = side.toFloat()
         private val c = s / 2f
-        private val recR = s * 0.47f
-        private val labR = recR * 0.64f
+        private val recR = s * PrintRing.record
+        private val labR = s * PrintRing.label
         private val dst = RectF(0f, 0f, s, s)
         private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val ring = Path().apply {

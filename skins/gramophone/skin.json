@@ -1,7 +1,7 @@
 {
   "id": "gramophone",
-  "name": "Gramophone",
-  "version": 5,
+  "name": "Gramophone Salon",
+  "version": 6,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -81,12 +81,12 @@
     }
   },
   "palette": {
-    "accent": "#D9A84E",
-    "accentBright": "#FFE3A0",
-    "text": "#FFEFD6",
-    "textDim": "#C9A57A",
-    "background": "#1A0B05",
-    "glow": "#FF9E4A",
+    "accent": "#C99141",
+    "accentBright": "#F1B249",
+    "text": "#FDF9DC",
+    "textDim": "#C5B795",
+    "background": "#0B1009",
+    "glow": "#FFD278",
     "shadow": "#000000"
   },
   "fonts": {
@@ -111,14 +111,14 @@
       "imageW": 1080,
       "imageH": 1560,
       "platter": {
-        "cx": 0.4903,
-        "cy": 0.4679,
-        "rx": 0.2477,
-        "ry": 0.0679
+        "cx": 0.4954,
+        "cy": 0.4637,
+        "rx": 0.2463,
+        "ry": 0.0672
       },
       "spindle": {
-        "x": 0.4907,
-        "y": 0.4628
+        "x": 0.5009,
+        "y": 0.4583
       },
       "armBase": {
         "x": 0.7,
@@ -162,14 +162,14 @@
       "imageW": 1080,
       "imageH": 1560,
       "platter": {
-        "cx": 0.1815,
-        "cy": 0.5506,
+        "cx": 0.1795,
+        "cy": 0.5446,
         "rx": 0.5519,
-        "ry": 0.1532
+        "ry": 0.151
       },
       "spindle": {
-        "x": 0.1815,
-        "y": 0.5237
+        "x": 0.1857,
+        "y": 0.516
       },
       "armBase": {
         "x": 0.7361,
@@ -213,13 +213,13 @@
       "imageW": 1080,
       "imageH": 1560,
       "platter": {
-        "cx": 0.6076,
-        "cy": 0.5182,
-        "r": 0.221
+        "cx": 0.6026,
+        "cy": 0.5227,
+        "r": 0.225
       },
       "sleeve": {
         "cx": 0.2769,
-        "cy": 0.5182,
+        "cy": 0.5227,
         "size": 0.51,
         "rotDeg": 8
       },
@@ -268,14 +268,14 @@
       "imageW": 1080,
       "imageH": 1560,
       "platter": {
-        "cx": 0.5701,
-        "cy": 0.544,
-        "rx": 0.2758,
-        "ry": 0.0709
+        "cx": 0.5752,
+        "cy": 0.5353,
+        "rx": 0.279,
+        "ry": 0.0693
       },
       "spindle": {
-        "x": 0.5633,
-        "y": 0.5327
+        "x": 0.5734,
+        "y": 0.5238
       },
       "armBase": {
         "x": 0.868,
@@ -313,23 +313,23 @@
   },
   "night": {
     "unfolded": {
-      "poolX": 0.1013,
-      "poolY": 0.5136,
+      "poolX": 0.09,
+      "poolY": 0.495,
       "poolR": 0.0885
     },
     "full": {
-      "poolX": 0.125,
-      "poolY": 0.509,
+      "poolX": 0.095,
+      "poolY": 0.5121,
       "poolR": 0.0958
     },
     "close": {
-      "poolX": 0.0204,
-      "poolY": 0.359,
+      "poolX": 0.025,
+      "poolY": 0.3529,
       "poolR": 0.08
     },
     "table": {
-      "poolX": 0.4657,
-      "poolY": 0.216,
+      "poolX": 0.51,
+      "poolY": 0.1834,
       "poolR": 0.087
     },
     "lounge": {
@@ -369,5 +369,6 @@
       }
     },
     "ink": "#FFE3A0"
-  }
+  },
+  "tagline": "Emerald velvet, a brass horn and lamplight"
 }

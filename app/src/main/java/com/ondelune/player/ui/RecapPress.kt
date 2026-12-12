@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -854,6 +855,12 @@ private class Placed(val layout: TextLayoutResult?, val x: Float, val y: Float, 
  */
 @Composable
 fun GoldPressingPrint(data: RecapData, modifier: Modifier = Modifier) {
+    // v0.9.6 RC1: with the print plate installed, the square crop of the plate plus the same label text.
+    if (RecapPlates.has(LocalContext.current, RecapPlates.PRINT)) {
+        PlatePrintSquare(data, modifier)
+        return
+    }
+    SideEffect { PrintRing.reset() }
     val type = rememberPressType()
     val measurer = rememberTextMeasurer()
     val name = data.name.ifBlank { "Ansh" }

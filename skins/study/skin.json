@@ -1,8 +1,8 @@
 {
   "id": "study",
-  "name": "The Study",
-  "tagline": "Leather, mahogany and a green lamp",
-  "version": 5,
+  "name": "Library at Midnight",
+  "tagline": "Ebony, navy velvet and a green lamp",
+  "version": 6,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -78,16 +78,16 @@
     }
   },
   "palette": {
-    "accent": "#C49A52",
-    "accentBright": "#E2BE7A",
-    "text": "#EEDFC8",
-    "textDim": "#B49C82",
-    "background": "#140A08",
-    "glow": "#FFC879",
+    "accent": "#CB9647",
+    "accentBright": "#F0B854",
+    "text": "#FDF7DC",
+    "textDim": "#C4B497",
+    "background": "#0D1120",
+    "glow": "#FFE98C",
     "shadow": "#000000",
-    "panelText": "#EEDFC8",
-    "panelTextDim": "#AA947C",
-    "panelAccent": "#CFA65E"
+    "panelText": "#FDF7DC",
+    "panelTextDim": "#B8AA8E",
+    "panelAccent": "#DAA44C"
   },
   "fonts": {
     "display": "PlayfairDisplay.ttf",
@@ -117,8 +117,8 @@
         "ry": 0.075
       },
       "spindle": {
-        "x": 0.467,
-        "y": 0.468
+        "x": 0.48,
+        "y": 0.466
       },
       "armBase": {
         "x": 0.8,
@@ -164,8 +164,8 @@
         "ry": 0.1665
       },
       "spindle": {
-        "x": 0.172,
-        "y": 0.523
+        "x": 0.179,
+        "y": 0.518
       },
       "armBase": {
         "x": 0.695,
@@ -266,8 +266,8 @@
         "ry": 0.0766
       },
       "spindle": {
-        "x": 0.4957,
-        "y": 0.517
+        "x": 0.503,
+        "y": 0.512
       },
       "armBase": {
         "x": 0.867,
@@ -310,18 +310,18 @@
       "poolR": 0.0869
     },
     "full": {
-      "poolX": 0.1509,
-      "poolY": 0.4981,
+      "poolX": 0.135,
+      "poolY": 0.4637,
       "poolR": 0.106
     },
     "close": {
-      "poolX": 0.5528,
-      "poolY": 0.7436,
+      "poolX": 0.55,
+      "poolY": 0.7336,
       "poolR": 0.0847
     },
     "table": {
-      "poolX": 0.4815,
-      "poolY": 0.2263,
+      "poolX": 0.505,
+      "poolY": 0.2353,
       "poolR": 0.112
     },
     "lounge": {

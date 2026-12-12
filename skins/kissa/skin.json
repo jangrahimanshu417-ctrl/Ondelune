@@ -1,7 +1,7 @@
 {
   "id": "kissa",
-  "name": "Kissa",
-  "version": 5,
+  "name": "Kissa at Midnight",
+  "version": 6,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -77,16 +77,16 @@
     }
   },
   "palette": {
-    "accent": "#C8894A",
-    "accentBright": "#E6AD6C",
-    "text": "#EADBC4",
-    "textDim": "#B09A80",
-    "background": "#120C08",
-    "glow": "#FFB46A",
+    "accent": "#CE8E3F",
+    "accentBright": "#FAC05D",
+    "text": "#FDF9DC",
+    "textDim": "#BFB4AB",
+    "background": "#100E0E",
+    "glow": "#FFE68C",
     "shadow": "#000000",
-    "panelText": "#EADBC4",
-    "panelTextDim": "#A8927A",
-    "panelAccent": "#D49A5C"
+    "panelText": "#FDF9DC",
+    "panelTextDim": "#B4AAA1",
+    "panelAccent": "#E0A24B"
   },
   "fonts": {
     "display": "CormorantGaramond.ttf",
@@ -176,7 +176,7 @@
       },
       "lamp": {
         "x": 0.0528,
-        "y": 0.2429,
+        "y": 0.2272,
         "r": 0.2
       },
       "recordBox": {
@@ -300,13 +300,13 @@
   },
   "night": {
     "unfolded": {
-      "poolX": 0.126,
-      "poolY": 0.4234,
+      "poolX": 0.075,
+      "poolY": 0.4,
       "poolR": 0.1165
     },
     "full": {
-      "poolX": 0.1333,
-      "poolY": 0.4224,
+      "poolX": 0.125,
+      "poolY": 0.4256,
       "poolR": 0.1664
     },
     "close": {
@@ -315,8 +315,8 @@
       "poolR": 0.22
     },
     "table": {
-      "poolX": 0.4944,
-      "poolY": 0.2186,
+      "poolX": 0.51,
+      "poolY": 0.1972,
       "poolR": 0.1458
     },
     "lounge": {
@@ -347,7 +347,7 @@
       "phone": {
         "top": 0.18,
         "bottom": 0.66,
-        "ledgeY": 0.75
+        "ledgeY": 0.781
       },
       "unfolded": {
         "top": 0.1,
@@ -356,5 +356,6 @@
       }
     },
     "ink": "#E6AD6C"
-  }
+  },
+  "tagline": "A Tokyo listening bar, rain on the window"
 }
