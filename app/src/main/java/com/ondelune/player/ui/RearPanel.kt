@@ -498,7 +498,7 @@ private fun CareSection(state: AppState) {
     ListeningHistoryCare(state) // v0.9 B: your name, the Year, clear the listening history
     CrashLogCare(state) // v0.9.5 T5: local-only crash log (view, copy, clear)
     SettingGroup("Once more") {
-        SettingRow(RowIcon.REPLAY, "Replay intro", "The dust cover and the gesture hints, once more") {
+        SettingRow(RowIcon.REPLAY, "Replay intro", "The pressing room and the gesture hints, once more") {
             GoldButton("Replay") {
                 Store.resetCoach()
                 Prefs.introSeen = false
@@ -513,7 +513,7 @@ private fun CareSection(state: AppState) {
             }
         }
     }
-    FrameMeterCare(state) // v0.9.5 T1: hidden workshop (long-press the quiet strip)
+    FrameMeterCare(state) // v0.9.5 T1 workshop; v0.9.8: always visible (Frame meter + Frame report)
     SettingGroup("About") {
         SettingRow(RowIcon.INFO, "Ondelune", "Version $version · music by moonlight") { StatusWord("OL-7") }
         Column(Modifier.padding(start = 38.dp, top = 2.dp, bottom = 8.dp)) {

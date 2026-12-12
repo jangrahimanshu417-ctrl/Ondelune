@@ -62,6 +62,13 @@ import kotlinx.coroutines.launch
 /** First-launch cinematic: the smoked dust cover lifts away from the deck. Tap to skip. */
 @Composable
 fun IntroOverlay(onDone: () -> Unit) {
+    // v1.0.0: the Year's pressing room (press, steam, the glowing record) when its pictures are in the app.
+    val ctx = LocalContext.current
+    val press = remember { runCatching { pressIntroAvailable(ctx) }.getOrDefault(false) }
+    if (press) {
+        PressIntro(onDone)
+        return
+    }
     val skin = LocalSkin.current
     val lift = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }

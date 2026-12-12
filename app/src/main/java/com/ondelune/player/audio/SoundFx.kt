@@ -61,6 +61,36 @@ object SoundFx {
         p.play(id, v, v, 1, 0, rate.coerceIn(0.5f, 2f))
     }
 
+    // v1.0.0: the Recap press's thunk and steam hiss (res/raw recap_press_thunk / recap_steam_hiss).
+    private var thunkId = 0
+    private var hissId = 0
+
+    @SuppressLint("DiscouragedApi")
+    fun loadRecap(context: Context) {
+        init(context)
+        val p = pool ?: return
+        val res = context.resources
+        val pkg = context.packageName
+        if (thunkId == 0) {
+            val r = res.getIdentifier("recap_press_thunk", "raw", pkg)
+            if (r != 0) thunkId = p.load(context, r, 1)
+        }
+        if (hissId == 0) {
+            val r = res.getIdentifier("recap_steam_hiss", "raw", pkg)
+            if (r != 0) hissId = p.load(context, r, 1)
+        }
+    }
+
+    /** The press landing: a deep thunk and the steam's hiss, at the UI sound volume (never during Direct). */
+    fun playPress() {
+        if (!Prefs.sounds) return
+        if (directActive()) return
+        val p = pool ?: return
+        val v = (Prefs.soundVolume * 2.2f).coerceIn(0.35f, 1f)
+        if (thunkId != 0) p.play(thunkId, v, v, 2, 0, 1f)
+        if (hissId != 0) p.play(hissId, v * 0.55f, v * 0.55f, 1, 0, 1f)
+    }
+
     /** While Direct owns (or is about to own) the DAC, UI sounds never play anywhere. */
     private fun directActive(): Boolean = AudioBus.path.value == OutputPath.DIRECT || DirectEngine.isOpen
 

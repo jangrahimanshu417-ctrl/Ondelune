@@ -105,6 +105,9 @@ import kotlin.math.sin
 /** Whether The Ondelune Year is open (Settings › Library, or Settings › Care). */
 object RecapUi {
     var open by mutableStateOf(false)
+
+    /** v1.0.0: the print scene asks for the tilt sensor (its velvet light follows the phone). */
+    var wantsTilt by mutableStateOf(false)
 }
 
 private val GOLD = Color(0xFFD9B26A)

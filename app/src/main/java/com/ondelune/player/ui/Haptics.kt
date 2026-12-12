@@ -76,4 +76,25 @@ object Haptics {
             v.vibrate(effect, touch)
         }
     }
+
+    /** v1.0.0: the Recap press landing: a heavy thud, then a softer settle (a heavy click where primitives are missing). */
+    fun pressThud(context: Context) {
+        if (!com.ondelune.player.Prefs.haptics) return
+        val v = vib(context) ?: return
+        if (!runCatching { v.hasVibrator() }.getOrDefault(false)) return
+        runCatching {
+            val thud = VibrationEffect.Composition.PRIMITIVE_THUD
+            val low = VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+            val effect: VibrationEffect = if (primitiveSupported(v, thud) && primitiveSupported(v, low)) {
+                VibrationEffect.startComposition()
+                    .addPrimitive(thud, 1f)
+                    .addPrimitive(low, 0.7f, 70)
+                    .addPrimitive(low, 0.35f, 90)
+                    .compose()
+            } else {
+                VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+            }
+            v.vibrate(effect, touch)
+        }
+    }
 }

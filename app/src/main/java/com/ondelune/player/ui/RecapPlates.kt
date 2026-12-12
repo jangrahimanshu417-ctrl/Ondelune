@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +59,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -81,6 +86,8 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -161,7 +168,56 @@ internal class IntroCfg(
     val halfBottom: Float,
     val dust: Int,
     val pushIn: Float,
+    val press: PressCfg? = null, // v1.0.0
 )
+
+/** v1.0.0: the press scene's moving parts (plates.json "intro.press"); x as fractions of plate width, y of height. */
+internal class PressCfg(
+    val patchX: Float, val patchY: Float, val patchW: Float, val patchH: Float,
+    val headX: Float, val headY: Float, val headW: Float, val headH: Float,
+    val drop: Float,
+    val glowCx: Float, val glowCy: Float, val glowRx: Float, val glowRy: Float,
+    val steamY: Float, val steamXl: Float, val steamXr: Float,
+    val start: Float, val fall: Float, val hold: Float, val lift: Float,
+) {
+    val impact: Float get() = start + fall
+    val liftAt: Float get() = start + fall + hold
+
+    /** How far the head has come down (0 = at rest, 1 = on the record) at [e] seconds into the scene. */
+    fun down(e: Float): Float {
+        if (e <= start) return 0f
+        if (e < impact) {
+            val p = (e - start) / fall
+            return p * p * p // gathering weight
+        }
+        val q = e - impact
+        if (q < 0.35f) return 1f - 0.05f * abs(sin(q * 26f)) * exp(-q * 11f) // a small bounce on the stops
+        if (e < liftAt) return 1f
+        val p = ((e - liftAt) / lift).coerceIn(0f, 1f)
+        return 1f - p * p * (3f - 2f * p)
+    }
+
+    companion object {
+        fun from(o: JSONObject?): PressCfg? {
+            if (o == null) return null
+            val pa = o.obj("patch")
+            val he = o.obj("head")
+            val gl = o.obj("glow")
+            val st = o.obj("steam")
+            val ti = o.obj("timing")
+            if (pa == null || he == null) return null
+            return PressCfg(
+                pa.num("x", 0.013f), pa.num("y", 0.386f), pa.num("w", 0.966f), pa.num("h", 0.288f),
+                he.num("x", 0.053f), he.num("y", 0.415f), he.num("w", 0.884f), he.num("h", 0.207f),
+                o.num("drop", 0.045f).coerceIn(0f, 0.2f),
+                gl.num("cx", 0.5f), gl.num("cy", 0.689f), gl.num("rx", 0.46f), gl.num("ry", 0.06f),
+                st.num("y", 0.62f), st.num("xl", 0.075f), st.num("xr", 0.925f),
+                ti.num("start", 0.9f).coerceIn(0f, 5f), ti.num("fall", 0.62f).coerceIn(0.1f, 3f),
+                ti.num("hold", 1.15f).coerceIn(0f, 5f), ti.num("lift", 1.5f).coerceIn(0.2f, 5f),
+            )
+        }
+    }
+}
 
 internal class HoursCfg(
     val dashes: PDash,
@@ -300,6 +356,7 @@ internal class PlateConfig(
                 beam.num("top", 0.25f), beam.num("bottom", 0.46f), beam.num("halfTop", 0.18f), beam.num("halfBottom", 0.30f),
                 beam.num("count", 46f).toInt().coerceIn(0, 200),
                 i.num("pushIn", 0.025f),
+                runCatching { PressCfg.from(i.obj("press")) }.getOrNull(),
             )
 
             val h = root.obj("hours")
@@ -779,12 +836,39 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
         return true
     }
 
-    fun draw(canvas: Canvas, cx: Float, cy: Float) {
+    /** [reveal] 0..1 (v1.0.0): the rim first, then the lines top to bottom, each fading in over its slot. */
+    fun draw(canvas: Canvas, cx: Float, cy: Float, reveal: Float = 1f) {
         canvas.save()
         canvas.translate(cx, cy)
-        canvas.drawTextOnPath(rimText, rimPath, rimOffset, 0f, rimPaint)
-        for (i in texts.indices) canvas.drawText(texts[i], xs[i], ys[i], ps[i])
-        if (!ruleY.isNaN()) canvas.drawLine(-ruleW / 2f, ruleY, ruleW / 2f, ruleY, rulePaint)
+        if (reveal >= 1f) {
+            canvas.drawTextOnPath(rimText, rimPath, rimOffset, 0f, rimPaint)
+            for (i in texts.indices) canvas.drawText(texts[i], xs[i], ys[i], ps[i])
+            if (!ruleY.isNaN()) canvas.drawLine(-ruleW / 2f, ruleY, ruleW / 2f, ruleY, rulePaint)
+        } else {
+            val n = texts.size + 2
+            val pos = reveal * n
+            fun a(i: Int): Float = (pos - i).coerceIn(0f, 1f)
+            val rimA = rimPaint.alpha
+            rimPaint.alpha = (rimA * a(0)).roundToInt()
+            if (rimPaint.alpha > 0) canvas.drawTextOnPath(rimText, rimPath, rimOffset, 0f, rimPaint)
+            rimPaint.alpha = rimA
+            for (i in texts.indices) {
+                val f = a(i + 1)
+                if (f <= 0f) continue
+                val p = ps[i]
+                val base = p.alpha
+                p.alpha = (base * f).roundToInt()
+                canvas.drawText(texts[i], xs[i], ys[i] + (1f - f) * r * 0.02f, p)
+                p.alpha = base
+            }
+            val fr = a(n - 1)
+            if (!ruleY.isNaN() && fr > 0f) {
+                val base = rulePaint.alpha
+                rulePaint.alpha = (base * fr).roundToInt()
+                canvas.drawLine(-ruleW / 2f * fr, ruleY, ruleW / 2f * fr, ruleY, rulePaint)
+                rulePaint.alpha = base
+            }
+        }
         canvas.restore()
     }
 }
@@ -1143,7 +1227,7 @@ internal fun PlateRecapFlow(
                                 period.label, { whisper.value }, demo, elapsed, clock, pos, n,
                             )
                             RecapPlates.HOURS -> HoursPlate(img, rect, sw, sh, cfg, fonts, d, elapsed, pos, n)
-                            RecapPlates.PRINT -> PrintPlate(state, img, rect, sw, sh, cfg, fonts, d, pos, n)
+                            RecapPlates.PRINT -> PrintPlate(state, img, rect, sw, sh, cfg, fonts, d, pos, n, elapsed)
                             else -> SlotsPlate(img, rect, sw, sh, cfg, fonts, k, d, pos, n)
                         }
                     }
@@ -1217,11 +1301,40 @@ private fun IntroPlate(
     n: Int,
 ) {
     val ic = cfg.intro
-    PlateImage(
-        img, rect, sw, sh,
-        zoom = { 1f + ic.pushIn * ease(elapsed() / 9f) },
-        pivot = Offset(rect.x(0.5f), rect.y(0.58f)),
-    )
+    val pc = ic.press
+    val context = LocalContext.current
+    val zoomF: () -> Float = { 1f + ic.pushIn * ease(elapsed() / 9f) }
+    val pivotP = Offset(rect.x(0.5f), rect.y(0.58f))
+    // v1.0.0: the press comes down: the room shakes a touch on the landing.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val q = if (pc == null) -1f else elapsed() - pc.impact
+                if (q in 0f..0.45f) {
+                    val amp = rect.width * 0.006f * exp(-q * 9f)
+                    translationX = amp * sin(q * 95f)
+                    translationY = amp * 0.7f * sin(q * 120f + 1f)
+                } else {
+                    translationX = 0f
+                    translationY = 0f
+                }
+            },
+    ) {
+        PlateImage(img, rect, sw, sh, zoom = zoomF, pivot = pivotP)
+        if (pc != null) PressLayer(pc, rect, sw, sh, zoomF, pivotP, elapsed)
+    }
+    if (pc != null) {
+        // The landing's thunk, hiss and thud, once, only when the scene really plays (not with reduced motion).
+        LaunchedEffect(Unit) {
+            runCatching { com.ondelune.player.audio.SoundFx.loadRecap(context) }
+            while (elapsed() < pc.impact) withFrameNanos { }
+            if (elapsed() < pc.impact + 0.3f) {
+                Haptics.pressThud(context)
+                com.ondelune.player.audio.SoundFx.playPress()
+            }
+        }
+    }
     Spacer(
         Modifier.fillMaxSize().drawWithCache {
             val lamp = Offset(rect.x(ic.lampX), rect.y(ic.lampY))
@@ -1271,7 +1384,7 @@ private fun IntroPlate(
             onDrawBehind {
                 val t = clock()
                 val breathe = 0.6f + 0.4f * sin(t * 2f * PI.toFloat() / 4.5f)
-                drawCircle(glow, lampR, lamp, alpha = (ic.glow * breathe).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                drawCircle(glow, lampR, lamp, alpha = (ic.glow * breathe * lampFlicker(pc, elapsed())).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
                 val span = bBot - bTop
                 for (i in 0 until count) {
                     var p = (seed[i] + t * speed[i]) % 1f
@@ -1294,6 +1407,143 @@ private fun IntroPlate(
                 }
             }
         },
+    )
+}
+
+/** v1.0.0: the lamp stutters when the press lands and now and then on its own (1 = steady). */
+private fun lampFlicker(pc: PressCfg?, e: Float): Float {
+    var f = 1f
+    if (pc != null) {
+        val q = e - pc.impact
+        if (q > 0f && q < 0.8f) f -= 0.6f * abs(sin(q * 41f)) * exp(-q * 3.5f)
+    }
+    val k = e % 7.3f
+    if (e > 4f && k < 0.28f) f -= 0.35f * sin(k / 0.28f * PI.toFloat()) * (if (sin(e * 53f) > 0f) 1f else 0.45f)
+    return f.coerceIn(0.2f, 1f)
+}
+
+private const val STEAM_PUFFS = 40
+
+/**
+ * v1.0.0: the press head (a cut-out of the plate) over a patch of the plate without it, so it can come down onto the
+ * record; steam bursts from both sides on the landing and drifts up through the lamp light; as the head lifts the
+ * new record glows warm. Pictures and puffs are built once; the draw allocates nothing.
+ */
+@Composable
+private fun PressLayer(pc: PressCfg, rect: PlateRect, sw: Float, sh: Float, zoom: () -> Float, pivot: Offset, elapsed: () -> Float) {
+    val context = LocalContext.current
+    val pics by produceState<Pair<ImageBitmap, ImageBitmap>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val patch = runCatching { context.assets.open("recap/press_patch.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            val head = runCatching { context.assets.open("recap/press_head.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            if (patch == null || head == null) null else patch.asImageBitmap() to head.asImageBitmap()
+        }
+    }
+    val pp = pics ?: return
+    val puff = remember {
+        val n = 64
+        val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                n / 2f, n / 2f, n / 2f,
+                intArrayOf(0xCCF1E2C6L.toInt(), 0x66E9D3AEL.toInt(), 0x00E9D3AE),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        c.drawCircle(n / 2f, n / 2f, n / 2f, paint)
+        b.asImageBitmap()
+    }
+    // Puffs: side (-1 left, 1 right, 0 under the head on the lift), delay, speed out, speed up, life, size.
+    val rnd = remember { java.util.Random(1001L) }
+    val side = remember { FloatArray(STEAM_PUFFS) { i -> if (i >= 30) 0f else if (i % 2 == 0) -1f else 1f } }
+    val delayS = remember { FloatArray(STEAM_PUFFS) { rnd.nextFloat() * 0.25f } }
+    val vOut = remember { FloatArray(STEAM_PUFFS) { 0.05f + rnd.nextFloat() * 0.16f } }
+    val vUp = remember { FloatArray(STEAM_PUFFS) { 0.015f + rnd.nextFloat() * 0.06f } }
+    val life = remember { FloatArray(STEAM_PUFFS) { 1.6f + rnd.nextFloat() * 1.5f } }
+    val size0 = remember { FloatArray(STEAM_PUFFS) { 0.03f + rnd.nextFloat() * 0.04f } }
+    val lane = remember { FloatArray(STEAM_PUFFS) { 0.2f + rnd.nextFloat() * 0.6f } }
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val z = zoom()
+                scaleX = z
+                scaleY = z
+                transformOrigin = TransformOrigin(
+                    if (sw > 0f) (pivot.x / sw).coerceIn(0f, 1f) else 0.5f,
+                    if (sh > 0f) (pivot.y / sh).coerceIn(0f, 1f) else 0.5f,
+                )
+            }
+            .drawWithCache {
+                val (patch, head) = pp
+                val patchOff = IntOffset(rect.x(pc.patchX).roundToInt(), rect.y(pc.patchY).roundToInt())
+                val patchSize = IntSize((rect.width * pc.patchW).roundToInt().coerceAtLeast(1), (rect.height * pc.patchH).roundToInt().coerceAtLeast(1))
+                val headSize = IntSize((rect.width * pc.headW).roundToInt().coerceAtLeast(1), (rect.height * pc.headH).roundToInt().coerceAtLeast(1))
+                val headX = rect.x(pc.headX).roundToInt()
+                val headY = rect.y(pc.headY)
+                val dropPx = rect.height * pc.drop
+                val gc = Offset(rect.x(pc.glowCx), rect.y(pc.glowCy))
+                val grx = max(1f, rect.s(pc.glowRx))
+                val gry = max(1f, rect.height * pc.glowRy)
+                val warm = Brush.radialGradient(listOf(Color(0xFFFFD48A), Color(0x99F2B45A), Color(0x00F2B45A)), gc, grx)
+                val hot = Brush.radialGradient(listOf(Color(0xFFFFF0C8), Color(0x00FFE0A0)), gc, grx * 0.45f)
+                val steamY0 = rect.y(pc.steamY)
+                val xl = rect.x(pc.steamXl)
+                val xr = rect.x(pc.steamXr)
+                val w = rect.width
+                onDrawBehind {
+                    val e = elapsed()
+                    val down = pc.down(e)
+                    drawImage(patch, dstOffset = patchOff, dstSize = patchSize, filterQuality = FilterQuality.Medium)
+                    // The fresh record glows as the head lifts away, then breathes softly.
+                    val g = ((e - pc.liftAt - 0.25f) / 1.3f).coerceIn(0f, 1f)
+                    if (g > 0.005f) {
+                        val glowA = g * g * (3f - 2f * g) * (0.82f + 0.18f * sin(e * 1.6f))
+                        scale(1f, gry / grx, gc) {
+                            drawCircle(warm, grx, gc, alpha = (0.55f * glowA).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                            drawCircle(hot, grx * 0.45f, gc, alpha = (0.45f * glowA).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                        }
+                    }
+                    drawImage(
+                        head,
+                        dstOffset = IntOffset(headX, (headY + dropPx * down).roundToInt()),
+                        dstSize = headSize,
+                        filterQuality = FilterQuality.Medium,
+                    )
+                    // Steam: a burst from both sides on the landing, a softer cloud from under the head on the lift.
+                    for (i in 0 until STEAM_PUFFS) {
+                        val s0 = side[i]
+                        val born = if (s0 == 0f) pc.liftAt + delayS[i] * 2f else pc.impact + delayS[i]
+                        val q = e - born
+                        if (q <= 0f || q >= life[i]) continue
+                        val k = 1.6f
+                        val spread = (1f - exp(-q * k)) / k
+                        val x: Float
+                        val y: Float
+                        if (s0 == 0f) {
+                            x = rect.x(pc.headX + pc.headW * lane[i]) + sin(q * 1.3f + i) * w * 0.02f
+                            y = steamY0 + dropPx * 0.6f - w * (0.02f + vUp[i] * 1.6f) * q
+                        } else {
+                            x = (if (s0 < 0f) xl else xr) + s0 * vOut[i] * w * spread
+                            y = steamY0 + dropPx - vUp[i] * w * spread - w * 0.035f * q * q
+                        }
+                        val r = w * (size0[i] + 0.085f * q)
+                        val fadeIn = (q / 0.08f).coerceAtMost(1f)
+                        val fadeOut = 1f - q / life[i]
+                        val a = (0.5f * fadeIn * fadeOut * fadeOut).coerceIn(0f, 1f)
+                        if (a < 0.01f) continue
+                        drawImage(
+                            puff,
+                            dstOffset = IntOffset((x - r).roundToInt(), (y - r).roundToInt()),
+                            dstSize = IntSize((r * 2f).roundToInt().coerceAtLeast(1), (r * 2f).roundToInt().coerceAtLeast(1)),
+                            alpha = a,
+                            blendMode = BlendMode.Screen,
+                        )
+                    }
+                }
+            },
     )
 }
 
@@ -1566,6 +1816,7 @@ private fun PrintPlate(
     d: RecapData?,
     pos: Int,
     n: Int,
+    elapsed: () -> Float = { 100f },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1575,6 +1826,12 @@ private fun PrintPlate(
     var shareOpen by remember { mutableStateOf(false) }
 
     PlateImage(img, rect, sw, sh, zoom = { 1f }, pivot = Offset(sw / 2f, sh / 2f))
+    // v1.0.0: the velvet's light follows the phone's tilt while this scene shows.
+    DisposableEffect(Unit) {
+        RecapUi.wantsTilt = true
+        onDispose { RecapUi.wantsTilt = false }
+    }
+    val motion = state.motion
     Spacer(
         Modifier
             .fillMaxSize()
@@ -1583,9 +1840,46 @@ private fun PrintPlate(
                 val label = if (d == null) null else PrintLabel(d, cfg, fonts, rect.s(pc.radius))
                 val lx = rect.x(pc.cx)
                 val ly = rect.y(pc.cy)
+                val lr = rect.s(pc.radius)
+                val lc = Offset(lx, ly)
+                val clipCircle = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(lc, lr * 0.985f)) }
+                val velvetR = max(sw, sh) * 0.42f
+                val velvet = Brush.radialGradient(listOf(Color(0x5C6F8DD8), Color(0x226F8DD8), Color(0x006F8DD8)), Offset.Zero, velvetR)
+                val bandW = lr * 0.55f
+                val foil = Brush.linearGradient(
+                    listOf(Color(0x00FFF4D2), Color(0x55FFF4D2), Color(0xAAFFFBEA), Color(0x55FFF4D2), Color(0x00FFF4D2)),
+                    Offset(-bandW, -bandW * 0.35f),
+                    Offset(bandW, bandW * 0.35f),
+                )
                 onDrawBehind {
+                    val e = elapsed()
+                    // Velvet light: a soft cool sheen drifting across the cloth with the tilt (and a slow idle drift).
+                    val tx = motion.tiltX + 0.18f * sin(e * 0.21f)
+                    val ty = motion.tiltY + 0.12f * cos(e * 0.17f)
+                    val vc = Offset(sw * (0.5f + 0.38f * tx.coerceIn(-1f, 1f)), sh * (0.42f + 0.3f * ty.coerceIn(-1f, 1f)))
+                    translate(vc.x, vc.y) { drawCircle(velvet, velvetR, Offset.Zero, blendMode = BlendMode.Screen) }
                     drawDashes(rect, pc.dashes, n, n - 1, cfg.gold, cfg.dashOff)
-                    if (label != null) drawIntoCanvas { c -> label.draw(c.nativeCanvas, lx, ly) }
+                    // The label's lines appear one after another, then a slow gold shine sweeps across the foil
+                    // (again every 9 s), leaning with the tilt.
+                    val reveal = ((e - 0.35f) / 1.6f).coerceIn(0f, 1f)
+                    if (label != null) drawIntoCanvas { c -> label.draw(c.nativeCanvas, lx, ly, reveal) }
+                    val k = e - 1.4f
+                    if (k > 0f) {
+                        val cyc = k % 9f
+                        if (cyc < 1.8f) {
+                            val p = cyc / 1.8f
+                            val sx = lx + (p * 2.6f - 1.3f) * lr + motion.tiltX * lr * 0.15f
+                            val sy = ly + (p * 1.2f - 0.6f) * lr
+                            val a = sin(p * PI.toFloat()) * (if (k < 1.8f) 1f else 0.6f)
+                            clipPath(clipCircle) {
+                                translate(sx, sy) {
+                                    rotate(-28f, Offset.Zero) {
+                                        drawRect(foil, Offset(-bandW, -lr * 2.2f), androidx.compose.ui.geometry.Size(bandW * 2f, lr * 4.4f), alpha = a.coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
     )
@@ -1782,4 +2076,149 @@ internal fun PlatePrintSquare(data: RecapData, modifier: Modifier) {
             }
         },
     )
+}
+
+// ---------------------------------------------------------------- v1.0.0: the first-launch entry
+
+/** True when the press scene's pictures are in the app (the first-launch entry then uses it). */
+internal fun pressIntroAvailable(context: Context): Boolean =
+    RecapPlates.has(context, RecapPlates.INTRO) && RecapPlates.config(context).intro.press != null
+
+/**
+ * The first-launch entry (v1.0.0): the Year's pressing room. The press comes down with weight, steam bursts, it
+ * lifts on a warm, glowing record and "Ondelune · music by moonlight" settles in under the lamp; then it fades into
+ * the app. A tap skips it.
+ */
+@Composable
+internal fun PressIntro(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val reduce = rememberReduceMotion()
+    val cfg = remember { RecapPlates.config(context) }
+    val fonts = remember { RecapPlates.fonts(context) }
+    val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    val wideScreen = conf.screenWidthDp > conf.screenHeightDp * 0.75f
+    val pics by produceState<Pair<ImageBitmap?, ImageBitmap?>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val h = RecapPlates.targetHeight(context)
+            val tall = RecapPlates.bitmap(context, RecapPlates.INTRO, h)?.asImageBitmap()
+            val wide = if (wideScreen) RecapPlates.wideBitmap(context, RecapPlates.INTRO, h)?.asImageBitmap() else null
+            tall to wide
+        }
+    }
+    DisposableEffect(Unit) { onDispose { RecapPlates.release() } }
+    val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val fade = remember { Animatable(0f) }
+    var skip by remember { mutableStateOf(false) }
+    val done by rememberUpdatedState(onDone)
+    val pc = cfg.intro.press
+    val total = (pc?.liftAt ?: 2f) + (pc?.lift ?: 1.5f) + 2.2f
+    LaunchedEffect(pics, skip) {
+        if (pics == null && !skip) return@LaunchedEffect
+        if (skip) {
+            fade.animateTo(0f, tween(320))
+            done()
+            return@LaunchedEffect
+        }
+        fade.animateTo(1f, tween(if (reduce) 0 else 450))
+        if (reduce) {
+            time.floatValue = 100f
+            delay(1800)
+        } else {
+            val t0 = withFrameNanos { it }
+            while (time.floatValue < total) {
+                time.floatValue = withFrameNanos { now -> (now - t0) / 1_000_000_000f }
+            }
+        }
+        fade.animateTo(0f, tween(if (reduce) 0 else 650))
+        done()
+    }
+    val pr = pics
+    val tall = pr?.first
+    val widePic = pr?.second
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF05070F))
+            .graphicsLayer { alpha = fade.value }
+            .pointerInput(Unit) { detectTapGestures { skip = true } }
+            .semantics { contentDescription = "Ondelune, music by moonlight. Tap to skip." },
+    ) {
+        if (tall == null) return@BoxWithConstraints
+        val sw = constraints.maxWidth.toFloat()
+        val sh = constraints.maxHeight.toFloat()
+        val rect = remember(sw, sh) { fitPlate(sw, sh, cfg.plateW, cfg.plateH) }
+        val elapsed: () -> Float = { time.floatValue }
+        val ic = cfg.intro
+        val zoomF: () -> Float = { 1f + ic.pushIn * ease(elapsed() / 9f) }
+        val pivotP = Offset(rect.x(0.5f), rect.y(0.58f))
+        androidx.compose.runtime.CompositionLocalProvider(LocalWidePlate provides widePic) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val q = if (pc == null) -1f else elapsed() - pc.impact
+                        if (q in 0f..0.45f) {
+                            val amp = rect.width * 0.006f * exp(-q * 9f)
+                            translationX = amp * sin(q * 95f)
+                            translationY = amp * 0.7f * sin(q * 120f + 1f)
+                        } else {
+                            translationX = 0f
+                            translationY = 0f
+                        }
+                    },
+            ) {
+                PlateImage(tall, rect, sw, sh, zoom = zoomF, pivot = pivotP)
+                if (pc != null) PressLayer(pc, rect, sw, sh, zoomF, pivotP, elapsed)
+            }
+        }
+        if (pc != null && !reduce) {
+            LaunchedEffect(Unit) {
+                runCatching { com.ondelune.player.audio.SoundFx.loadRecap(context) }
+                while (elapsed() < pc.impact) withFrameNanos { }
+                if (elapsed() < pc.impact + 0.3f) {
+                    Haptics.pressThud(context)
+                    com.ondelune.player.audio.SoundFx.playPress()
+                }
+            }
+        }
+        // The lamp, its dust, and the name settling in under it once the record is revealed.
+        Spacer(
+            Modifier.fillMaxSize().drawWithCache {
+                val lamp = Offset(rect.x(ic.lampX), rect.y(ic.lampY))
+                val lampR = max(1f, rect.s(ic.lampR))
+                val glow = Brush.radialGradient(listOf(Color(0xFFFFE2A6), Color(0x66F0C070), Color(0x00F0C070)), lamp, lampR)
+                val name = Label(
+                    "ONDELUNE",
+                    textPaint(fonts.serif, rect.s(ic.title.size * 1.35f), cfg.title, 0.42f),
+                    rect.x(0.5f), rect.y(ic.title.y), rect.s(0.9f), true,
+                )
+                val motto = Label(
+                    "music by moonlight",
+                    textPaint(fonts.italic, rect.s(ic.title.size * 0.78f), cfg.tap, 0.06f),
+                    rect.x(0.5f), rect.y(ic.title.y + 0.048f), rect.s(0.8f), true,
+                )
+                val skipL = Label(
+                    "Tap to skip",
+                    textPaint(fonts.italic, rect.s(ic.tap.size * 0.8f), cfg.tap.copy(alpha = 0.55f), 0.01f),
+                    rect.x(ic.tap.x), rect.y(ic.tap.y), rect.s(0.6f), false,
+                )
+                onDrawBehind {
+                    val e = elapsed()
+                    val t = e
+                    val breathe = 0.6f + 0.4f * sin(t * 2f * PI.toFloat() / 4.5f)
+                    drawCircle(glow, lampR, lamp, alpha = (ic.glow * breathe * lampFlicker(pc, e)).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
+                    val showAt = (pc?.liftAt ?: 1f) + 0.5f
+                    val a1 = ((e - showAt) / 1.1f).coerceIn(0f, 1f)
+                    val a2 = ((e - showAt - 0.5f) / 1.1f).coerceIn(0f, 1f)
+                    drawIntoCanvas { c ->
+                        val cv = c.nativeCanvas
+                        if (a1 > 0f) name.draw(cv, a1 * a1 * (3f - 2f * a1))
+                        if (a2 > 0f) motto.draw(cv, a2 * a2 * (3f - 2f * a2))
+                        val sa = (e / 0.8f).coerceIn(0f, 1f) * (1f - a1)
+                        if (sa > 0.01f) skipL.draw(cv, sa)
+                    }
+                }
+            },
+        )
+    }
 }

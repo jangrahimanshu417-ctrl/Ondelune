@@ -137,7 +137,7 @@ fun TiltSensor(motion: DeckMotion, enabled: Boolean) {
 fun TrackRoomCover(motion: DeckMotion, state: AppState) {
     val ui = state.ui
     val hidden = ui.rearOpen || ui.crateOpen || ui.searchOpen || ui.eqScreen != null || ui.mixtape != null ||
-        ui.smartEdit != null || ui.galleryOpen || ui.wallOpen || CertificateUi.open || RecapUi.open // v0.9 B
+        ui.smartEdit != null || ui.galleryOpen || ui.wallOpen || CertificateUi.open || (RecapUi.open && !RecapUi.wantsTilt) // v0.9 B; v1.0.0 print tilt
     SideEffect { if (motion.roomHidden != hidden) motion.roomHidden = hidden }
 }
 
