@@ -92,7 +92,7 @@ class DeckMotion {
     val eggZoom: Float get() = easeInOut(eggZoomRaw)
 
     /** How much the lower panel is darkened: 0.45 at Suite (55% brightness), 0.58 at Candlelit (42%). */
-    val panelDim: Float get() = 0.45f * dim + 0.13f * deep
+    val panelDim: Float get() = 0.25f * dim + 0.13f * deep // v1.0.7: Suite lights the panel (LowerPanel) instead of a flat dim
     var lampOn by mutableFloatStateOf(1f)
     var lampTarget = 1f
     var sleepDim by mutableFloatStateOf(1f)

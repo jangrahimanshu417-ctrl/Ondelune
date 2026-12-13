@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -551,12 +552,57 @@ fun LowerPanel(
         }
         // v0.7 (B): Room follows the clock, a very light version on the panel.
         DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true)
-        // The lamp dims the panel to about 55% at Suite and 42% at Candlelit (still readable and fully usable);
-        // the lyrics dim it to about 25%, the transport to 50%.
+        // v1.0.7 Suite: the panel is lit like the room above it: the night's shade settles over it, but a warm
+        // lamplight pool falls on the centre sleeve (a soft cone from above, a glow on the ledge), so the record
+        // in front stays the brightest thing; the lyrics' dim is unchanged.
+        val shadeC = remember(pal) { nightShade(pal) }
         Spacer(
-            Modifier.fillMaxSize().drawBehind {
-                val a = max(0.75f * lyricsDim().coerceIn(0f, 1f), motion.panelDim)
-                if (a > 0.002f) drawRect(Color.Black.copy(alpha = a))
+            Modifier.fillMaxSize().drawWithCache {
+                val sc = Offset(w / 2f, if (geo.showRow) geo.rowTop + geo.sleeveY + geo.sleeve * 0.5f else geo.titleTop + 40f)
+                val poolR = max(geo.sleeve * 1.9f, w * 0.22f)
+                val veil = Brush.radialGradient(
+                    0f to shadeC.copy(alpha = 0f),
+                    0.35f to shadeC.copy(alpha = 0.18f),
+                    0.75f to shadeC.copy(alpha = 0.62f),
+                    1f to shadeC.copy(alpha = 0.78f),
+                    center = sc,
+                    radius = max(poolR * 2.2f, max(w, h) * 0.75f),
+                )
+                val coneTop = Offset(w / 2f, 0f)
+                val cone = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(coneTop.x - poolR * 0.18f, 0f)
+                    lineTo(coneTop.x + poolR * 0.18f, 0f)
+                    lineTo(sc.x + poolR * 0.75f, sc.y + geo.sleeve * 0.55f)
+                    lineTo(sc.x - poolR * 0.75f, sc.y + geo.sleeve * 0.55f)
+                    close()
+                }
+                val ledgeY = sc.y + geo.sleeve * 0.56f
+                onDrawBehind {
+                    val warm = motion.warmth
+                    val d = motion.dim
+                    if (d > 0.002f) {
+                        drawRect(veil, alpha = d)
+                        drawPath(
+                            cone,
+                            Brush.verticalGradient(listOf(warm.copy(alpha = 0.0f), warm.copy(alpha = 0.10f), warm.copy(alpha = 0.02f)), 0f, ledgeY),
+                            alpha = d,
+                            blendMode = BlendMode.Screen,
+                        )
+                        drawCircle(
+                            Brush.radialGradient(listOf(warm.copy(alpha = 0.24f), warm.copy(alpha = 0.08f), Color.Transparent), sc, poolR),
+                            poolR, sc, alpha = d, blendMode = BlendMode.Screen,
+                        )
+                        // The light's spill on the ledge under the sleeve.
+                        drawOval(
+                            Brush.radialGradient(listOf(warm.copy(alpha = 0.30f), Color.Transparent), Offset(sc.x, ledgeY), poolR * 0.9f),
+                            Offset(sc.x - poolR * 0.9f, ledgeY - poolR * 0.12f),
+                            Size(poolR * 1.8f, poolR * 0.24f),
+                            alpha = d, blendMode = BlendMode.Screen,
+                        )
+                    }
+                    val ly = 0.75f * lyricsDim().coerceIn(0f, 1f)
+                    if (ly > 0.002f) drawRect(Color.Black.copy(alpha = ly))
+                }
             },
         )
         Box(

@@ -123,12 +123,20 @@ fun NowPlayingStrip(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         hide.job?.cancel()
                         scope.launch { reveal.animateTo(1f, tween(700, easing = LinearOutSlowInEasing)) }
+                        // v1.0.7: press and hold the playing song's title for its menu (with "Delete from phone…").
+                        val holdFor = state.current
+                        val holdJob = if (holdFor == null) null else scope.launch {
+                            delay(650)
+                            view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                            state.ui.menu = MenuTarget(holdFor, null)
+                        }
                         var scrubbing = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val ch = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!ch.pressed) break
                             val moved = abs(ch.position.x - down.position.x)
+                            if (moved > viewConfiguration.touchSlop / 2f) holdJob?.cancel()
                             if (!scrubbing && reveal.value > 0.35f && moved > viewConfiguration.touchSlop / 2f) {
                                 scrubbing = true
                                 view.haptic(HapticFeedbackConstants.CLOCK_TICK)
@@ -138,6 +146,7 @@ fun NowPlayingStrip(
                                 ch.consume()
                             }
                         }
+                        holdJob?.cancel()
                         val target = scrub
                         if (scrubbing && target != null && now.durationMs > 0) {
                             state.seekTo((target * now.durationMs).toLong())

@@ -148,13 +148,15 @@ class UiState {
     var galleryOpen by mutableStateOf(false)
     var eqScreen by mutableStateOf<EqScreen?>(null)
     var menu by mutableStateOf<MenuTarget?>(null)
+    /** v1.0.7: the song whose file is about to be deleted ("Break the record"). */
+    var deleteTrack by mutableStateOf<com.ondelune.player.library.Track?>(null)
     var trackInfo by mutableStateOf<Track?>(null)
     var addToPlaylist by mutableStateOf<List<Long>?>(null)
     var mixtape by mutableStateOf<String?>(null)
     var smartEdit by mutableStateOf<SmartList?>(null)
     var sleepDial by mutableStateOf(false)
     /** The lamp (v0.6.1): 0 = lights on, 1 = "Suite" (the night plate), 2 = "Candlelit" (deeper still). Never saved. */
-    var lampStep by mutableIntStateOf(0)
+    var lampStep by mutableIntStateOf(0) // v1.0.7: only 0 (lights on) and 1 (Suite) are set; Candlelit is retired
 
     /** Any lamp night is on. Setting it true goes to "Suite", false turns the lights back on. */
     var lightsDown: Boolean
@@ -222,7 +224,7 @@ class UiState {
     // ---------- end v0.8 ----------
 
     val anyOpen: Boolean
-        get() = samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
+        get() = deleteTrack != null || samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
             eqScreen != null || mixtape != null || smartEdit != null || galleryOpen || outputOpen || searchOpen ||
             lyricsOpen || queueOpen || crateOpen || rearOpen || lightsDown || eggOpen || lookOpen || importResults != null ||
             wallOpen
@@ -284,6 +286,7 @@ class UiState {
     /** Closes the topmost overlay. Returns false when nothing was open. */
     fun back(): Boolean {
         when {
+            deleteTrack != null -> deleteTrack = null
             lookOpen -> revertLook()
             importResults != null -> importResults = null
             samsungCard -> {

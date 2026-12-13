@@ -219,8 +219,8 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
         NowSlipRow(prefsVersion) // v0.9 B: the next-track slip (also a chip in Look)
     }
     SettingGroup("The lamp") {
-        SettingStack(RowIcon.LAMP, "Lamp", "Suite: the room at night. Candlelit: deeper still. Also: tap the lamp") {
-            Pills(listOf("Lights on", "Suite", "Candlelit"), ui.lampStep.coerceIn(0, 2)) {
+        SettingStack(RowIcon.LAMP, "Lamp", "Suite: the room at night, lamplit. Also: tap the lamp") { // v1.0.7: two lightings only
+            Pills(listOf("Lights on", "Suite"), ui.lampStep.coerceIn(0, 1)) {
                 if (it > 0 && AudioBus.carConnected.value) {
                     state.toast("Lights stay up while Android Auto is connected")
                 } else {

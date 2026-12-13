@@ -168,6 +168,13 @@ fun TrackMenuSheet(state: AppState) {
                     ui.trackInfo = t
                 }
             }
+            if (t != null) {
+                // v1.0.7: delete the file itself, behind the "Break the record" warning.
+                MenuItem("Delete from phone…", Glyph.MORE) {
+                    ui.menu = null
+                    ui.deleteTrack = t
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
     }

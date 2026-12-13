@@ -160,11 +160,7 @@ fun BrowseScreen(state: AppState) {
     SideEffect { FrameMeter.browse = style.name.lowercase() } // v0.9.5 T1
     val look = rememberSettingsLook()
     // The lamp's night also settles on the browse screen: a warm, dark veil (Suite, then Candlelit).
-    val nightTarget = when (ui.lampStep) {
-        0 -> 0f
-        1 -> 0.24f
-        else -> 0.38f
-    }
+    val nightTarget = if (ui.lampStep > 0) 0.24f else 0f // v1.0.7: Suite only
     val night by animateFloatAsState(nightTarget, tween(if (reduce) 0 else 900), label = "browseNight")
     val nightInk = remember { Color(0xFF140B05) }
 

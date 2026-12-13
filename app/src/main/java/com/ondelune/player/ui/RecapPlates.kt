@@ -695,6 +695,26 @@ private const val L_LISTENER = 7
 
 private class LLine(val kind: Int, val a: String, val b: String?)
 
+/** v1.0.7: a song title for the label: no trailing uploader tag (" - EnVy"), no soundtrack/remaster brackets. */
+private val TAG_SUFFIX = Regex("""\s+[-–]\s+([^-–()\[\]]{1,24})$""")
+private val KEEP_SUFFIX = Regex("(?i)remix|live|version|edit|mix|acoustic|remaster|instrumental|unplugged|reprise|lofi|lo-fi|reverb|slowed|cover|demo|mono|stereo")
+private val NOISE_BRACKET = Regex("""(?i)\s*[(\[](original motion picture soundtrack|original soundtrack|motion picture soundtrack|ost|from [^)\]]*|remaster(ed)?[^)\]]*|official[^)\]]*|audio[^)\]]*|lyrics?[^)\]]*|hd|hq)[)\]]""")
+
+internal fun labelTitle(raw: String): String {
+    var t = cleanTitle(raw)
+    t = t.replace(NOISE_BRACKET, "").trim()
+    val m = TAG_SUFFIX.find(t)
+    if (m != null && !KEEP_SUFFIX.containsMatchIn(m.groupValues[1]) && m.range.first > 0) t = t.substring(0, m.range.first).trim()
+    return t.ifEmpty { cleanTitle(raw) }
+}
+
+/** v1.0.7: up to two artists as tagged; three or more become the first one "& more". */
+internal fun labelArtist(raw: String): String {
+    val parts = raw.split(Regex("""\s*(,|&|;|/|\bfeat\.?|\bft\.?)\s*""", RegexOption.IGNORE_CASE)).map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.size <= 2) return raw.trim()
+    return parts[0] + " & more"
+}
+
 private val COUNT_WORDS = arrayOf("", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
 /**
@@ -766,15 +786,16 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
             head += LLine(L_SIDE, "Side A — Your $word", null)
             for (i in 0 until n) {
                 val s = d.songs[i]
-                val t = cleanTitle(s.title)
-                head += LLine(L_SONG, if (s.artist.isNotBlank()) "${i + 1}  $t — ${s.artist}" else "${i + 1}  $t", null)
+                val t = labelTitle(s.title)
+                val ar = labelArtist(s.artist)
+                head += LLine(L_SONG, if (ar.isNotBlank()) "${i + 1}  $t — $ar" else "${i + 1}  $t", null)
             }
         }
         tail += LLine(L_HOURS, pressHours(d.totalMs), null)
         val al = d.topAlbum
-        if (al != null) tail += LLine(L_STAT, "Record ${d.period.ofWhat}: ", "${cleanTitle(al.title)} (${plural(al.plays, "play")})")
+        if (al != null) tail += LLine(L_STAT, "Record ${d.period.ofWhat}: ", "${labelTitle(al.title)} (${plural(al.plays, "play")})")
         val ar = d.artist
-        if (ar != null) tail += LLine(L_STAT, "Artist: ", "${ar.name} (${plural(ar.plays, "play")})")
+        if (ar != null) tail += LLine(L_STAT, "Artist: ", "${labelArtist(ar.name)} (${plural(ar.plays, "play")})")
         tail += LLine(L_RULE, "", null)
         tail += LLine(L_LISTENER, listenerSummary(d), null)
         return head to tail
@@ -813,17 +834,9 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
                 for (i in from until to) s += a[i]
                 return s
             }
-            var split = songs.size
-            var bestMax = Float.MAX_VALUE
-            for (k in 0..songs.size) {
-                val top = sum(hHead, 0, hHead.size) + sum(hSong, 0, k)
-                val bot = sum(hSong, k, hSong.size) + sum(hTail, 0, hTail.size)
-                val m = max(top, bot)
-                if (m < bestMax - 0.5f) {
-                    bestMax = m
-                    split = k
-                }
-            }
+            // v1.0.7: as in the concept, the songs split around the hole: 3 above and 2 below for five
+            // (half rounded up above); the old "balance the heights" split put four above and one below.
+            val split = (songs.size + 1) / 2
             val topLines = head + songs.subList(0, split)
             val topH = hHead + hSong.subList(0, split)
             val botLines = songs.subList(split, songs.size) + tail
@@ -862,7 +875,7 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
         val far = max(abs(top + lh * 0.12f), abs(top + lh * 0.9f))
         if (far >= inner) return !strict && l.kind == L_RULE
         val chord = 2f * sqrt(inner * inner - far * far)
-        val avail = chord * 0.94f
+        val avail = chord * 0.88f // v1.0.7: a clear margin from the label's edge
         if (l.kind == L_RULE) {
             ruleY = top + lh / 2f
             ruleW = min(avail, r * 0.34f)
@@ -870,9 +883,11 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
         }
         val p = paints[l.kind]
         val baseline = top + lh / 2f + p.textSize * 0.30f
+        // v1.0.7: long songs and stats end in an ellipsis instead of shrinking every line of the label.
+        val canCut = l.kind == L_SONG || l.kind == L_STAT || l.kind == L_LISTENER
         if (l.b == null) {
             val w = p.measureText(l.a)
-            if (w > avail && strict) return false
+            if (w > avail && strict && !canCut) return false
             val t = if (w > avail) TextUtils.ellipsize(l.a, p, avail, TextUtils.TruncateAt.END).toString() else l.a
             val tw = p.measureText(t)
             texts += t; xs += -tw / 2f; ys += baseline; ps += p
@@ -880,7 +895,7 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
         }
         val wa = p.measureText(l.a)
         val wb = italic.measureText(l.b)
-        if (wa + wb > avail && strict) return false
+        if (wa + wb > avail && strict && !canCut) return false
         val b = if (wa + wb > avail) TextUtils.ellipsize(l.b, italic, max(0f, avail - wa), TextUtils.TruncateAt.END).toString() else l.b
         val wb2 = italic.measureText(b)
         val x0 = -(wa + wb2) / 2f

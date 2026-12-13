@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "plate": {
   "w": 1080,
   "h": 2340
@@ -231,9 +231,9 @@
    "radius": 0.435,
    "hole": 0.068,
    "gapTop": 0.09,
-   "gapBottom": 0.14,
+   "gapBottom": 0.11,
    "innerTop": 0.8,
-   "innerBottom": 0.93,
+   "innerBottom": 0.88,
    "inkAlpha": 1.0
   },
   "rim": {

@@ -135,7 +135,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         motion.warmth = LAMP_WARMTHS[Math.floorMod(Prefs.lampWarmth, LAMP_WARMTHS.size)]
         // The lamp's steps; the easter egg dims the room to candlelight and gives back the previous step after.
         motion.nightTarget = if (ui.lampStep >= 1 || ui.eggOpen) 1f else 0f
-        motion.candleTarget = if (ui.lampStep >= 2 || ui.eggOpen) 1f else 0f
+        motion.candleTarget = if (ui.eggOpen) 1f else 0f // v1.0.7: Candlelit retired; the egg keeps its candle
         motion.eggActive = ui.eggOpen
     }
     LaunchedEffect(ui.eggOpen) {
@@ -342,9 +342,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     ui.lightsDown = false
                     state.toast("Lights stay up while Android Auto is connected")
                 } else {
-                    // Lights on -> Suite -> Candlelit -> lights on.
+                    // v1.0.7: Lights on <-> Suite (Candlelit retired).
                     SoundFx.play(SoundFx.Kind.LAMP)
-                    ui.lampStep = (ui.lampStep + 1) % 3
+                    ui.lampStep = if (ui.lampStep > 0) 0 else 1
                 }
             },
             onDoubleTap = {
@@ -449,6 +449,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             AddToPlaylistSheet(state)
             TrackInfoSheet(state)
             TrackMenuSheet(state)
+            BreakRecordOverlay(state) // v1.0.7: deleting a song file
             ChoiceSheet(state)
             ImportResultSheet(state)
             if (lookShown) LookOverlay(state, compact, look, lookSwipe, prefsVersion)
