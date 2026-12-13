@@ -158,6 +158,21 @@ private fun rectPlane(rect: Rect): (Offset) -> Offset = { p ->
 }
 
 /** The small "Ondelune ☾" at the top-left: a tap toggles the lyrics (with a gold hairline), a hold opens the rear panel. */
+/**
+ * v1.0.4: true when the wordmark at [mark] (screen px) would cover the lamp at [lamp] (its shade, radius [lampR],
+ * with the stem and base below), so the wordmark moves to the other top corner.
+ */
+internal fun wordmarkHitsLamp(mark: Rect, lamp: Offset?, lampR: Float): Boolean {
+    if (lamp == null) return false
+    val r = lampR.coerceAtLeast(1f)
+    val keep = Rect(lamp.x - r * 1.4f, lamp.y - r * 1.8f, lamp.x + r * 1.4f, lamp.y + r * 3.5f)
+    return mark.overlaps(keep)
+}
+
+/** v1.0.4: the wordmark goes top-right when on the left it would cover the lamp and on the right it would not. */
+internal fun wordmarkOnRight(left: Rect, right: Rect, lamp: Offset?, lampR: Float): Boolean =
+    wordmarkHitsLamp(left, lamp, lampR) && !wordmarkHitsLamp(right, lamp, lampR)
+
 @Composable
 fun PortraitWordmark(modifier: Modifier = Modifier, lyrics: () -> Float, onTap: () -> Unit, onLongPress: () -> Unit) {
     val skin = LocalSkin.current
@@ -420,9 +435,27 @@ private fun HeroPortrait(
         }
         NowSlipLayer(state, slipAt) { reveal.value }
 
-        Box(Modifier.graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+        // v1.0.4: the wordmark keeps clear of the lamp (top-right, left of the coin, when the lamp is top-left).
+        val markRight = with(dens) {
+            val w = 150.dp.toPx()
+            val h = 44.dp.toPx()
+            val t = statusPx + 6.dp.toPx()
+            val l = 12.dp.toPx()
+            val r = wPx - 10.dp.toPx() - COIN_CLEARANCE.toPx()
+            wordmarkOnRight(Rect(l, t, l + w, t + h), Rect(r - w, t, r, t + h), geo.lamp, geo.lampR)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
+            contentAlignment = if (markRight) Alignment.TopEnd else Alignment.TopStart,
+        ) {
             PortraitWordmark(
-                Modifier.padding(start = 12.dp, top = statusTop + 6.dp),
+                if (markRight) {
+                    Modifier.padding(end = 10.dp + COIN_CLEARANCE, top = statusTop + 6.dp)
+                } else {
+                    Modifier.padding(start = 12.dp, top = statusTop + 6.dp)
+                },
                 lyrics = { reveal.value },
                 onTap = {
                     view0.haptic(HapticFeedbackConstants.CLOCK_TICK)

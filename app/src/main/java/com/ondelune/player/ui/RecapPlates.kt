@@ -2241,15 +2241,29 @@ internal fun PressIntro(onDone: () -> Unit) {
                 val lamp = Offset(rect.x(ic.lampX), rect.y(ic.lampY))
                 val lampR = max(1f, rect.s(ic.lampR))
                 val glow = Brush.radialGradient(listOf(Color(0xFFFFE2A6), Color(0x66F0C070), Color(0x00F0C070)), lamp, lampR)
+                // v1.0.4: the name sits on the dark plinth below the press (it used to cross the bright lamp shade),
+                // on a soft dark band and with a shadow, so it reads clearly on every screen.
+                val nameY = 0.862f
+                val mottoY = 0.903f
                 val name = Label(
                     "ONDELUNE",
-                    textPaint(fonts.serif, rect.s(ic.title.size * 1.35f), cfg.title, 0.42f),
-                    rect.x(0.5f), rect.y(ic.title.y), rect.s(0.9f), true,
+                    textPaint(fonts.serif, rect.s(ic.title.size * 1.35f), cfg.title, 0.42f).apply {
+                        setShadowLayer(rect.s(0.007f).coerceAtLeast(2f), 0f, rect.s(0.002f), android.graphics.Color.BLACK)
+                    },
+                    rect.x(0.5f), rect.y(nameY), rect.s(0.86f), true,
                 )
                 val motto = Label(
                     "music by moonlight",
-                    textPaint(fonts.italic, rect.s(ic.title.size * 0.78f), cfg.tap, 0.06f),
-                    rect.x(0.5f), rect.y(ic.title.y + 0.048f), rect.s(0.8f), true,
+                    textPaint(fonts.italic, rect.s(ic.title.size * 0.78f), cfg.tap, 0.06f).apply {
+                        setShadowLayer(rect.s(0.006f).coerceAtLeast(2f), 0f, rect.s(0.002f), android.graphics.Color.BLACK)
+                    },
+                    rect.x(0.5f), rect.y(mottoY), rect.s(0.62f), true,
+                )
+                val bandTop = rect.y(nameY - 0.05f)
+                val bandBottom = rect.y(mottoY + 0.05f)
+                val band = Brush.verticalGradient(
+                    0f to Color(0x0003040A), 0.35f to Color(0xB803040A), 0.65f to Color(0xB803040A), 1f to Color(0x0003040A),
+                    startY = bandTop, endY = bandBottom,
                 )
                 val skipL = Label(
                     "Tap to skip",
@@ -2264,6 +2278,7 @@ internal fun PressIntro(onDone: () -> Unit) {
                     val showAt = (pc?.liftAt ?: 1f) + 0.5f
                     val a1 = ((e - showAt) / 1.1f).coerceIn(0f, 1f)
                     val a2 = ((e - showAt - 0.5f) / 1.1f).coerceIn(0f, 1f)
+                    if (a1 > 0f) drawRect(band, Offset(0f, bandTop), androidx.compose.ui.geometry.Size(size.width, bandBottom - bandTop), alpha = a1)
                     drawIntoCanvas { c ->
                         val cv = c.nativeCanvas
                         if (a1 > 0f) name.draw(cv, a1 * a1 * (3f - 2f * a1))

@@ -402,7 +402,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     }
                 }
                 .pinchToLook(
-                    enabled = { !ui.lookOpen && !ui.rearOpen && !ui.lightsDown && !ui.eggOpen && !onboarding },
+                    enabled = { !ui.lookOpen && !ui.rearOpen && !ui.eggOpen && !onboarding }, // v1.0.4: works in Suite and Candlelit too
                     onPinch = { ui.openLook() },
                 ),
         ) {

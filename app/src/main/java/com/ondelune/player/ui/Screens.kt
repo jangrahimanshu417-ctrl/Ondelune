@@ -342,9 +342,25 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(with(density) { (deckH * 0.86f).toDp() - lyricsTop }.coerceAtLeast(120.dp)),
         )
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+        // v1.0.4: the wordmark keeps clear of the lamp (top-right, left of the coin, when the lamp is top-left).
+        val markRight = with(density) {
+            val w = 320.dp.toPx()
+            val h = 92.dp.toPx()
+            val t = (statusTop + 18.dp).toPx()
+            val l = 28.dp.toPx()
+            val r = wPx - 14.dp.toPx() - COIN_CLEARANCE.toPx()
+            wordmarkOnRight(Rect(l, t, l + w, t + h), Rect(r - w, t, r, t + h), lamp, geo.lampR)
+        }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
+            contentAlignment = if (markRight) Alignment.TopEnd else Alignment.TopStart,
+        ) {
             Wordmark(
-                Modifier.padding(start = 28.dp, top = statusTop + 18.dp),
+                if (markRight) {
+                    Modifier.padding(end = 14.dp + COIN_CLEARANCE, top = statusTop + 18.dp)
+                } else {
+                    Modifier.padding(start = 28.dp, top = statusTop + 18.dp)
+                },
                 lyrics = { reveal.value },
                 onTap = {
                     view.haptic(HapticFeedbackConstants.CLOCK_TICK)
