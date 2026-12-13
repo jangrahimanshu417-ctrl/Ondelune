@@ -198,8 +198,8 @@ data class NightSpec(
  * - shelf, glass: [baseY], the line the sleeves stand on;
  * - gallery: [railY], the picture rail the sleeves hang from;
  * - drawer: [floorTop] and [floorBottom], the velvet floor, and [frontY], where the drawer front begins;
- * - carousel: [baseY], the gold arc's lowest point (at the centre), and [arcRise], how much higher it
- *   is at the art's left and right edges: y(x) = baseY - arcRise * (2x/w - 1)^2.
+ * - carousel: [baseY], the arc's height at the centre, and [arcRise], how much higher it is at the art's
+ *   left and right edges: y(x) = baseY - arcRise * (2x/w - 1)^2 (v1.0.9: negative when the ends fall away).
  */
 data class LowerArt(
     val image: String,
@@ -305,6 +305,27 @@ data class SoundSpec(val set: String = "glass", val volume: Float = 0.25f)
  * A data-driven skin pack, parsed from skin.json (schema v2, tolerant of v1) with a sensible
  * default for every field. Unknown keys, including the retired "meters", are ignored.
  */
+/**
+ * v1.0.9 Signature rooms: the lamp turns the afternoon into a staged evening (day -> dusk -> lit night over
+ * [durationMs]). [dusk] maps a view ("unfolded", "full", "close", "table") to its dusk plate (registered to the
+ * day plate); [lowerNight] maps a lower style to its lit-night art; [styles] are the only lower styles the room
+ * offers, with their own [styleNames]; [nightPalette] replaces the palette once the evening is past halfway.
+ */
+data class EveningSpec(
+    val styles: List<String> = emptyList(),
+    val styleNames: Map<String, String> = emptyMap(),
+    val durationMs: Int = 4200,
+    val dusk: Map<String, String> = emptyMap(),
+    val lowerNight: Map<String, String> = emptyMap(),
+    val nightPalette: Palette? = null,
+) {
+    /** The dusk plate of a view: "unfolded" or a portrait hero view; null when the room has none. */
+    fun duskPlate(view: String): String? = dusk[view]
+
+    /** The name the room gives a lower style, else the app's own label. */
+    fun styleName(style: String, fallback: String): String = styleNames[style] ?: fallback
+}
+
 data class SkinSpec(
     val id: String = "midnight",
     val name: String = "Midnight",
@@ -327,7 +348,15 @@ data class SkinSpec(
     val pilot: String? = null,
     /** v0.8: the browse style and the crate and wall plates' measurements; empty for older packs. */
     val browse: BrowseSpec = BrowseSpec(),
+    /** v1.0.9: the Signature evening; null for ordinary rooms. */
+    val evening: EveningSpec? = null,
 ) {
+    /** v1.0.9: the lower style actually shown: a Signature room offers only its own styles. */
+    fun lowerStyleFor(pref: String): String {
+        val s = evening?.styles?.takeIf { it.isNotEmpty() } ?: return pref
+        return if (pref in s) pref else s.first()
+    }
+
     companion object {
         val MIDNIGHT = SkinSpec()
 
@@ -423,6 +452,7 @@ data class SkinSpec(
             )
             val pilot = o.optString("pilot", "").trim().lowercase().takeIf { it.isNotEmpty() && it.length <= 24 } ?: fb.pilot
             val browse: BrowseSpec = runCatching { parseBrowse(o.optJSONObject("browse"), fb.browse) }.getOrDefault(fb.browse)
+            val evening: EveningSpec? = runCatching { parseEvening(o.optJSONObject("evening"), palette) }.getOrNull()
             val rawId = o.optString("id", fb.id).ifBlank { fb.id }
             return SkinSpec(
                 id = if (rawId == "dj") "studio" else rawId,
@@ -441,6 +471,58 @@ data class SkinSpec(
                 night = night,
                 pilot = pilot,
                 browse = browse,
+                evening = evening,
+            )
+        }
+
+        /** v1.0.9: the Signature evening block; null when absent or when it names no dusk plate. */
+        private fun parseEvening(o: JSONObject?, day: Palette): EveningSpec? {
+            if (o == null) return null
+            fun names(obj: JSONObject?): Map<String, String> {
+                if (obj == null) return emptyMap()
+                val m = LinkedHashMap<String, String>()
+                for (k in obj.keys()) {
+                    val v = obj.optString(k, "").trim()
+                    if (v.isNotEmpty() && !v.contains('/') && !v.contains("..")) m[k.lowercase()] = v
+                }
+                return m
+            }
+            val known = setOf("gallery", "drawer", "carousel", "shelf", "glass")
+            val arr = o.optJSONArray("styles")
+            val styles = buildList {
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val st = arr.optString(i, "").trim().lowercase()
+                    if (st in known && st !in this) add(st)
+                }
+            }
+            val sn = o.optJSONObject("styleNames")
+            val styleNames = LinkedHashMap<String, String>()
+            if (sn != null) for (k in sn.keys()) {
+                val v = sn.optString(k, "").trim()
+                if (v.isNotEmpty() && v.length <= 28) styleNames[k.lowercase()] = v
+            }
+            val np = o.optJSONObject("nightPalette")
+            val nightPalette = if (np == null) null else Palette(
+                accent = color(np, "accent", day.accent),
+                accentBright = color(np, "accentBright", day.accentBright),
+                text = color(np, "text", day.text),
+                textDim = color(np, "textDim", day.textDim),
+                background = color(np, "background", day.background),
+                glow = color(np, "glow", day.glow),
+                shadow = color(np, "shadow", day.shadow),
+                panelText = optColor(np, "panelText", day.panelText),
+                panelTextDim = optColor(np, "panelTextDim", day.panelTextDim),
+                panelAccent = optColor(np, "panelAccent", day.panelAccent),
+            )
+            val dusk = names(o.optJSONObject("dusk"))
+            if (dusk.isEmpty()) return null
+            return EveningSpec(
+                styles = styles,
+                styleNames = styleNames,
+                durationMs = o.optInt("durationMs", 4200).coerceIn(1200, 9000),
+                dusk = dusk,
+                lowerNight = names(o.optJSONObject("lowerNight")),
+                nightPalette = nightPalette,
             )
         }
 
@@ -640,7 +722,7 @@ data class SkinSpec(
                 floorTop = floorTop,
                 floorBottom = floorBottom,
                 frontY = f(o, "frontY", def.frontY).coerceIn(floorBottom - 0.05f, 0.97f),
-                arcRise = f(o, "arcRise", def.arcRise).coerceIn(0f, 0.25f),
+                arcRise = f(o, "arcRise", def.arcRise).coerceIn(-0.25f, 0.25f), // v1.0.9: negative = the arc bows up at the centre
             )
         }
 

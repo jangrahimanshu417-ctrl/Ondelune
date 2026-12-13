@@ -71,6 +71,8 @@ class DeckMotion {
     /** The lamp's night, linear 0..1: the day plate cross-fades to the night plate ("Suite"). */
     var night by mutableFloatStateOf(0f)
     var nightTarget = 0f
+    /** v1.0.9: a Signature room's staged evening, in seconds (0: the ordinary 1.2 s in, 0.9 s out). */
+    var eveningSeconds = 0f
 
     /** The lamp's second step, linear 0..1: "Candlelit" deepens the Suite further. */
     var candle by mutableFloatStateOf(0f)
@@ -311,7 +313,12 @@ fun DeckDriver(
                     if (motion.candle != motion.candleTarget) motion.candle = motion.candleTarget
                     if (motion.eggZoomRaw != 0f) motion.eggZoomRaw = 0f
                 } else {
-                    motion.night = ramp(motion.night, motion.nightTarget, dt, 1.2f, 0.9f)
+                    val ev = motion.eveningSeconds
+                    motion.night = if (ev > 0f) {
+                        ramp(motion.night, motion.nightTarget, dt, ev, ev * 0.75f)
+                    } else {
+                        ramp(motion.night, motion.nightTarget, dt, 1.2f, 0.9f)
+                    }
                     val candleOut = if (motion.nightTarget > 0.5f) 1.2f else 0.9f
                     motion.candle = ramp(motion.candle, motion.candleTarget, dt, if (egging) 1.2f else 1.5f, candleOut)
                     motion.eggZoomRaw = ramp(motion.eggZoomRaw, if (egging) 1f else 0f, dt, 1.6f, 1.2f)

@@ -269,8 +269,10 @@ private fun ShelfStep(onFinish: () -> Unit) {
     val skin = LocalSkin.current
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var chosen by remember { mutableStateOf(Prefs.lowerStyle) }
-    val labels = Prefs.LOWER_LABELS
+    var chosen by remember { mutableStateOf(skin.spec.lowerStyleFor(Prefs.lowerStyle)) }
+    // v1.0.9: a Signature room offers only its own styles, under its own names.
+    val choices = remember(skin.spec.evening) { lowerChoices(skin.spec) }
+    val labels = choices.map { it.second }
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(300.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(22.dp),
@@ -294,7 +296,7 @@ private fun ShelfStep(onFinish: () -> Unit) {
                 GoldButton("Continue", filled = true) { onFinish() } // v1.0.6: in reach without scrolling
             }
         }
-        Prefs.LOWER_STYLES.forEachIndexed { i, id ->
+        choices.map { it.first }.forEachIndexed { i, id ->
             item(key = id) {
                 val art = rememberSkinImage(skin.spec.id, skin.spec.lower.forStyle(id).image, 1024, 300)
                 val selected = chosen == id
@@ -345,7 +347,7 @@ private fun ViewStep(onFinish: () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var chosen by remember { mutableStateOf(Prefs.portraitHero) }
-    val lower = remember { Prefs.lowerStyle }
+    val lower = remember(skin.spec.evening) { skin.spec.lowerStyleFor(Prefs.lowerStyle) } // v1.0.9: a Signature room's own style
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(22.dp),

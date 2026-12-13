@@ -163,6 +163,11 @@ fun RoomDeck(
     val acts = rememberUpdatedState(actions)
     val geoState = rememberUpdatedState(geo) // v0.9 B: the needle drop
     val view = LocalView.current
+    // v1.0.9 Signature rooms: the dusk between the day plate and the night plate (only with a matching night plate).
+    val duskPlate = LocalDuskPlate.current?.takeIf { d ->
+        nightPlate != null && d.width == nightPlate.width && d.height == nightPlate.height
+    }
+    val duskState = rememberUpdatedState(duskPlate)
     Spacer(
         modifier
             .drawWithCache {
@@ -209,7 +214,9 @@ fun RoomDeck(
                 onDrawBehind {
                     val night = nightPlate?.takeIf { it.isAlive() }
                     // The lamp's night, or the clock's evening (Room follows the clock); the lamp always wins.
-                    val d = max(motion.dim, DayLight.nightMix)
+                    val dusk = if (night != null) duskState.value?.takeIf { it.isAlive() } else null
+                    val d = if (dusk != null) max(Evening.nightAlpha(motion.night), DayLight.nightMix) else max(motion.dim, DayLight.nightMix)
+                    val duskA = if (dusk != null) Evening.duskAlpha(motion.night) else 0f
                     val zoom = motion.eggZoom
                     val eggOn = motion.egg >= 0f
                     val tx = motion.tiltX
@@ -221,12 +228,14 @@ fun RoomDeck(
                             scale(plateScale, plateScale, mid)
                         }) {
                             drawPlate(plate, geo.fit)
+                            if (dusk != null && duskA > 0.002f && d < 0.998f) drawPlate(dusk, geo.fit, duskA)
                             if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
                         }
                     } else {
                         when {
                             plate != null -> {
                                 drawPlate(plate, geo.fit)
+                                if (dusk != null && duskA > 0.002f && d < 0.998f) drawPlate(dusk, geo.fit, duskA)
                                 if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
                             }
                             procedural != null -> procedural.invoke(this)

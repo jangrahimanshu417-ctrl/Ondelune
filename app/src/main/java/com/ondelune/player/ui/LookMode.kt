@@ -313,9 +313,10 @@ fun LookOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (compact) SmallCaps("Shelf", skin.textDim, size = 9.sp, spacing = 2.sp)
-                val labels = Prefs.LOWER_LABELS
-                Prefs.LOWER_STYLES.forEachIndexed { i, id ->
-                    Chip(labels[i], id == lower) {
+                // v1.0.9: a Signature room offers only its own styles, under its own names.
+                val shownLower = skin.spec.lowerStyleFor(lower)
+                lowerChoices(skin.spec).forEach { (id, label) ->
+                    Chip(label, id == shownLower) {
                         view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                         Prefs.lowerStyle = id
                     }

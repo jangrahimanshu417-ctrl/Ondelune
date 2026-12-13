@@ -43,6 +43,10 @@ import androidx.compose.ui.unit.sp
 import com.ondelune.player.audio.OutputStatus
 import com.ondelune.player.skin.Palette
 import com.ondelune.player.skin.SkinSpec
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -96,6 +100,26 @@ class LowerGeo(
         val t = 2f * (x - fit.ox) / fit.dw - 1f
         return fit.oy + (baseFrac - arcRise * t * t) * fit.dh + arcShift
     }
+}
+
+/**
+ * v1.0.9: [fit] moved so the art's line ([artLine], a fraction of the art's height) lands exactly on [lineY], where
+ * the sleeves stand. When moving up would open a gap at the bottom, the art grows about the line until it covers
+ * the panel again (a gap at the top is mirrored by drawLowerArt). Unchanged when the line is already in place.
+ */
+internal fun fitToLine(fit: CoverFit, w: Float, h: Float, artLine: Float, lineY: Float): CoverFit {
+    if (kotlin.math.abs(fit.oy + artLine * fit.dh - lineY) < 0.5f) return fit
+    var dw = fit.dw
+    var dh = fit.dh
+    var oy = lineY - artLine * dh
+    if (oy + dh < h) {
+        val k = (h - lineY) / ((1f - artLine) * dh).coerceAtLeast(1f)
+        dw *= k
+        dh *= k
+        oy = lineY - artLine * dh
+    }
+    val ox = (fit.ox + (fit.dw - dw) / 2f).coerceIn(min(w - dw, 0f), 0f)
+    return CoverFit(ox, oy, dw, dh)
 }
 
 /**
@@ -257,10 +281,12 @@ fun lowerGeo(
                 tTopPx = tTop(base + gap, bottom, t)
             }
             if (s < minRow) s = 0f
+            // v1.0.9: the art moves with the sleeves, so they always stand on its arc.
+            val moved = fitToLine(fit, w, h, art.baseY - art.arcRise * tc * tc, base)
             return LowerGeo(
-                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, s * 0.1f,
+                style, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, s * 0.1f,
                 base - s, s * 1.3f, 0f, base,
-                baseFrac = art.baseY, arcRise = art.arcRise, arcShift = shift,
+                baseFrac = art.baseY, arcRise = art.arcRise, arcShift = 0f,
             )
         }
         else -> {
@@ -286,8 +312,10 @@ fun lowerGeo(
             }
             if (s < minRow) s = 0f
             val extra = if (style == "glass") s * 0.30f else s * 0.10f
+            // v1.0.9: the art moves with the sleeves, so they always stand on its ledge.
+            val moved = fitToLine(fit, w, h, art.baseY, base)
             return LowerGeo(
-                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.12f),
+                style, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.12f),
                 base - s, s + extra, 0f, base,
             )
         }
@@ -504,6 +532,10 @@ fun LowerPanel(
             lowerGeo(spec, style, w, h, aw, ah, dens.density, dens.fontScale, tag, insetPx)
         }
         val pal = spec.palette
+        // v1.0.9 Signature rooms: the panel lights up with the room (its lit-night art) instead of the Suite grade.
+        val signature = spec.evening != null
+        val nightArt = if (signature) LocalLowerNightArt.current else null
+        val nightArtState = rememberUpdatedState(nightArt)
 
         Spacer(
             Modifier
@@ -522,7 +554,7 @@ fun LowerPanel(
                 // brass highlights kept and warmed), and only the spotlight's spread from the playing record lights
                 // the walls.
                 .graphicsLayer {
-                    val d = motion.dim
+                    val d = if (signature) 0f else motion.dim
                     renderEffect = if (d > 0.01f) suiteGrade(d) else null
                 }
                 .drawWithCache {
@@ -538,9 +570,23 @@ fun LowerPanel(
                     )
                     onDrawBehind {
                         with(backdrop) { drawBackdrop(art) }
-                        val d = motion.dim
-                        if (d > 0.002f) {
-                            drawRect(falloff, alpha = d)
+                        if (signature) {
+                            val na = Evening.panelAlpha(motion.night)
+                            val ni = nightArtState.value
+                            if (ni != null && na > 0.002f) {
+                                if (na >= 0.998f) {
+                                    drawLowerArt(ni, geo.fit)
+                                } else {
+                                    drawIntoCanvas { c -> c.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = na }) }
+                                    drawLowerArt(ni, geo.fit)
+                                    drawIntoCanvas { c -> c.restore() }
+                                }
+                            }
+                        } else {
+                            val d = motion.dim
+                            if (d > 0.002f) {
+                                drawRect(falloff, alpha = d)
+                            }
                         }
                     }
                 },
@@ -593,7 +639,7 @@ fun LowerPanel(
                 onDrawBehind {
                     val d = motion.dim
                     if (d > 0.002f && rowH > 0f) {
-                        drawRect(neighbours, Offset(0f, rowTop), Size(w, rowH), alpha = d)
+                        if (!signature) drawRect(neighbours, Offset(0f, rowTop), Size(w, rowH), alpha = d)
                         val warm = motion.warmth
                         drawCircle(
                             Brush.radialGradient(listOf(warm.copy(alpha = 0.16f), warm.copy(alpha = 0.05f), Color.Transparent), sc, s * 1.6f),
@@ -612,7 +658,8 @@ fun LowerPanel(
                 .height(tDp)
                 .graphicsLayer {
                     // v1.0.8: in Suite the buttons glow softly (the title stays fully bright).
-                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), max(motion.panelDim, 0.42f * motion.dim))
+                    val suite = if (signature) 0f else max(motion.panelDim, 0.42f * motion.dim)
+                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), suite)
                     alpha = (1f - d - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
                 }
                 .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),

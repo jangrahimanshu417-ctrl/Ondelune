@@ -170,12 +170,21 @@ object SkinStore {
         if (f.exists()) remoteCatalog = parseIndex(runCatching { f.readText() }.getOrDefault(""))
     }
 
+    /**
+     * v1.0.9: the repository's index. index3.json (rooms that need 1.0.9 or later, such as the Signature rooms)
+     * is read first; older apps only know index.json, so they never list a room they cannot show.
+     */
+    private fun fetchIndex(): String? =
+        runCatching { String(httpGet(BASE_URL + "index3.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull()
+            ?.takeIf { runCatching { JSONObject(it).optJSONArray("skins") != null }.getOrDefault(false) }
+            ?: runCatching { String(httpGet(BASE_URL + "index.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull()
+
     /** Fetches index.json in the background so skins added to the repository appear without an app update. */
     fun refreshIndex(context: Context) {
         val app = context.applicationContext
         if (!isOnline(app)) return
         scope.launch {
-            val text = runCatching { String(httpGet(BASE_URL + "index.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull() ?: return@launch
+            val text = fetchIndex() ?: return@launch
             val list = parseIndex(text)
             if (list.isEmpty()) return@launch
             runCatching {
@@ -384,7 +393,7 @@ object SkinStore {
     }
 
     private fun fileList(id: String): List<String> {
-        val index = runCatching { String(httpGet(BASE_URL + "index.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull()
+        val index = fetchIndex()
             ?: return DEFAULT_FILES
         return runCatching {
             val arr = JSONObject(index).optJSONArray("skins")

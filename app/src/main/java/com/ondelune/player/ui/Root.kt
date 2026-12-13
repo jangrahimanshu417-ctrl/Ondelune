@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -65,7 +67,12 @@ fun OndeluneApp(tabletop: Boolean, hingeFraction: Float) {
         SoundFx.skinVolume = spec.sounds.volume
         SkinStore.releaseExcept(spec.id)
     }
-    val skin = rememberSkinUi(spec)
+    // v1.0.9 Signature rooms: past the evening's halfway point the room wears its night palette.
+    val nightLook = Evening.nightPalette
+    val shownSpec = remember(spec, nightLook) {
+        spec.evening?.nightPalette?.takeIf { nightLook }?.let { spec.copy(palette = it) } ?: spec
+    }
+    val skin = rememberSkinUi(shownSpec)
     OndeluneTheme(skin) {
         AppContent(tabletop, hingeFraction, prefsVersion)
     }
@@ -135,6 +142,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         motion.warmth = LAMP_WARMTHS[Math.floorMod(Prefs.lampWarmth, LAMP_WARMTHS.size)]
         // The lamp's steps; the easter egg dims the room to candlelight and gives back the previous step after.
         motion.nightTarget = if (ui.lampStep >= 1 || ui.eggOpen) 1f else 0f
+        motion.eveningSeconds = spec.evening?.let { it.durationMs / 1000f } ?: 0f // v1.0.9 Signature evening
         motion.candleTarget = if (ui.eggOpen) 1f else 0f // v1.0.7: Candlelit retired; the egg keeps its candle
         motion.eggActive = ui.eggOpen
     }
@@ -214,7 +222,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, spec.unfolded.plate, maxOf(screenW, screenH), maxOf(screenW, screenH)) }
         }
     }
-    val lowerStyle = remember(prefsVersion) { Prefs.lowerStyle }
+    // v1.0.9: a Signature room offers only its own lower styles.
+    val lowerStyle = remember(prefsVersion, spec.evening) { spec.lowerStyleFor(Prefs.lowerStyle) }
     // v0.9 A: the Lounge plays as the full deck in a room without its art.
     val portraitView = remember(prefsVersion, spec) { effectivePortraitView(spec, Prefs.portraitHero) }
     val lowerArt = rememberSkinImage(spec.id, spec.lower.forStyle(lowerStyle).image, maxOf(screenW, screenH), maxOf(screenW, screenH) / 3)
@@ -248,6 +257,37 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         if (portrait) screenW else maxOf(screenW, screenH),
         if (portrait) screenH else maxOf(screenW, screenH),
     )
+    // v1.0.9 Signature rooms: the dusk plate of the same view, and the lower panel's lit-night art.
+    val evening = spec.evening
+    val duskName = when {
+        evening == null || nightName == null -> null
+        !portrait -> evening.duskPlate("unfolded")
+        else -> evening.duskPlate(portraitView)
+    }
+    val duskPlate = rememberSkinImage(
+        spec.id, duskName,
+        if (portrait) screenW else maxOf(screenW, screenH),
+        if (portrait) screenH else maxOf(screenW, screenH),
+    )
+    val lowerNightArt = rememberSkinImage(
+        spec.id, if (evening != null && nightWanted) evening.lowerNight[lowerStyle] else null,
+        maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
+    )
+    LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id) {
+        if (spec.evening?.nightPalette == null) {
+            Evening.nightPalette = false
+            return@LaunchedEffect
+        }
+        var waited = 0
+        while (waited < 20_000) {
+            val want = motion.night >= 0.5f
+            if (Evening.nightPalette != want) Evening.nightPalette = want
+            if (motion.night == motion.nightTarget) break
+            delay(60)
+            waited += 60
+        }
+        Evening.nightPalette = motion.nightTarget >= 0.5f
+    }
     val vinyl by produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.IO) { SkinStore.vinyl(context, 1024) }
     }
@@ -412,7 +452,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         ) {
             // v0.9 A: roomFreeze: once the browse screen or the settings have settled open, the blurred room is a still.
             Box(Modifier.fillMaxSize().settingsBackdrop(state).roomFreeze(state)) {
-                run {
+                CompositionLocalProvider(LocalDuskPlate provides duskPlate, LocalLowerNightArt provides lowerNightArt) {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
                         if (isCompact) {
                             PortraitScreen(

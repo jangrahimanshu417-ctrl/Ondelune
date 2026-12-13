@@ -210,9 +210,11 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
             }
         }
         SettingRow(RowIcon.SHELF, "Shelf", "The lower panel, unfolded and on phones") {
-            val cur = remember(prefsVersion) { Prefs.lowerStyle }
-            RotaryDial(Prefs.LOWER_LABELS, Prefs.LOWER_STYLES.indexOf(cur).coerceAtLeast(0)) {
-                Prefs.lowerStyle = Prefs.LOWER_STYLES[it]
+            // v1.0.9: a Signature room offers only its own styles, under its own names.
+            val choices = remember(skin.spec.evening) { lowerChoices(skin.spec) }
+            val cur = remember(prefsVersion, skin.spec.evening) { skin.spec.lowerStyleFor(Prefs.lowerStyle) }
+            RotaryDial(choices.map { it.second }, choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)) {
+                Prefs.lowerStyle = choices[it].first
             }
         }
         // v0.9 A: "Browse style" moved to Look (pinch the deck, or the Look button above).

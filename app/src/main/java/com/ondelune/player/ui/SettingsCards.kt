@@ -283,7 +283,8 @@ private fun rememberSummaries(state: AppState, prefsVersion: Int): List<String> 
             (if (samsung) "Android + Samsung · " else "Android · ") + (if (engine == AndroidEngine.CLASSIC) "Classic" else "Studio")
         }
         val view = Prefs.PORTRAIT_LABELS.getOrElse(Prefs.PORTRAIT_VIEWS.indexOf(Prefs.portraitHero)) { "Close-up" }
-        val shelf = Prefs.LOWER_LABELS.getOrElse(Prefs.LOWER_STYLES.indexOf(Prefs.lowerStyle)) { "Gallery Rail" }
+        val shownLower = skin.spec.lowerStyleFor(Prefs.lowerStyle) // v1.0.9: a Signature room's own style names
+        val shelf = lowerChoices(skin.spec).firstOrNull { it.first == shownLower }?.second ?: "Gallery Rail"
         val room = "${skin.spec.name} · $view · $shelf"
         val songs = lib?.tracks?.size ?: 0
         val lists = Store.playlists().size
