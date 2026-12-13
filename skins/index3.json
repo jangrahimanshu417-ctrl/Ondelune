@@ -225,13 +225,16 @@
         "crate_phone.webp",
         "crate_unfolded.webp",
         "dusk_close.webp",
+        "dusk_flex.webp",
         "dusk_full.webp",
         "dusk_table.webp",
         "dusk_unfolded.webp",
+        "flex.webp",
         "lower_carousel.webp",
         "lower_glass.webp",
         "lower_shelf.webp",
         "night_close.webp",
+        "night_flex.webp",
         "night_full.webp",
         "night_lower_carousel.webp",
         "night_lower_glass.webp",
@@ -247,7 +250,7 @@
         "wall_phone.webp",
         "wall_unfolded.webp"
       ],
-      "sizeBytes": 5021520
+      "sizeBytes": 5644969
     }
   ]
 }
