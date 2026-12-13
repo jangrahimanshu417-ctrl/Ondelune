@@ -209,6 +209,15 @@ data class LowerArt(
     val floorBottom: Float = 0.718f,
     val frontY: Float = 0.72f,
     val arcRise: Float = 0.06f,
+    /**
+     * v1.0.10: a sprite (with transparency) the app repeats behind every sleeve at the row's pitch and scrolls with
+     * it, e.g. an arch niche per sleeve on the Gallery Rail; null for none.
+     */
+    val tile: String? = null,
+    /** v1.0.10: the tile's width / height; the Gallery Rail then spaces the sleeves so tiles join seamlessly. */
+    val tileAspect: Float = 0f,
+    /** v1.0.10: how much of the drawer's floor depth a sleeve fills (drawer only; 0.98 is the classic full drawer). */
+    val fill: Float = 0.98f,
 )
 
 data class LowerSpec(
@@ -350,7 +359,13 @@ data class SkinSpec(
     val browse: BrowseSpec = BrowseSpec(),
     /** v1.0.9: the Signature evening; null for ordinary rooms. */
     val evening: EveningSpec? = null,
+    /** v1.0.10: a wider room for the half-folded (tabletop) posture, with its own plate and geometry; null: the unfolded room. */
+    val flex: UnfoldedSpec? = null,
 ) {
+    /** v1.0.10: the room as drawn in the given posture (the flex room replaces the unfolded one in tabletop). */
+    fun forPosture(tabletop: Boolean): SkinSpec =
+        if (tabletop && flex != null) copy(unfolded = flex, night = night.copy(unfolded = null)) else this // the pool follows the flex lamp
+
     /** v1.0.9: the lower style actually shown: a Signature room offers only its own styles. */
     fun lowerStyleFor(pref: String): String {
         val s = evening?.styles?.takeIf { it.isNotEmpty() } ?: return pref
@@ -363,9 +378,8 @@ data class SkinSpec(
         fun parse(text: String, fallback: SkinSpec = MIDNIGHT): SkinSpec = runCatching { parse(JSONObject(text), fallback) }.getOrDefault(fallback)
 
         fun parse(o: JSONObject, fb: SkinSpec = MIDNIGHT): SkinSpec {
-            val u = o.optJSONObject("unfolded")
-            val fu = fb.unfolded
-            val unfolded = if (u == null) fu else {
+            // v1.0.10: the same parser serves "unfolded" and the optional "flex" (half-folded, tabletop) room.
+            fun unfoldedOf(u: JSONObject?, fu: UnfoldedSpec): UnfoldedSpec = if (u == null) fu else {
                 val p = u.optJSONObject("platter")
                 val lampObj = u.optJSONObject("lamp")
                 UnfoldedSpec(
@@ -391,6 +405,8 @@ data class SkinSpec(
                     jewel = jewel(u.optJSONObject("jewel")),
                 )
             }
+            val unfolded = unfoldedOf(o.optJSONObject("unfolded"), fb.unfolded)
+            val flex: UnfoldedSpec? = o.optJSONObject("flex")?.let { fo -> runCatching { unfoldedOf(fo, unfolded) }.getOrNull() }
             val lo = o.optJSONObject("lower")
             val fl = fb.lower
             // The retired "crate" and "tabletop" entries of older packs are ignored.
@@ -472,6 +488,7 @@ data class SkinSpec(
                 pilot = pilot,
                 browse = browse,
                 evening = evening,
+                flex = flex,
             )
         }
 
@@ -723,6 +740,9 @@ data class SkinSpec(
                 floorBottom = floorBottom,
                 frontY = f(o, "frontY", def.frontY).coerceIn(floorBottom - 0.05f, 0.97f),
                 arcRise = f(o, "arcRise", def.arcRise).coerceIn(-0.25f, 0.25f), // v1.0.9: negative = the arc bows up at the centre
+                tile = o.optString("tile", "").trim().takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: def.tile,
+                tileAspect = f(o, "tileAspect", def.tileAspect).coerceIn(0f, 3f),
+                fill = f(o, "fill", def.fill).coerceIn(0.4f, 1f),
             )
         }
 

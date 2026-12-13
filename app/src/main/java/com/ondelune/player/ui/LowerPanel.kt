@@ -191,10 +191,14 @@ fun lowerGeo(
             val titleTop = max(contentTop, rail - knob - gap - titleH)
             val minTop = titleTop + titleH + gap
             // A sleeve hangs on wires 0.2 of its size long; the centre one is 1.12x about the rail; a soft shadow below.
+            // v1.0.10: with a niche tile the wires are longer (the arch's crown shows above each sleeve) and the
+            // sleeves farther apart (each niche is wider than its sleeve).
+            val tiled = art.tile != null
+            val wireK = if (tiled) 0.55f else 0.2f
             fun sizeFor(space: Float): Float {
-                var s = space / (1.12f * 1.2f + 0.08f)
+                var s = space / (1.12f * (1f + wireK) + 0.08f)
                 val forced = minTop - rail
-                if (forced > s * 0.2f) s = (space - 1.12f * forced) / (1.12f + 0.08f)
+                if (forced > s * wireK) s = (space - 1.12f * forced) / (1.12f + 0.08f)
                 return s
             }
             var inline = false
@@ -206,7 +210,7 @@ fun lowerGeo(
             }
             s = min(s, maxS)
             if (s < minRow) s = 0f
-            val wire = max(s * 0.2f, minTop - rail)
+            val wire = max(s * wireK, minTop - rail)
             val sleeveBottom = rail + 1.12f * (wire + s)
             val tTopPx: Float
             if (inline) {
@@ -219,8 +223,11 @@ fun lowerGeo(
             }
             val rowTop = rail - knob - 2f * dp
             val rowBottom = sleeveBottom + s * 0.1f
+            // v1.0.10: with a tile (an open arch bay, pillar centre to pillar centre) the pitch is the tile's width at
+            // the row's height, so neighbouring bays share their pillars and form one colonnade.
+            val tilePitch = if (tiled && art.tileAspect > 0.1f && s > 0f) (rowBottom - rail) * art.tileAspect else 0f
             return LowerGeo(
-                style, w, h, fit, seekHalf, titleTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.35f),
+                style, w, h, fit, seekHalf, titleTop, minTop, inline, tTopPx, t, s, if (tilePitch > s) tilePitch - s else sideGap(s, s * (if (tiled) 0.62f else 0.35f)),
                 rowTop, rowBottom - rowTop, rail + wire - rowTop, rail,
             )
         }
@@ -237,7 +244,7 @@ fun lowerGeo(
             var tTopPx = tTop(a, bottom, t)
             var inline = false
             // The centre sleeve is 1.1x about its bottom and lifted by 0.035 of its size.
-            fun sizeFor(sb: Float): Float = min((sb - minTop) / 1.135f, (sb - ft) * 0.98f)
+            fun sizeFor(sb: Float): Float = min((sb - minTop) / 1.135f, (sb - ft) * art.fill) // v1.0.10: the room's fill
             var sb = min(rest, tTopPx - gap)
             var s = sizeFor(sb)
             if (s < minS) {
@@ -252,7 +259,7 @@ fun lowerGeo(
             val rowTop = min(ft, sb - 1.135f * s) - 2f * dp
             val rowBottom = max(fb, sb + 0.1f * s)
             return LowerGeo(
-                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.3f),
+                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * (if (art.fill < 0.9f) 0.5f else 0.3f)),
                 rowTop, rowBottom - rowTop, sb - s - rowTop, sb,
                 floorTop = ft, floorBottom = fb, frontY = fy,
             )

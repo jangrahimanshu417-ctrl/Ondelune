@@ -31,6 +31,9 @@ object Evening {
 /** The current view's dusk plate in a Signature room (same size and registration as its night plate). */
 val LocalDuskPlate = compositionLocalOf<ImageBitmap?> { null }
 
+/** v1.0.10: the lower style's per-sleeve tile (day, lit night), e.g. the Taj's arch niches; both null for none. */
+val LocalLowerTiles = compositionLocalOf<Pair<ImageBitmap?, ImageBitmap?>> { null to null }
+
 /** The lower panel's lit-night art in a Signature room. */
 val LocalLowerNightArt = compositionLocalOf<ImageBitmap?> { null }
 

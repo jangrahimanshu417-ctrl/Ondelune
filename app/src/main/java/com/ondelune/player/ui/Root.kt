@@ -47,6 +47,7 @@ import com.ondelune.player.lyrics.Lyrics
 import com.ondelune.player.lyrics.LyricsRepo
 import com.ondelune.player.playlistio.PlaylistAutoImport
 import com.ondelune.player.skin.NightSpec
+import com.ondelune.player.skin.SkinSpec
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -215,12 +216,23 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val portrait = usesPortrait(config.screenWidthDp, config.screenHeightDp, tabletop)
     // A pack updated in the background reloads its plate too (as rememberSkinImage does for the night plate).
     val packVersion by SkinStore.packVersion.collectAsState()
-    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, spec.unfolded.plate, portrait, packVersion) {
+    // v1.0.10: half-folded (tabletop), a room with a "flex" plate shows that wider room instead of cropping the square one.
+    val flexOn = tabletop && spec.flex != null
+    val roomSpec = remember(spec, flexOn) { spec.forPosture(flexOn) }
+    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, roomSpec.unfolded.plate, portrait, packVersion) {
         value = if (portrait) {
             null
         } else {
-            withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, spec.unfolded.plate, maxOf(screenW, screenH), maxOf(screenW, screenH)) }
+            withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, roomSpec.unfolded.plate, maxOf(screenW, screenH), maxOf(screenW, screenH)) }
         }
+    }
+    // The room switches posture only once its own plate is ready, so the record never sits on the other plate.
+    var roomShown by remember(spec.id) { mutableStateOf<Pair<SkinSpec, ImageBitmap?>>(roomSpec to null) }
+    LaunchedEffect(roomSpec, plateUnfolded) {
+        val p = plateUnfolded
+        val u = roomSpec.unfolded
+        val fits = p == null || kotlin.math.abs(p.width.toFloat() / p.height - u.imageW.toFloat() / u.imageH) <= 0.02f * u.imageW / u.imageH
+        if (fits) roomShown = roomSpec to p
     }
     // v1.0.9: a Signature room offers only its own lower styles.
     val lowerStyle = remember(prefsVersion, spec.evening) { spec.lowerStyleFor(Prefs.lowerStyle) }
@@ -248,7 +260,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     }
     val nightName = when {
         !nightWanted -> null
-        !portrait -> NightSpec.UNFOLDED_PLATE
+        !portrait -> if (flexOn) FLEX_NIGHT else NightSpec.UNFOLDED_PLATE
         isMinimalView(portraitView) || hero.plate == null -> null
         else -> NightSpec.heroPlate(portraitView)
     }
@@ -261,7 +273,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val evening = spec.evening
     val duskName = when {
         evening == null || nightName == null -> null
-        !portrait -> evening.duskPlate("unfolded")
+        !portrait -> evening.duskPlate(if (flexOn) "flex" else "unfolded")
         else -> evening.duskPlate(portraitView)
     }
     val duskPlate = rememberSkinImage(
@@ -272,6 +284,12 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val lowerNightArt = rememberSkinImage(
         spec.id, if (evening != null && nightWanted) evening.lowerNight[lowerStyle] else null,
         maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
+    )
+    // v1.0.10: the per-sleeve tile of the lower style (the Taj's niches), day and lit night.
+    val tileName = spec.lower.forStyle(lowerStyle).tile
+    val tileDay = rememberSkinImage(spec.id, tileName, 768, 768)
+    val tileNight = rememberSkinImage(
+        spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerNight["${lowerStyle}_tile"] else null, 768, 768,
     )
     LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id) {
         if (spec.evening?.nightPalette == null) {
@@ -452,7 +470,11 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         ) {
             // v0.9 A: roomFreeze: once the browse screen or the settings have settled open, the blurred room is a still.
             Box(Modifier.fillMaxSize().settingsBackdrop(state).roomFreeze(state)) {
-                CompositionLocalProvider(LocalDuskPlate provides duskPlate, LocalLowerNightArt provides lowerNightArt) {
+                CompositionLocalProvider(
+                    LocalDuskPlate provides duskPlate,
+                    LocalLowerNightArt provides lowerNightArt,
+                    LocalLowerTiles provides (tileDay to tileNight),
+                ) {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
                         if (isCompact) {
                             PortraitScreen(
@@ -461,7 +483,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                             )
                         } else {
                             RoomScreen(
-                                state, spec, plateUnfolded, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,
+                                state, roomShown.first, roomShown.second, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,
                                 deckActions, lampActions, lowerStyle, lowerArt, volSprite, nightPlate,
                             )
                         }
@@ -520,3 +542,6 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
 
 /** Night plates are decoded up front when the heap is roomy (about 6 MB each); otherwise on the lamp's first touch. */
 private fun nightPreload(): Boolean = Runtime.getRuntime().maxMemory() >= 256L * 1024L * 1024L
+
+/** v1.0.10: the lamp's night plate of a room's "flex" (half-folded) plate. */
+private const val FLEX_NIGHT = "night_flex.webp"

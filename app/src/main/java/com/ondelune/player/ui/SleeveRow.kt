@@ -55,6 +55,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -167,6 +169,116 @@ private fun PlayingDot(modifier: Modifier) {
     Canvas(modifier.size(10.dp)) {
         drawCircle(Color(0xFFFFD27A), this.size.minDimension / 3)
     }
+}
+
+/**
+ * v1.0.10: the room's tile sprite behind every sleeve of the Gallery Rail and in the empty slots beyond the row's
+ * ends, centred on each slot at the row's pitch and moving with the row, so a sleeve always hangs in its own bay on
+ * every screen. A [seamless] tile (an open arch bay cut from pillar centre to pillar centre) is drawn exactly one
+ * pitch wide from the rail to the row's foot, so neighbours share their pillars and form one colonnade standing on a
+ * slim marble step; any other tile (a niche) keeps its shape. In a Signature room the lit night tile cross-fades in.
+ */
+@Composable
+private fun NicheTiles(
+    listState: LazyListState,
+    geo: LowerGeo,
+    day: ImageBitmap?,
+    night: ImageBitmap?,
+    motion: DeckMotion,
+    seamless: Boolean,
+    pal: Palette,
+    modifier: Modifier,
+) {
+    val nightState = rememberUpdatedState(night)
+    Spacer(
+        modifier.drawWithCache {
+            val s = geo.sleeve
+            val railY = geo.lineY - geo.rowTop
+            val wire = (geo.sleeveY - railY).coerceAtLeast(0f)
+            val pitch = geo.pitch.coerceAtLeast(1f)
+            val top = if (seamless) railY else railY + max(2f * density, s * 0.015f)
+            val bottom = if (seamless) geo.rowH else railY + 1.12f * (wire + s) + s * 0.05f
+            val hN = (bottom - top).coerceAtLeast(1f)
+            // The colonnade's step: a slim marble band with a gold arris, the width of the panel.
+            val stepH = max(3f * density, s * 0.035f)
+            // Below the step, the colonnade's marble floor down to the panel's foot (the transport stands on it).
+            val floorTop = bottom + stepH
+            val floorH = (geo.h - geo.rowTop - floorTop).coerceAtLeast(0f)
+            val floorDay = Brush.verticalGradient(listOf(Color(0xFFE9E2D6), Color(0xFFD6CCBD), Color(0xFFB9AE9E)), floorTop, floorTop + floorH)
+            val floorNight = Brush.verticalGradient(listOf(Color(0xFF2A2F3D), Color(0xFF151A26), Color(0xFF090C14)), floorTop, floorTop + floorH)
+            val step = Brush.verticalGradient(
+                listOf(pal.accentBright.copy(alpha = 0.9f), Color(0xFFF2ECE2), Color(0xFFCFC6B8), Color.Black.copy(alpha = 0.25f)),
+                bottom - stepH * 0.2f, bottom + stepH,
+            )
+            onDrawBehind {
+                val d = day?.takeIf { it.isAlive() } ?: return@onDrawBehind
+                val info = listState.layoutInfo
+                val items = info.visibleItemsInfo
+                if (items.isEmpty()) return@onDrawBehind
+                val src = tileBounds(d)
+                val aspect = src.width.toFloat() / src.height.coerceAtLeast(1)
+                val wN = if (seamless) pitch else min(max(hN * aspect, min(pitch * 0.97f, hN * aspect * 1.08f)), pitch * 0.99f)
+                val n = nightState.value?.takeIf { it.isAlive() }
+                val na = if (n != null) Evening.panelAlpha(motion.night) else 0f
+                val nSrc = if (n != null) tileBounds(n) else null
+                val start = info.viewportStartOffset
+                val dstSize = IntSize(wN.roundToInt().coerceAtLeast(1), hN.roundToInt().coerceAtLeast(1))
+                fun one(cx: Float) {
+                    if (cx + wN / 2f < 0f || cx - wN / 2f > size.width) return
+                    val dst = IntOffset((cx - wN / 2f).roundToInt(), top.roundToInt())
+                    if (na < 0.998f) drawImage(d, src.topLeft, src.size, dst, dstSize, filterQuality = FilterQuality.High)
+                    if (n != null && nSrc != null && na > 0.002f) drawImage(n, nSrc.topLeft, nSrc.size, dst, dstSize, alpha = na, filterQuality = FilterQuality.High)
+                }
+                for (it in items) one(it.offset - start + it.size / 2f)
+                val first = items[0].offset - start + items[0].size / 2f
+                val lastItem = items[items.size - 1]
+                val last = lastItem.offset - start + lastItem.size / 2f
+                var x = first - pitch
+                while (x + wN / 2f > 0f) { one(x); x -= pitch }
+                x = last + pitch
+                while (x - wN / 2f < size.width) { one(x); x += pitch }
+                if (seamless) {
+                    if (floorH > 0f) {
+                        if (na < 0.998f) drawRect(floorDay, Offset(0f, floorTop), Size(size.width, floorH))
+                        if (na > 0.002f) drawRect(floorNight, Offset(0f, floorTop), Size(size.width, floorH), alpha = na)
+                    }
+                    drawRect(step, Offset(0f, bottom - stepH * 0.2f), Size(size.width, stepH * 1.2f))
+                }
+            }
+        },
+    )
+}
+
+/** The opaque bounds of a tile sprite (its transparent margins trimmed), measured once per bitmap. */
+private val tileBoundsCache = java.util.WeakHashMap<android.graphics.Bitmap, IntRect>()
+
+private fun tileBounds(img: ImageBitmap): IntRect {
+    val bmp = img.asAndroidBitmap()
+    synchronized(tileBoundsCache) { tileBoundsCache[bmp]?.let { return it } }
+    val w = bmp.width
+    val h = bmp.height
+    var l = w
+    var t = h
+    var r = -1
+    var b = -1
+    val row = IntArray(w)
+    val step = max(1, h / 256)
+    var y = 0
+    while (y < h) {
+        bmp.getPixels(row, 0, w, 0, y, w, 1)
+        for (x in 0 until w) {
+            if ((row[x] ushr 24) > 128) {
+                if (x < l) l = x
+                if (x > r) r = x
+                if (y < t) t = y
+                if (y > b) b = y
+            }
+        }
+        y += step
+    }
+    val rect = if (r < l || b < t) IntRect(0, 0, w, h) else IntRect(l, t, (r + 1).coerceAtMost(w), (b + step).coerceAtMost(h))
+    synchronized(tileBoundsCache) { tileBoundsCache[bmp] = rect }
+    return rect
 }
 
 /** One sleeve in the row: an album from the library, or a queued track of the playing-from context. */
@@ -316,6 +428,11 @@ fun SleeveRow(
         contentAlignment = Alignment.TopCenter,
     ) {
         if (geo.style == "drawer") DrawerDividers(listState, geo, Modifier.fillMaxSize())
+        // v1.0.10: the room's tile (an arch niche) behind every sleeve, moving with the row so each sleeve hangs in its own.
+        val tiles = LocalLowerTiles.current
+        if (geo.style == "gallery" && tiles.first != null) {
+            NicheTiles(listState, geo, tiles.first, tiles.second, state.motion, skin.spec.lower.gallery.tileAspect > 0.1f, pal, Modifier.fillMaxSize())
+        }
         LazyRow(
             state = listState,
             flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
@@ -461,6 +578,7 @@ private fun GallerySleeve(
     val railY = geo.lineY - geo.rowTop
     val topY = geo.sleeveY
     val originY = (railY / geo.rowH).coerceIn(0f, 1f)
+    val tiledBay = LocalLowerTiles.current.first != null
     Box(
         Modifier
             .width(sleeveDp)
@@ -513,6 +631,11 @@ private fun GallerySleeve(
                 val lipA = Offset(cx - hw1 * 0.92f, hy1)
                 val lipB = Offset(cx + hw1 * 0.92f, hy1)
                 onDrawWithContent {
+                    // v1.0.10: in a tiled colonnade the sleeve hangs free in its arch (no picture light on a rail).
+                    if (tiledBay) {
+                        drawContent()
+                        return@onDrawWithContent
+                    }
                     val lit = 1f - centerDistance(listState, index)
                     val glowA = 0.55f + 0.45f * lit
                     withTransform({ scale(1f, 0.6f, poolC) }) { drawCircle(pool, poolR, poolC, alpha = glowA) }

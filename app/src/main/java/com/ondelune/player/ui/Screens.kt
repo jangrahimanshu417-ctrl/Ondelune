@@ -82,42 +82,69 @@ fun Wordmark(modifier: Modifier = Modifier, lyrics: () -> Float = { 0f }, onTap:
     val tapCb by rememberUpdatedState(onTap)
     Canvas(
         modifier
-            .size(width = 320.dp, height = 92.dp)
+            .size(width = WORDMARK_W, height = 92.dp)
             .pointerInput(Unit) { detectTapGestures(onTap = { tapCb() }, onLongPress = { cb() }) },
     ) {
-        val textSize = 48.sp.toPx()
+        // v1.0.10: a centred masthead. The word, and under it the crescent and tagline as one line, share one centre
+        // line; the tagline is measured and tightened if needed so it is never clipped.
+        val textSize = 46.sp.toPx()
         val reveal = lyrics().coerceIn(0f, 1f)
+        val cx = size.width / 2f
+        val crescentR = 6.dp.toPx()
+        val gap = 9.dp.toPx()
+        var wordW = 0f
+        var lineW = 0f
+        val lineY = textSize + 26.dp.toPx()
         drawIntoCanvas { c ->
             val nc = c.nativeCanvas
             paint.typeface = skin.canvasDisplay
             paint.textSize = textSize
-            paint.letterSpacing = 0.14f
+            paint.letterSpacing = 0.12f
+            paint.shader = null
+            wordW = paint.measureText("Ondelune")
+            val x0 = cx - wordW / 2f
             paint.color = android.graphics.Color.WHITE
             paint.shader = LinearGradient(
-                0f, 0f, size.width * 0.85f, textSize * 0.3f,
+                x0, 0f, x0 + wordW, textSize * 0.3f,
                 intArrayOf(skin.accent.shade(0.7f).toArgb(), skin.accentBright.toArgb(), skin.accent.toArgb(), skin.accentBright.toArgb(), skin.accent.shade(0.75f).toArgb()),
                 floatArrayOf(0f, 0.3f, 0.55f, 0.75f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            nc.drawText("Ondelune", 0f, textSize, paint)
-            val wordW = paint.measureText("Ondelune")
+            // A soft shadow keeps the word legible over bright skies and dark rooms alike.
+            paint.setShadowLayer(6.dp.toPx(), 0f, 1.dp.toPx(), android.graphics.Color.argb(110, 0, 0, 0))
+            nc.drawText("Ondelune", x0, textSize, paint)
             paint.shader = null
             paint.typeface = skin.canvasDisplayItalic
-            paint.textSize = 13.sp.toPx()
-            paint.letterSpacing = 0.42f
-            paint.color = skin.accent.copy(alpha = 1f - 0.85f * reveal).toArgb()
-            nc.drawText("music by moonlight", 26.dp.toPx(), textSize + 24.dp.toPx(), paint)
-            if (reveal > 0.01f) {
-                val y = textSize + 9.dp.toPx()
-                drawLine(
-                    Brush.horizontalGradient(listOf(skin.accentBright.copy(alpha = 0.9f * reveal), skin.accent.copy(alpha = 0.5f * reveal), Color.Transparent), 0f, wordW),
-                    Offset(0f, y), Offset(wordW * reveal, y), 1.dp.toPx(),
-                )
+            paint.textSize = 12.5f.sp.toPx()
+            var spacing = 0.36f
+            paint.letterSpacing = spacing
+            var tagW = paint.measureText(TAGLINE)
+            val room = size.width - 2f * crescentR - gap - 4.dp.toPx()
+            while (tagW > room && spacing > 0.05f) {
+                spacing -= 0.03f
+                paint.letterSpacing = spacing
+                tagW = paint.measureText(TAGLINE)
             }
+            lineW = 2f * crescentR + gap + tagW
+            paint.color = skin.accent.copy(alpha = 1f - 0.85f * reveal).toArgb()
+            nc.drawText(TAGLINE, cx - lineW / 2f + 2f * crescentR + gap, lineY, paint)
+            paint.clearShadowLayer()
         }
-        drawPath(crescentPath(Offset(10.dp.toPx(), textSize + 19.dp.toPx()), 7.dp.toPx()), skin.accentBright.copy(alpha = 1f - 0.85f * reveal))
+        val crescentC = Offset(cx - lineW / 2f + crescentR, lineY - 4.dp.toPx())
+        drawPath(crescentPath(crescentC, crescentR), skin.accentBright.copy(alpha = 1f - 0.85f * reveal))
+        if (reveal > 0.01f) {
+            val y = textSize + 10.dp.toPx()
+            val half = wordW / 2f * reveal
+            drawLine(
+                Brush.horizontalGradient(listOf(Color.Transparent, skin.accentBright.copy(alpha = 0.9f * reveal), Color.Transparent), cx - wordW / 2f, cx + wordW / 2f),
+                Offset(cx - half, y), Offset(cx + half, y), 1.dp.toPx(),
+            )
+        }
     }
 }
+
+private const val TAGLINE = "music by moonlight"
+private val WORDMARK_W = 340.dp
 
 /** An invisible touch target over the lamp: tap for lights, double-tap for warmth, hold for the sleep dial. */
 @Composable
@@ -342,25 +369,13 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(with(density) { (deckH * 0.86f).toDp() - lyricsTop }.coerceAtLeast(120.dp)),
         )
-        // v1.0.4: the wordmark keeps clear of the lamp (top-right, left of the coin, when the lamp is top-left).
-        val markRight = with(density) {
-            val w = 320.dp.toPx()
-            val h = 92.dp.toPx()
-            val t = (statusTop + 18.dp).toPx()
-            val l = 28.dp.toPx()
-            val r = wPx - 14.dp.toPx() - COIN_CLEARANCE.toPx()
-            wordmarkOnRight(Rect(l, t, l + w, t + h), Rect(r - w, t, r, t + h), lamp, geo.lampR)
-        }
+        // v1.0.10: the wordmark is a centred masthead at the top of every room (clear of the lamp, the coin and the glow dot).
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
-            contentAlignment = if (markRight) Alignment.TopEnd else Alignment.TopStart,
+            contentAlignment = Alignment.TopCenter,
         ) {
             Wordmark(
-                if (markRight) {
-                    Modifier.padding(end = 14.dp + COIN_CLEARANCE, top = statusTop + 18.dp)
-                } else {
-                    Modifier.padding(start = 28.dp, top = statusTop + 18.dp)
-                },
+                Modifier.padding(top = statusTop + 14.dp),
                 lyrics = { reveal.value },
                 onTap = {
                     view.haptic(HapticFeedbackConstants.CLOCK_TICK)
