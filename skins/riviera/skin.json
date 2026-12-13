@@ -1,0 +1,345 @@
+{
+  "id": "riviera",
+  "name": "Riviera Pavilion",
+  "version": 1,
+  "tagline": "Ivory, gold and a Mediterranean afternoon",
+  "signature": true,
+  "palette": {
+    "accent": "#A67C2E",
+    "accentBright": "#8A6420",
+    "text": "#2B2118",
+    "textDim": "#6E5E4B",
+    "background": "#F4EEE3",
+    "glow": "#FFE2A8",
+    "shadow": "#5B4630",
+    "panelText": "#F4ECDD",
+    "panelTextDim": "#B8AC98",
+    "panelAccent": "#E2C27C"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond.ttf",
+    "body": "CormorantGaramond.ttf"
+  },
+  "arm": {
+    "style": "gold",
+    "shape": "straight",
+    "thickness": 1.0
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "glass",
+    "volume": 0.22
+  },
+  "recordTint": "#0A0909",
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4918,
+      "cy": 0.4821,
+      "rx": 0.1945,
+      "ry": 0.0382
+    },
+    "spindle": {
+      "x": 0.4918,
+      "y": 0.4424
+    },
+    "armBase": {
+      "x": 0.684,
+      "y": 0.4705
+    },
+    "armTop": {
+      "x": 0.684,
+      "y": 0.4234
+    },
+    "lamp": {
+      "x": 0.15,
+      "y": 0.257,
+      "r": 0.1
+    },
+    "plinthFrontY": 0.5407,
+    "tabletopTopY": 0.612,
+    "recordBox": {
+      "x": 0.81,
+      "y": 0.324,
+      "w": 0.19,
+      "h": 0.296
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.728,
+      "cy": 0.531,
+      "r": 0.018,
+      "startDeg": -135,
+      "sweepDeg": 270
+    },
+    "jewel": {
+      "x": 0.27,
+      "y": 0.565,
+      "r": 0.008
+    }
+  },
+  "portrait": {
+    "full": {
+      "plate": "portrait_full.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.4941,
+        "cy": 0.5412,
+        "rx": 0.2471,
+        "ry": 0.0343
+      },
+      "spindle": {
+        "x": 0.4941,
+        "y": 0.5036
+      },
+      "armBase": {
+        "x": 0.731,
+        "y": 0.53
+      },
+      "armTop": {
+        "x": 0.731,
+        "y": 0.489
+      },
+      "lamp": {
+        "x": 0.133,
+        "y": 0.29,
+        "r": 0.12
+      },
+      "plinthFrontY": 0.5949,
+      "recordBox": {
+        "x": 0.82,
+        "y": 0.363,
+        "w": 0.18,
+        "h": 0.239
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.7848,
+        "cy": 0.5877,
+        "r": 0.024,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.24,
+        "y": 0.615,
+        "r": 0.008
+      }
+    },
+    "close": {
+      "plate": "portrait_close.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.1,
+        "cy": 0.5024,
+        "rx": 0.6601,
+        "ry": 0.1213
+      },
+      "spindle": {
+        "x": 0.1,
+        "y": 0.4571
+      },
+      "armBase": {
+        "x": 0.735,
+        "y": 0.4705
+      },
+      "armTop": {
+        "x": 0.735,
+        "y": 0.397
+      },
+      "lamp": {
+        "x": 0.12,
+        "y": 0.105,
+        "r": 0.12
+      },
+      "plinthFrontY": 0.687,
+      "recordBox": {
+        "x": 0.807,
+        "y": 0.3,
+        "w": 0.193,
+        "h": 0.216
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.8317,
+        "cy": 0.6271,
+        "r": 0.045,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.3,
+        "y": 0.74,
+        "r": 0.01
+      }
+    },
+    "table": {
+      "plate": "portrait_table.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.5011,
+        "cy": 0.5486,
+        "rx": 0.2671,
+        "ry": 0.1717,
+        "r": 0.2671
+      },
+      "spindle": {
+        "x": 0.5032,
+        "y": 0.5509
+      },
+      "sleeve": {
+        "cx": 0.27,
+        "cy": 0.56,
+        "size": 0.44,
+        "rotDeg": -8
+      },
+      "armBase": {
+        "x": 0.757,
+        "y": 0.405
+      },
+      "armTop": {
+        "x": 0.757,
+        "y": 0.398
+      },
+      "lamp": {
+        "x": 0.12,
+        "y": 0.1,
+        "r": 0.14
+      },
+      "plinthFrontY": 0.736,
+      "recordBox": {
+        "x": 0.706,
+        "y": 0.0,
+        "w": 0.294,
+        "h": 0.266
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.8,
+        "cy": 0.7,
+        "r": 0.022,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.74,
+        "y": 0.715,
+        "r": 0.008
+      }
+    },
+    "minimal": {
+      "backdrop": "portrait_minimal.webp"
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6202
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "baseY": 0.6202
+    },
+    "carousel": {
+      "image": "lower_carousel.webp",
+      "baseY": 0.6211,
+      "arcRise": -0.0577
+    }
+  },
+  "night": {
+    "unfolded": {
+      "poolX": 0.15,
+      "poolY": 0.55,
+      "poolR": 0.09
+    },
+    "full": {
+      "poolX": 0.135,
+      "poolY": 0.555,
+      "poolR": 0.096
+    },
+    "close": {
+      "poolX": 0.11,
+      "poolY": 0.38,
+      "poolR": 0.08
+    },
+    "table": {
+      "poolX": 0.19,
+      "poolY": 0.26,
+      "poolR": 0.09
+    }
+  },
+  "evening": {
+    "styles": [
+      "shelf",
+      "glass",
+      "carousel"
+    ],
+    "styleNames": {
+      "shelf": "Ivory Console",
+      "glass": "Infinity Pool",
+      "carousel": "Teak Deck"
+    },
+    "durationMs": 4200,
+    "dusk": {
+      "unfolded": "dusk_unfolded.webp",
+      "full": "dusk_full.webp",
+      "close": "dusk_close.webp",
+      "table": "dusk_table.webp"
+    },
+    "lowerNight": {
+      "shelf": "night_lower_shelf.webp",
+      "glass": "night_lower_glass.webp",
+      "carousel": "night_lower_carousel.webp"
+    },
+    "nightPalette": {
+      "accent": "#D9A951",
+      "accentBright": "#F3C76A",
+      "text": "#FBF4E4",
+      "textDim": "#CBBEA4",
+      "background": "#0B0E16",
+      "glow": "#FFD58A",
+      "shadow": "#000000",
+      "panelText": "#F4ECDD",
+      "panelTextDim": "#B8AC98",
+      "panelAccent": "#E2C27C"
+    }
+  },
+  "browse": {
+    "style": "crate",
+    "crate": {
+      "phone": {
+        "innerL": 0.1037,
+        "innerR": 0.9259,
+        "backY": 0.4425,
+        "frontY": 0.4735,
+        "labelY": 0.78
+      },
+      "unfolded": {
+        "innerL": 0.24,
+        "innerR": 0.7839,
+        "backY": 0.4036,
+        "frontY": 0.4346,
+        "labelY": 0.8
+      }
+    },
+    "wall": {
+      "phone": {
+        "top": 0.17,
+        "bottom": 0.61,
+        "ledgeY": 0.654
+      },
+      "unfolded": {
+        "top": 0.1,
+        "bottom": 0.655,
+        "ledgeY": 0.7026
+      }
+    },
+    "ink": "#2B2118"
+  }
+}
