@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -1041,8 +1042,12 @@ private fun SleevePull(state: AppState, album: Album, look: SettingsLook, pull: 
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { HiResBadge(hiRes) }
             }
         }
+        // v1.0.11: the "Now playing" tag points the liner notes at the playing song (+1: the header item).
+        val listState = rememberLazyListState()
+        FocusTrackEffect(state, albumPlace(album.id), listState, album.tracks, 1)
         // The cream liner notes: below the sleeve on a phone, beside it unfolded; they scroll for long albums.
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .offset { IntOffset(listL.roundToInt(), listT.roundToInt()) }
                 .size(listW, listH)
@@ -1084,5 +1089,16 @@ private fun SleevePull(state: AppState, album: Album, look: SettingsLook, pull: 
             GlyphIcon(Glyph.BACK, look.goldBright, 18.dp) { popAlbum(ui) }
             SmallCaps(album.artist, look.inkDim, Modifier.padding(start = 2.dp), size = 9.sp)
         }
+        // v1.0.11: the "Now playing" tag, top right of the pulled sleeve.
+        NowPlayingTag(
+            state,
+            look,
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = 12.dp, top = 12.dp)
+                .graphicsLayer { alpha = pull.value },
+            onTap = { openPlayingAlbum(state) },
+        )
     }
 }

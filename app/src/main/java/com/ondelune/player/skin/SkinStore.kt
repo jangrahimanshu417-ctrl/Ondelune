@@ -280,8 +280,27 @@ object SkinStore {
         val bytes = (if (id == BUILT_IN) null else readFile(context, id, "preview.webp"))
             ?: runCatching { context.assets.open("skins_preview/$id.webp").use { it.readBytes() } }.getOrNull()
             ?: readFile(context, BUILT_IN, "preview.webp").takeIf { id == BUILT_IN }
+            ?: remotePreview(context, id) // v1.0.11: rooms newer than the app show their own preview, not a placeholder
             ?: return null
         return decodeCached("preview/$id", bytes, 512, 512)
+    }
+
+    /**
+     * v1.0.11: the preview of a room that is listed but neither bundled nor downloaded, fetched once from the
+     * repository and kept in app storage. Called off the main thread (the gallery loads previews on IO).
+     */
+    private fun remotePreview(context: Context, id: String): ByteArray? {
+        if (id == BUILT_IN || id in RETIRED || id.contains('/') || id.contains("..")) return null
+        val f = File(File(context.filesDir, "skins_preview"), "$id.webp")
+        if (f.exists() && f.length() > 0) return runCatching { f.readBytes() }.getOrNull()
+        if (!isOnline(context.applicationContext)) return null
+        val bytes = runCatching { httpGet(BASE_URL + "$id/preview.webp") { _, _ -> } }.getOrNull() ?: return null
+        if (bytes.size < 64) return null
+        runCatching {
+            f.parentFile?.mkdirs()
+            f.writeBytes(bytes)
+        }
+        return bytes
     }
 
     private fun decodeCached(key: String, bytes: ByteArray, targetW: Int, targetH: Int): ImageBitmap? {

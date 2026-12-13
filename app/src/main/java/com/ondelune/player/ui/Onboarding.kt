@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -122,6 +123,13 @@ enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF, VIEW }
 /** Permission, music source, the skin gallery, the shelf and the portrait view, shown once. */
 @Composable
 fun Onboarding(state: AppState, granted: Boolean, onAskPermission: () -> Unit, onFinish: () -> Unit) {
+    // v1.0.11: setup always sits on a dark, quiet stage with the room's panel (light) lettering, so a bright room
+    // (Riviera, Taj Mahal, Modern) never washes its titles out.
+    PanelTheme { OnboardingContent(state, granted, onAskPermission, onFinish) }
+}
+
+@Composable
+private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission: () -> Unit, onFinish: () -> Unit) {
     val skin = LocalSkin.current
     val context = LocalContext.current
     var step by remember {
@@ -145,7 +153,14 @@ fun Onboarding(state: AppState, granted: Boolean, onAskPermission: () -> Unit, o
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(skin.background.shade(1.3f), Color(0xFF030408))))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        if (skin.background.luminance() > 0.3f) Color(0xFF1B1A20) else skin.background.shade(1.3f),
+                        Color(0xFF030408),
+                    ),
+                ),
+            )
             .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding()
             .navigationBarsPadding(),

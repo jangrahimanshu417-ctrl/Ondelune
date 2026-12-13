@@ -1,7 +1,7 @@
 {
   "id": "riviera",
   "name": "Riviera Pavilion",
-  "version": 2,
+  "version": 3,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -34,51 +34,51 @@
   "recordTint": "#0A0909",
   "unfolded": {
     "plate": "plate_unfolded.webp",
-    "imageW": 1254,
-    "imageH": 1254,
+    "imageW": 1536,
+    "imageH": 1024,
     "platter": {
-      "cx": 0.4918,
-      "cy": 0.4821,
-      "rx": 0.1945,
-      "ry": 0.0382
+      "cx": 0.4887,
+      "cy": 0.5287,
+      "rx": 0.1192,
+      "ry": 0.0318
     },
     "spindle": {
-      "x": 0.4918,
-      "y": 0.4424
+      "x": 0.4887,
+      "y": 0.526
     },
     "armBase": {
-      "x": 0.684,
-      "y": 0.4705
+      "x": 0.6077,
+      "y": 0.5157
     },
     "armTop": {
-      "x": 0.684,
-      "y": 0.4234
+      "x": 0.6077,
+      "y": 0.4804
     },
     "lamp": {
-      "x": 0.15,
-      "y": 0.257,
-      "r": 0.1
+      "x": 0.163,
+      "y": 0.3,
+      "r": 0.075
     },
-    "plinthFrontY": 0.5407,
-    "tabletopTopY": 0.612,
+    "plinthFrontY": 0.605,
+    "tabletopTopY": 0.66,
     "recordBox": {
-      "x": 0.81,
-      "y": 0.324,
-      "w": 0.19,
-      "h": 0.296
+      "x": 0.805,
+      "y": 0.44,
+      "w": 0.145,
+      "h": 0.22
     },
     "volume": {
       "type": "dial",
-      "cx": 0.728,
-      "cy": 0.531,
-      "r": 0.018,
+      "cx": 0.6229,
+      "cy": 0.614,
+      "r": 0.012,
       "startDeg": -135,
       "sweepDeg": 270
     },
     "jewel": {
-      "x": 0.27,
-      "y": 0.565,
-      "r": 0.008
+      "x": 0.36,
+      "y": 0.61,
+      "r": 0.006
     }
   },
   "portrait": {
@@ -254,9 +254,9 @@
   },
   "night": {
     "unfolded": {
-      "poolX": 0.15,
-      "poolY": 0.55,
-      "poolR": 0.09
+      "poolX": 0.163,
+      "poolY": 0.34,
+      "poolR": 0.08
     },
     "full": {
       "poolX": 0.135,

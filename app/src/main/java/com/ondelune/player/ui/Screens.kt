@@ -75,7 +75,13 @@ class LampActions(val onTap: () -> Unit, val onDoubleTap: () -> Unit, val onLong
  * appears under it while they show, [lyrics] 0..1); a long-press opens the rear panel.
  */
 @Composable
-fun Wordmark(modifier: Modifier = Modifier, lyrics: () -> Float = { 0f }, onTap: () -> Unit = {}, onLongPress: () -> Unit) {
+fun Wordmark(
+    modifier: Modifier = Modifier,
+    lyrics: () -> Float = { 0f },
+    onTap: () -> Unit = {},
+    ink: () -> Float = { -1f }, // v1.0.11: 0 light lettering .. 1 deep lettering (background-aware); < 0: the room's gold
+    onLongPress: () -> Unit,
+) {
     val skin = LocalSkin.current
     val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val cb by rememberUpdatedState(onLongPress)
@@ -89,6 +95,8 @@ fun Wordmark(modifier: Modifier = Modifier, lyrics: () -> Float = { 0f }, onTap:
         // line; the tagline is measured and tightened if needed so it is never clipped.
         val textSize = 46.sp.toPx()
         val reveal = lyrics().coerceIn(0f, 1f)
+        val inkT = ink()
+        val mc = if (inkT >= 0f) markColors(inkT, skin.accent, skin.accentBright) else null
         val cx = size.width / 2f
         val crescentR = 6.dp.toPx()
         val gap = 9.dp.toPx()
@@ -106,12 +114,16 @@ fun Wordmark(modifier: Modifier = Modifier, lyrics: () -> Float = { 0f }, onTap:
             paint.color = android.graphics.Color.WHITE
             paint.shader = LinearGradient(
                 x0, 0f, x0 + wordW, textSize * 0.3f,
-                intArrayOf(skin.accent.shade(0.7f).toArgb(), skin.accentBright.toArgb(), skin.accent.toArgb(), skin.accentBright.toArgb(), skin.accent.shade(0.75f).toArgb()),
+                if (mc != null) {
+                    intArrayOf(mc.lo.toArgb(), mc.hi.toArgb(), mc.mid.toArgb(), mc.hi.toArgb(), mc.lo.toArgb())
+                } else {
+                    intArrayOf(skin.accent.shade(0.7f).toArgb(), skin.accentBright.toArgb(), skin.accent.toArgb(), skin.accentBright.toArgb(), skin.accent.shade(0.75f).toArgb())
+                },
                 floatArrayOf(0f, 0.3f, 0.55f, 0.75f, 1f),
                 Shader.TileMode.CLAMP,
             )
             // A soft shadow keeps the word legible over bright skies and dark rooms alike.
-            paint.setShadowLayer(6.dp.toPx(), 0f, 1.dp.toPx(), android.graphics.Color.argb(110, 0, 0, 0))
+            paint.setShadowLayer(6.dp.toPx(), 0f, 1.dp.toPx(), mc?.halo?.toArgb() ?: android.graphics.Color.argb(110, 0, 0, 0))
             nc.drawText("Ondelune", x0, textSize, paint)
             paint.shader = null
             paint.typeface = skin.canvasDisplayItalic
@@ -126,12 +138,12 @@ fun Wordmark(modifier: Modifier = Modifier, lyrics: () -> Float = { 0f }, onTap:
                 tagW = paint.measureText(TAGLINE)
             }
             lineW = 2f * crescentR + gap + tagW
-            paint.color = skin.accent.copy(alpha = 1f - 0.85f * reveal).toArgb()
+            paint.color = (mc?.mid ?: skin.accent).copy(alpha = 1f - 0.85f * reveal).toArgb()
             nc.drawText(TAGLINE, cx - lineW / 2f + 2f * crescentR + gap, lineY, paint)
             paint.clearShadowLayer()
         }
         val crescentC = Offset(cx - lineW / 2f + crescentR, lineY - 4.dp.toPx())
-        drawPath(crescentPath(crescentC, crescentR), skin.accentBright.copy(alpha = 1f - 0.85f * reveal))
+        drawPath(crescentPath(crescentC, crescentR), (mc?.hi ?: skin.accentBright).copy(alpha = 1f - 0.85f * reveal))
         if (reveal > 0.01f) {
             val y = textSize + 10.dp.toPx()
             val half = wordW / 2f * reveal
@@ -255,7 +267,8 @@ fun RoomScreen(
         val imgH = plate?.height?.toFloat() ?: u.imageH.toFloat()
         val geo = remember(wPx, deckH, u, imgW, imgH, tabletop) {
             val keep0 = u.platter.cx - u.platter.rx * 1.12f
-            val keep1 = max(u.armBase.x + 0.07f, u.platter.cx + u.platter.rx * 1.12f)
+            // v1.0.11: the crate stays whole on screen too (wide plates such as the Taj and the Riviera crop at the sides).
+            val keep1 = max(max(u.armBase.x + 0.07f, u.platter.cx + u.platter.rx * 1.12f), u.recordBox?.let { (it.x + it.w + 0.01f).coerceAtMost(1f) } ?: 0f)
             val fit = if (tabletop) {
                 PlateFit.fill(wPx, deckH, imgW, imgH, focusX = u.platter.cx, focusY = u.platter.cy + 0.03f, keepX0 = keep0, keepX1 = keep1)
             } else {
@@ -369,19 +382,31 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(with(density) { (deckH * 0.86f).toDp() - lyricsTop }.coerceAtLeast(120.dp)),
         )
-        // v1.0.10: the wordmark is a centred masthead at the top of every room (clear of the lamp, the coin and the glow dot).
-        Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Wordmark(
-                Modifier.padding(top = statusTop + 14.dp),
+        // v1.0.11: the wordmark is a small brass maker's plate on the plinth's front face (the pilot light's line),
+        // clear of the pilot light, the volume control and the crate. The sky and the view above stay untouched.
+        val badge = remember(geo, jewelC, pilotPx, wPx, deckH, u.volume) {
+            with(density) {
+                val avoid = ArrayList<Rect>(3)
+                avoid += rectAround(jewelC, pilotPx + 6.dp.toPx())
+                volumeArea(geo, u.volume)?.let { avoid += it }
+                avoid += geo.recordBox
+                badgeSpot(
+                    geo.center.x, jewelC.y, geo.platRx, wPx,
+                    statusTop.toPx() + 60.dp.toPx(), deckH - SEEK_HALF.toPx() - 6.dp.toPx(), avoid, density.density,
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+            PlinthBadge(
+                badge,
+                night = { max(motion.dim, DayLight.nightMix) },
                 lyrics = { reveal.value },
                 onTap = {
                     view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                     ui.lyricsOpen = !ui.lyricsOpen
                 },
-            ) { ui.rearOpen = true }
+                onLongPress = { ui.rearOpen = true },
+            )
         }
         // Hotspots sit on top so they stay active in lights-down mode.
         if (lamp != null && lamp.y < deckH) {

@@ -137,6 +137,24 @@ fun TrackMenuSheet(state: AppState) {
                     ui.menu = null
                 }
             }
+            // v1.0.11: "Delete from phone…" sits high in the list (it was last, below the fold on small screens),
+            // and an album's menu offers it too: one song goes straight to the warning, more open the tracks.
+            if (t != null) {
+                MenuItem("Delete from phone…", Glyph.MORE) {
+                    ui.menu = null
+                    ui.deleteTrack = t
+                }
+            } else if (a != null && a.tracks.isNotEmpty()) {
+                MenuItem("Delete from phone…", Glyph.MORE) {
+                    ui.menu = null
+                    if (a.tracks.size == 1) {
+                        ui.deleteTrack = a.tracks[0]
+                    } else {
+                        ui.openCrate(CrateTab.ALBUMS, CrateDest.AlbumAt(a.id))
+                        state.toast("Hold a song to delete it from your phone")
+                    }
+                }
+            }
             if (a != null && t != null) {
                 MenuItem("Go to album", Glyph.MORE) {
                     ui.menu = null
@@ -166,13 +184,6 @@ fun TrackMenuSheet(state: AppState) {
                 MenuItem("Track info", Glyph.MORE) {
                     ui.menu = null
                     ui.trackInfo = t
-                }
-            }
-            if (t != null) {
-                // v1.0.7: delete the file itself, behind the "Break the record" warning.
-                MenuItem("Delete from phone…", Glyph.MORE) {
-                    ui.menu = null
-                    ui.deleteTrack = t
                 }
             }
             Spacer(Modifier.height(8.dp))

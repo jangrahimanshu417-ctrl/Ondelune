@@ -1,7 +1,7 @@
 {
   "id": "taj",
   "name": "Taj Mahal",
-  "version": 1,
+  "version": 2,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -33,51 +33,51 @@
   "recordTint": "#0A0A10",
   "unfolded": {
     "plate": "plate_unfolded.webp",
-    "imageW": 1254,
-    "imageH": 1254,
+    "imageW": 1536,
+    "imageH": 1024,
     "platter": {
-      "cx": 0.4891,
-      "cy": 0.5675,
-      "rx": 0.188,
-      "ry": 0.0356
+      "cx": 0.4935,
+      "cy": 0.5736,
+      "rx": 0.1223,
+      "ry": 0.0276
     },
     "spindle": {
-      "x": 0.4891,
-      "y": 0.5655
+      "x": 0.4935,
+      "y": 0.5708
     },
     "armBase": {
-      "x": 0.727,
-      "y": 0.556
+      "x": 0.6304,
+      "y": 0.5889
     },
     "armTop": {
-      "x": 0.727,
-      "y": 0.506
+      "x": 0.6304,
+      "y": 0.5396
     },
     "lamp": {
-      "x": 0.155,
-      "y": 0.27,
-      "r": 0.075
+      "x": 0.184,
+      "y": 0.2949,
+      "r": 0.06
     },
-    "plinthFrontY": 0.62,
-    "tabletopTopY": 0.68,
+    "plinthFrontY": 0.6333,
+    "tabletopTopY": 0.6641,
     "recordBox": {
-      "x": 0.8,
-      "y": 0.43,
-      "w": 0.2,
-      "h": 0.24
+      "x": 0.77,
+      "y": 0.4727,
+      "w": 0.135,
+      "h": 0.1914
     },
     "volume": {
       "type": "dial",
-      "cx": 0.75,
-      "cy": 0.62,
-      "r": 0.016,
+      "cx": 0.65,
+      "cy": 0.6367,
+      "r": 0.012,
       "startDeg": -135,
       "sweepDeg": 270
     },
     "jewel": {
-      "x": 0.3,
-      "y": 0.64,
-      "r": 0.008
+      "x": 0.36,
+      "y": 0.6436,
+      "r": 0.006
     }
   },
   "flex": {
@@ -306,9 +306,9 @@
   },
   "night": {
     "unfolded": {
-      "poolX": 0.155,
-      "poolY": 0.3,
-      "poolR": 0.09
+      "poolX": 0.184,
+      "poolY": 0.3349,
+      "poolR": 0.08
     },
     "full": {
       "poolX": 0.16,

@@ -213,6 +213,10 @@ class UiState {
     /** The wall was opened straight to one list's liner notes (from the browse screen); closing them closes the wall. */
     var wallDirect by mutableStateOf(false)
 
+    // v1.0.11: "Now playing" tag — scroll the list named by [focusPlace] to this song, then clear it.
+    var focusTrack by mutableStateOf<Long?>(null)
+    var focusPlace by mutableStateOf("")
+
     /** Opens a playlist's or smart list's liner notes (the v0.7 listening-room view) over the browse screen. */
     fun openList(dest: CrateDest, from: androidx.compose.ui.geometry.Rect = androidx.compose.ui.geometry.Rect.Zero) {
         pullFrom = from

@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -230,7 +231,8 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         // v0.9 A: one large hero sleeve at the front, the others behind it with only their tops showing.
         val layout = remember(innerL, innerR, backY, frontY, headerPx, peekGap) {
             val inner = (innerR - innerL).coerceAtLeast(10f)
-            val w0 = min(inner * 0.9f, ((frontY - headerPx) / 1.12f).coerceAtLeast(inner * 0.3f))
+            // v1.0.11: the hero sleeve fills more of the crate (its peeking neighbours give up some height for it).
+            val w0 = min(inner * 0.88f, ((frontY - headerPx) / 0.94f).coerceAtLeast(inner * 0.3f))
             val bottom0 = frontY + w0 * 0.14f
             val shrink = 0.022f
             val frontTop = bottom0 - w0
@@ -260,6 +262,10 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         val filling = top is CrateDest.ArtistAt || top is CrateDest.GenreAt || (fillNode != null && fillNode.children.isEmpty())
         val tab = ui.crateTab
         val cardOpen = ui.browsePage && isListTab(tab) && !filling
+        // v1.0.11: a leaf folder fills the crate with its records, so a "Now playing" jump there pulls the album.
+        LaunchedEffect(filling, ui.focusTrack) {
+            if (filling && ui.focusTrack != null && ui.focusPlace.startsWith("folder:")) openPlayingAlbum(state)
+        }
         // A list section without its card holds every record; its strip label stays lit on Albums.
         val shownTab = if (isListTab(tab) && !ui.browsePage && !filling) CrateTab.ALBUMS else tab
         val hi = ui.browseHiRes
@@ -288,7 +294,7 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         Column(Modifier.fillMaxWidth()) {
             BrowseTopBar(state, look, "Ondelune · The crate")
             CrateStrip(state, look, if (filling) CrateTab.ALBUMS else shownTab)
-            CrateCaption(state, lib, look, top, filling, fillNode?.name, shownTab, items.size)
+            CrateCaption(state, lib, look, top, filling, fillNode?.name, shownTab, items.size, tagOn = !cardOpen)
         }
 
         // ---- The engraved directory card for the list sections, in front of the dimmed crate
@@ -307,8 +313,9 @@ private fun CrateStrip(state: AppState, look: SettingsLook, active: CrateTab) {
     val skin = LocalSkin.current
     val view = LocalView.current
     val shape = RoundedCornerShape(3.dp)
-    val brassHi = lerp(look.goldBright, Color.Black, 0.25f)
-    val brassLo = lerp(look.gold, Color.Black, 0.55f)
+    // v1.0.11: a deep bronze strip with ivory lettering (it read as dull olive on light rooms).
+    val brassHi = lerp(look.gold, Color.Black, 0.52f)
+    val brassLo = lerp(look.gold, Color.Black, 0.78f)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier
@@ -329,7 +336,7 @@ private fun CrateStrip(state: AppState, look: SettingsLook, active: CrateTab) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BROWSE_SECTIONS.forEachIndexed { i, t ->
-                if (i > 0) Text("·", color = Color(0xFF2A1D0B).copy(alpha = 0.6f), fontFamily = skin.display, fontSize = 14.sp)
+                if (i > 0) Text("·", color = IVORY.copy(alpha = 0.45f), fontFamily = skin.display, fontSize = 14.sp)
                 val on = t == active
                 Box(
                     Modifier
@@ -345,7 +352,7 @@ private fun CrateStrip(state: AppState, look: SettingsLook, active: CrateTab) {
                     // Engraved: a light lower lip under dark lettering; the lit one glows in gold.
                     Text(
                         t.label,
-                        color = if (on) Color.Transparent else Color.White.copy(alpha = 0.22f),
+                        color = if (on) Color.Transparent else Color.Black.copy(alpha = 0.35f),
                         fontFamily = skin.display,
                         fontSize = 16.sp,
                         maxLines = 1,
@@ -353,7 +360,7 @@ private fun CrateStrip(state: AppState, look: SettingsLook, active: CrateTab) {
                     )
                     Text(
                         t.label,
-                        color = if (on) look.goldBright else Color(0xFF2A1D0B),
+                        color = if (on) Color(0xFFFFF7E6) else IVORY.copy(alpha = 0.78f),
                         fontFamily = skin.display,
                         fontSize = 16.sp,
                         maxLines = 1,
@@ -375,6 +382,7 @@ private fun CrateCaption(
     folderName: String?,
     shownTab: CrateTab,
     count: Int,
+    tagOn: Boolean = false, // v1.0.11: the "Now playing" tag (the list card carries its own)
 ) {
     val ui = state.ui
     val skin = LocalSkin.current
@@ -416,6 +424,8 @@ private fun CrateCaption(
                 }
             }
         }
+        // v1.0.11: the sleeves in the crate are records, so the tag pulls the playing one.
+        if (tagOn && lib != null) NowPlayingTag(state, look, onTap = { openPlayingAlbum(state) })
     }
 }
 
@@ -720,7 +730,7 @@ private fun CrateLabel(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 2f), 8f)),
+            style = TextStyle(shadow = Shadow(labelHalo(ink), Offset(0f, 2f), 8f)), // v1.0.11: a halo that suits the ink
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -732,7 +742,7 @@ private fun CrateLabel(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f)),
+            style = TextStyle(shadow = Shadow(labelHalo(ink), Offset(0f, 1f), 4f)),
         )
     }
 }
@@ -1041,3 +1051,10 @@ internal fun DirectoryPanel(state: AppState, look: SettingsLook, title: String, 
         }
     }
 }
+
+/** v1.0.11: the crate strip's ivory lettering. */
+private val IVORY = Color(0xFFF3EAD6)
+
+/** v1.0.11: dark lettering gets a soft ivory halo, light lettering a dark one (never a black smudge under dark ink). */
+private fun labelHalo(ink: Color): Color =
+    if (ink.luminance() < 0.3f) Color(0xFFFFF8EC).copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.6f)

@@ -1268,6 +1268,8 @@ private fun LinerNotesLayer(state: AppState, look: SettingsLook, lift: Animatabl
         val fullDp = with(dens) { full.toDp() }
         val headerDp = with(dens) { headerPx.toDp() }
         val listState = rememberLazyListState()
+        // v1.0.11: the "Now playing" tag scrolls to the song (+2: the top spacer and the liner header).
+        FocusTrackEffect(state, listPlace(dest), listState, tracks, 2)
 
         // The room dims around the lifted frame; the wall stays out of reach while it is up.
         Spacer(
@@ -1337,6 +1339,20 @@ private fun LinerNotesLayer(state: AppState, look: SettingsLook, lift: Animatabl
         Box(Modifier.statusBarsPadding().padding(start = 6.dp, top = 6.dp).graphicsLayer { alpha = lift.value }) {
             GlyphIcon(Glyph.BACK, look.goldBright, 18.dp) { ui.wallDest = null }
         }
+        // v1.0.11: the "Now playing" tag, top right; another list's song opens its album instead.
+        NowPlayingTag(
+            state,
+            look,
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = 12.dp, top = 12.dp)
+                .graphicsLayer { alpha = lift.value },
+            onTap = {
+                val t = state.current
+                if (t != null && tracks.any { it.id == t.id }) focusTrackIn(state, listPlace(dest), t.id) else openPlayingAlbum(state)
+            },
+        )
     }
 }
 

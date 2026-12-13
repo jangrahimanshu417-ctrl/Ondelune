@@ -425,42 +425,46 @@ fun AlbumTile(album: Album, modifier: Modifier = Modifier, onTap: () -> Unit, on
  */
 @Composable
 internal fun SectionBody(state: AppState, lib: Library, tab: CrateTab, dest: CrateDest?, look: SettingsLook, columns: Int, modifier: Modifier = Modifier) {
-    Box(modifier) {
-        when (dest) {
-            is CrateDest.ArtistAt -> {
-                val a = lib.artistByName[dest.name]
-                if (a == null) {
-                    QuietLine("This artist is no longer in the library.", look)
-                } else {
-                    AlbumsBody(state, a.albums, look, columns, chip = false) {
-                        GroupHeader(a.name, "${a.albums.size} record${if (a.albums.size == 1) "" else "s"} · ${a.tracks.size} songs", a.tracks, state, look)
+    // v1.0.11: the "Now playing" tag above every section's list.
+    Column(modifier) {
+        NowPlayingLine(state, look)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (dest) {
+                is CrateDest.ArtistAt -> {
+                    val a = lib.artistByName[dest.name]
+                    if (a == null) {
+                        QuietLine("This artist is no longer in the library.", look)
+                    } else {
+                        AlbumsBody(state, a.albums, look, columns, chip = false) {
+                            GroupHeader(a.name, "${a.albums.size} record${if (a.albums.size == 1) "" else "s"} · ${a.tracks.size} songs", a.tracks, state, look)
+                        }
                     }
                 }
-            }
-            is CrateDest.GenreAt -> {
-                val g = lib.genres.firstOrNull { it.name == dest.name }
-                if (g == null) {
-                    QuietLine("No records under this genre any more.", look)
-                } else {
-                    AlbumsBody(state, g.albums, look, columns, chip = false) {
-                        GroupHeader(g.name, "${g.albums.size} record${if (g.albums.size == 1) "" else "s"} · ${g.tracks.size} songs", g.tracks, state, look)
+                is CrateDest.GenreAt -> {
+                    val g = lib.genres.firstOrNull { it.name == dest.name }
+                    if (g == null) {
+                        QuietLine("No records under this genre any more.", look)
+                    } else {
+                        AlbumsBody(state, g.albums, look, columns, chip = false) {
+                            GroupHeader(g.name, "${g.albums.size} record${if (g.albums.size == 1) "" else "s"} · ${g.tracks.size} songs", g.tracks, state, look)
+                        }
                     }
                 }
-            }
-            is CrateDest.FolderAt -> FoldersBody(state, lib, dest.path, look)
-            else -> when (tab) {
-                CrateTab.ALBUMS -> {
-                    val hi = state.ui.browseHiRes
-                    val albums = remember(lib, hi) { if (hi) lib.albums.filter { a -> a.tracks.any { it.isHiRes() } } else lib.albums }
-                    AlbumsBody(state, albums, look, columns, chip = true, header = null)
+                is CrateDest.FolderAt -> FoldersBody(state, lib, dest.path, look)
+                else -> when (tab) {
+                    CrateTab.ALBUMS -> {
+                        val hi = state.ui.browseHiRes
+                        val albums = remember(lib, hi) { if (hi) lib.albums.filter { a -> a.tracks.any { it.isHiRes() } } else lib.albums }
+                        AlbumsBody(state, albums, look, columns, chip = true, header = null)
+                    }
+                    CrateTab.ARTISTS -> ArtistsBody(state, lib, look)
+                    CrateTab.GENRES -> GenresBody(state, lib, look)
+                    CrateTab.FOLDERS -> FoldersBody(state, lib, "", look)
+                    CrateTab.SONGS -> SongsBody(state, lib, look)
+                    CrateTab.RECENT -> RecentBody(state, lib, look, columns)
+                    CrateTab.PLAYLISTS -> PlaylistsBody(state, lib, look, columns)
+                    CrateTab.SMART -> SmartBody(state, look)
                 }
-                CrateTab.ARTISTS -> ArtistsBody(state, lib, look)
-                CrateTab.GENRES -> GenresBody(state, lib, look)
-                CrateTab.FOLDERS -> FoldersBody(state, lib, "", look)
-                CrateTab.SONGS -> SongsBody(state, lib, look)
-                CrateTab.RECENT -> RecentBody(state, lib, look, columns)
-                CrateTab.PLAYLISTS -> PlaylistsBody(state, lib, look, columns)
-                CrateTab.SMART -> SmartBody(state, look)
             }
         }
     }
@@ -621,7 +625,10 @@ private fun FoldersBody(state: AppState, lib: Library, path: String, look: Setti
         val parts = path.split('/').filter { it.isNotEmpty() }
         listOf("" to "All folders") + parts.mapIndexed { i, part -> parts.take(i + 1).joinToString("/") to part }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
+    // v1.0.11: the "Now playing" tag scrolls to the song (after the crumb and the sub-folders).
+    val listState = rememberLazyListState()
+    FocusTrackEffect(state, folderPlace(node.path), listState, tracks, 1 + children.size)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp)) {
         item(key = "crumb") {
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 // Breadcrumb: each step is tappable and jumps back up to that folder.
@@ -716,6 +723,7 @@ private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
         }
     }
     val letters = remember(letterIndex) { letterIndex.keys.toList() }
+    FocusTrackEffect(state, songsPlace(), listState, songs, 1) // v1.0.11: +1 for the hi-res chip
     val view = LocalView.current
     val skin = LocalSkin.current
     Row(Modifier.fillMaxSize()) {

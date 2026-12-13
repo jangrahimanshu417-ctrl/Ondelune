@@ -30,6 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -142,10 +145,10 @@ fun heroSpriteName(hero: HeroSpec): String? {
 
 /** The small crescent brand mark. */
 @Composable
-fun CrescentMark(size: Dp = 14.dp, modifier: Modifier = Modifier, alpha: Float = 0.85f) {
+fun CrescentMark(size: Dp = 14.dp, modifier: Modifier = Modifier, alpha: Float = 0.85f, tint: Color? = null) {
     val skin = LocalSkin.current
     Canvas(modifier.size(size)) {
-        drawPath(crescentPath(Offset(this.size.width * 0.55f, this.size.height / 2f), this.size.minDimension * 0.42f), skin.accentBright.copy(alpha = alpha))
+        drawPath(crescentPath(Offset(this.size.width * 0.55f, this.size.height / 2f), this.size.minDimension * 0.42f), (tint ?: skin.accentBright).copy(alpha = alpha))
     }
 }
 
@@ -174,8 +177,18 @@ internal fun wordmarkOnRight(left: Rect, right: Rect, lamp: Offset?, lampR: Floa
     wordmarkHitsLamp(left, lamp, lampR) && !wordmarkHitsLamp(right, lamp, lampR)
 
 @Composable
-fun PortraitWordmark(modifier: Modifier = Modifier, lyrics: () -> Float, onTap: () -> Unit, onLongPress: () -> Unit) {
+fun PortraitWordmark(
+    modifier: Modifier = Modifier,
+    lyrics: () -> Float,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    ink: () -> Float = { -1f }, // v1.0.11: 0 light lettering .. 1 deep lettering (background-aware); < 0: the room's gold
+) {
     val skin = LocalSkin.current
+    val inkFn = rememberUpdatedState(ink)
+    // Stepped, so a lamp fade recomposes only the wordmark, about fifty times at most.
+    val inkT by remember { derivedStateOf { val v = inkFn.value(); if (v < 0f) -1f else (v * 50f).roundToInt() / 50f } }
+    val mc = if (inkT >= 0f) markColors(inkT, skin.accent, skin.accentBright) else null
     Row(
         modifier
             .tapAndHold(onTap, onLongPress)
@@ -195,9 +208,17 @@ fun PortraitWordmark(modifier: Modifier = Modifier, lyrics: () -> Float, onTap: 
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Ondelune", color = skin.accentBright, fontFamily = skin.display, fontSize = 21.sp, letterSpacing = 1.2.sp, maxLines = 1)
+        Text(
+            "Ondelune",
+            color = mc?.mid ?: skin.accentBright,
+            fontFamily = skin.display,
+            fontSize = 21.sp,
+            letterSpacing = 1.2.sp,
+            maxLines = 1,
+            style = if (mc != null) TextStyle(shadow = Shadow(mc.halo, Offset(0f, 1f), 10f)) else TextStyle.Default,
+        )
         Spacer(Modifier.width(9.dp))
-        CrescentMark(13.dp, alpha = 0.95f)
+        CrescentMark(13.dp, alpha = 0.95f, tint = mc?.hi)
     }
 }
 
@@ -435,27 +456,22 @@ private fun HeroPortrait(
         }
         NowSlipLayer(state, slipAt) { reveal.value }
 
-        // v1.0.4: the wordmark keeps clear of the lamp (top-right, left of the coin, when the lamp is top-left).
-        val markRight = with(dens) {
-            val w = 150.dp.toPx()
-            val h = 44.dp.toPx()
-            val t = statusPx + 6.dp.toPx()
-            val l = 12.dp.toPx()
-            val r = wPx - 10.dp.toPx() - COIN_CLEARANCE.toPx()
-            wordmarkOnRight(Rect(l, t, l + w, t + h), Rect(r - w, t, r, t + h), geo.lamp, geo.lampR)
+        // v1.0.11: the wordmark is a small brass maker's plate on the plinth's front face (the pilot light's line),
+        // clear of the pilot light, the volume control and the crate; the view above stays untouched.
+        val badge = remember(geo, hs, jc, jPx, wPx, heroH, statusPx) {
+            with(dens) {
+                val avoid = ArrayList<Rect>(3)
+                avoid += rectAround(jc, jPx + 6.dp.toPx())
+                volumeArea(geo, hs.volume)?.let { avoid += it }
+                avoid += geo.recordBox
+                val cx = geo.center.x.coerceIn(wPx * 0.25f, wPx * 0.75f)
+                badgeSpot(cx, jc.y, geo.platRx, wPx, statusPx + 56.dp.toPx(), heroH - SEEK_HALF.toPx() - 6.dp.toPx(), avoid, dens.density)
+            }
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
-            contentAlignment = if (markRight) Alignment.TopEnd else Alignment.TopStart,
-        ) {
-            PortraitWordmark(
-                if (markRight) {
-                    Modifier.padding(end = 10.dp + COIN_CLEARANCE, top = statusTop + 6.dp)
-                } else {
-                    Modifier.padding(start = 12.dp, top = statusTop + 6.dp)
-                },
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+            PlinthBadge(
+                badge,
+                night = { max(motion.dim, DayLight.nightMix) },
                 lyrics = { reveal.value },
                 onTap = {
                     view0.haptic(HapticFeedbackConstants.CLOCK_TICK)
@@ -937,6 +953,21 @@ private fun MinimalPortrait(
         )
 
         // The wordmark (lyrics) with the pilot light small at its right; the whisper below them.
+        // v1.0.11: its lettering follows the backdrop behind it (deep on a bright sky, light on a dark room).
+        val minimalSpot = remember(backdrop, wPx, hPx, statusPx) {
+            val b = backdrop?.takeIf { it.isAlive() }
+            if (b == null) {
+                MarkSpot.LEFT_DARK
+            } else {
+                val cf = CoverFit.of(wPx, hPx, b.width.toFloat(), b.height.toFloat())
+                with(dens) {
+                    markSpot(
+                        wPx, statusPx + 6.dp.toPx(), 150.dp.toPx(), 44.dp.toPx(), 12.dp.toPx(), 12.dp.toPx(), listOf(Rect(162.dp.toPx(), 0f, wPx, statusPx + 60.dp.toPx())), // the wordmark stays at the left here
+                        b, null, cf.ox, cf.oy, cf.dw, cf.dh,
+                    )
+                }
+            }
+        }
         val whisper = remember { Whisper() }
         Row(
             Modifier
@@ -954,6 +985,7 @@ private fun MinimalPortrait(
                     view0.haptic(HapticFeedbackConstants.LONG_PRESS)
                     ui.rearOpen = true
                 },
+                ink = { markInk(minimalSpot.lum(max(motion.dim, DayLight.nightMix))) },
             )
             PilotLight(state, 13.dp, whisper)
         }
