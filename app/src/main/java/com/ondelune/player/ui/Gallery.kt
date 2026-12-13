@@ -164,9 +164,15 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(info.name, color = skin.text, fontFamily = skin.display, fontSize = 18.sp)
-                Text(info.tagline, color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp)
+                // v1.0.6: the tagline always takes two lines, so every card in a row is the same height.
+                Text(
+                    info.tagline, color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
+                    lineHeight = 17.sp, minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // v1.0.6: Use and Refresh on the first line, Delete on its own below (three chips no longer fit and
+                // the last one was cut off); every card keeps the same two lines.
+                Row(Modifier.height(34.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
                         d != null && d.running -> Text("Downloading ${(d.progress * 100).toInt()}%", color = skin.accent, fontSize = 12.sp, fontFamily = skin.body)
                         has -> {
@@ -180,16 +186,27 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                             }
                             if (info.id != SkinStore.BUILT_IN) {
                                 Chip("Refresh", false) { SkinStore.download(context, info.id) }
-                                Chip("Delete", false) {
-                                    if (current == info.id) Prefs.skinId = SkinStore.BUILT_IN
-                                    SkinStore.delete(context, info.id)
-                                }
                             }
                         }
                         else -> Chip(if (d?.error != null) "Try again" else "Download", false) {
                             if (onboarding) pendingUse = info.id
                             SkinStore.download(context, info.id)
                         }
+                    }
+                }
+                Box(Modifier.height(28.dp).padding(top = 6.dp), contentAlignment = Alignment.CenterStart) {
+                    if (has && info.id != SkinStore.BUILT_IN && d?.running != true) {
+                        Text(
+                            "Delete",
+                            color = skin.textDim.copy(alpha = 0.75f),
+                            fontFamily = skin.body,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.1.sp,
+                            modifier = Modifier.tap {
+                                if (current == info.id) Prefs.skinId = SkinStore.BUILT_IN
+                                SkinStore.delete(context, info.id)
+                            }.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
                     }
                 }
                 if (pendingUse == info.id && d?.running == true) {

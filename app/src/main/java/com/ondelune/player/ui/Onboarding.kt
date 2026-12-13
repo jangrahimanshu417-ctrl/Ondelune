@@ -290,6 +290,8 @@ private fun ShelfStep(onFinish: () -> Unit) {
                     "You can change it anytime by pinching the deck.",
                     color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp,
                 )
+                Spacer(Modifier.height(12.dp))
+                GoldButton("Continue", filled = true) { onFinish() } // v1.0.6: in reach without scrolling
             }
         }
         Prefs.LOWER_STYLES.forEachIndexed { i, id ->
@@ -314,10 +316,7 @@ private fun ShelfStep(onFinish: () -> Unit) {
                             view.haptic(android.view.HapticFeedbackConstants.CONFIRM)
                             chosen = id
                             Prefs.lowerStyle = id
-                            scope.launch {
-                                delay(520)
-                                onFinish()
-                            }
+                            // v1.0.6: choosing only selects; the listener moves on with Continue.
                         }
                         .padding(10.dp),
                 ) {
@@ -331,11 +330,6 @@ private fun ShelfStep(onFinish: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text(labels[i], color = if (selected) skin.accentBright else skin.text, fontFamily = skin.display, fontSize = 18.sp)
                 }
-            }
-        }
-        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GoldButton("Continue", filled = true) { onFinish() }
             }
         }
     }
@@ -371,6 +365,8 @@ private fun ViewStep(onFinish: () -> Unit) {
                     "You can change it anytime by pinching the deck, or in Settings (hold the wordmark).",
                     color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp,
                 )
+                Spacer(Modifier.height(12.dp))
+                GoldButton("Continue", filled = true) { onFinish() } // v1.0.6: in reach without scrolling
             }
         }
         // v0.9 A: the Lounge is offered only in rooms with its art.
@@ -396,10 +392,7 @@ private fun ViewStep(onFinish: () -> Unit) {
                             view.haptic(android.view.HapticFeedbackConstants.CONFIRM)
                             chosen = id
                             Prefs.portraitHero = id
-                            scope.launch {
-                                delay(520)
-                                onFinish()
-                            }
+                            // v1.0.6: choosing only selects; the listener moves on with Continue.
                         }
                         .padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -414,11 +407,6 @@ private fun ViewStep(onFinish: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text(Prefs.PORTRAIT_LABELS[i], color = if (selected) skin.accentBright else skin.text, fontFamily = skin.display, fontSize = 17.sp)
                 }
-            }
-        }
-        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GoldButton("Continue", filled = true) { onFinish() }
             }
         }
     }
