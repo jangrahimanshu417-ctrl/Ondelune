@@ -251,6 +251,44 @@
         "wall_unfolded.webp"
       ],
       "sizeBytes": 5644969
+    },
+    {
+      "id": "taj",
+      "name": "Taj Mahal",
+      "tagline": "Lapis, marble and moonlight over the Yamuna",
+      "files": [
+        "skin.json",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "dusk_close.webp",
+        "dusk_flex.webp",
+        "dusk_full.webp",
+        "dusk_table.webp",
+        "dusk_unfolded.webp",
+        "flex.webp",
+        "gallery_tile.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
+        "lower_shelf.webp",
+        "night_close.webp",
+        "night_flex.webp",
+        "night_full.webp",
+        "night_gallery_tile.webp",
+        "night_lower_drawer.webp",
+        "night_lower_gallery.webp",
+        "night_lower_shelf.webp",
+        "night_table.webp",
+        "night_unfolded.webp",
+        "plate_unfolded.webp",
+        "portrait_close.webp",
+        "portrait_full.webp",
+        "portrait_minimal.webp",
+        "portrait_table.webp",
+        "preview.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp"
+      ],
+      "sizeBytes": 8403241
     }
   ]
 }

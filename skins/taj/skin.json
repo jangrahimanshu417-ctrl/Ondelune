@@ -1,0 +1,399 @@
+{
+  "id": "taj",
+  "name": "Taj Mahal",
+  "version": 1,
+  "tagline": "Lapis, marble and moonlight over the Yamuna",
+  "palette": {
+    "accent": "#B8862F",
+    "accentBright": "#8C6316",
+    "text": "#24201A",
+    "textDim": "#6B5D48",
+    "background": "#F3EEE6",
+    "glow": "#FFDB9A",
+    "shadow": "#3B3324",
+    "panelText": "#F4ECDD",
+    "panelTextDim": "#B8AC98",
+    "panelAccent": "#E2C27C"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond.ttf",
+    "body": "CormorantGaramond.ttf"
+  },
+  "arm": {
+    "style": "gold",
+    "shape": "s",
+    "thickness": 1.05
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "glass",
+    "volume": 0.22
+  },
+  "recordTint": "#0A0A10",
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1254,
+    "imageH": 1254,
+    "platter": {
+      "cx": 0.4891,
+      "cy": 0.5675,
+      "rx": 0.188,
+      "ry": 0.0356
+    },
+    "spindle": {
+      "x": 0.4891,
+      "y": 0.5655
+    },
+    "armBase": {
+      "x": 0.727,
+      "y": 0.556
+    },
+    "armTop": {
+      "x": 0.727,
+      "y": 0.506
+    },
+    "lamp": {
+      "x": 0.155,
+      "y": 0.27,
+      "r": 0.075
+    },
+    "plinthFrontY": 0.62,
+    "tabletopTopY": 0.68,
+    "recordBox": {
+      "x": 0.8,
+      "y": 0.43,
+      "w": 0.2,
+      "h": 0.24
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.75,
+      "cy": 0.62,
+      "r": 0.016,
+      "startDeg": -135,
+      "sweepDeg": 270
+    },
+    "jewel": {
+      "x": 0.3,
+      "y": 0.64,
+      "r": 0.008
+    }
+  },
+  "flex": {
+    "plate": "flex.webp",
+    "imageW": 1536,
+    "imageH": 700,
+    "platter": {
+      "cx": 0.4935,
+      "cy": 0.6676,
+      "rx": 0.1224,
+      "ry": 0.0403
+    },
+    "spindle": {
+      "x": 0.4935,
+      "y": 0.6636
+    },
+    "armBase": {
+      "x": 0.6304,
+      "y": 0.69
+    },
+    "armTop": {
+      "x": 0.6304,
+      "y": 0.618
+    },
+    "lamp": {
+      "x": 0.184,
+      "y": 0.26,
+      "r": 0.06
+    },
+    "plinthFrontY": 0.755,
+    "tabletopTopY": 0.8,
+    "recordBox": {
+      "x": 0.77,
+      "y": 0.52,
+      "w": 0.135,
+      "h": 0.28
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.65,
+      "cy": 0.76,
+      "r": 0.012,
+      "startDeg": -135,
+      "sweepDeg": 270
+    },
+    "jewel": {
+      "x": 0.36,
+      "y": 0.77,
+      "r": 0.006
+    }
+  },
+  "portrait": {
+    "full": {
+      "plate": "portrait_full.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.4923,
+        "cy": 0.5992,
+        "rx": 0.1915,
+        "ry": 0.0224
+      },
+      "spindle": {
+        "x": 0.4923,
+        "y": 0.5972
+      },
+      "armBase": {
+        "x": 0.6907,
+        "y": 0.605
+      },
+      "armTop": {
+        "x": 0.6907,
+        "y": 0.548
+      },
+      "lamp": {
+        "x": 0.16,
+        "y": 0.33,
+        "r": 0.09
+      },
+      "plinthFrontY": 0.645,
+      "recordBox": {
+        "x": 0.8,
+        "y": 0.53,
+        "w": 0.2,
+        "h": 0.15
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.73,
+        "cy": 0.64,
+        "r": 0.02,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.3,
+        "y": 0.645,
+        "r": 0.008
+      }
+    },
+    "close": {
+      "plate": "portrait_close.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.0713,
+        "cy": 0.5099,
+        "rx": 0.6613,
+        "ry": 0.079
+      },
+      "spindle": {
+        "x": 0.0713,
+        "y": 0.4724
+      },
+      "armBase": {
+        "x": 0.743,
+        "y": 0.605
+      },
+      "armTop": {
+        "x": 0.743,
+        "y": 0.435
+      },
+      "lamp": {
+        "x": 0.05,
+        "y": 0.05,
+        "r": 0.08
+      },
+      "plinthFrontY": 0.64,
+      "recordBox": {
+        "x": 0.86,
+        "y": 0.0,
+        "w": 0.14,
+        "h": 0.25
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.798,
+        "cy": 0.631,
+        "r": 0.035,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.55,
+        "y": 0.67,
+        "r": 0.01
+      }
+    },
+    "table": {
+      "plate": "portrait_table.webp",
+      "imageW": 1080,
+      "imageH": 1560,
+      "platter": {
+        "cx": 0.4987,
+        "cy": 0.5473,
+        "rx": 0.2637,
+        "ry": 0.1748,
+        "r": 0.2637
+      },
+      "spindle": {
+        "x": 0.4987,
+        "y": 0.5473
+      },
+      "sleeve": {
+        "cx": 0.12,
+        "cy": 0.86,
+        "size": 0.2,
+        "rotDeg": -8
+      },
+      "armBase": {
+        "x": 0.7723,
+        "y": 0.4
+      },
+      "armTop": {
+        "x": 0.7723,
+        "y": 0.385
+      },
+      "lamp": {
+        "x": 0.14,
+        "y": 0.11,
+        "r": 0.12
+      },
+      "plinthFrontY": 0.74,
+      "recordBox": {
+        "x": 0.72,
+        "y": 0.0,
+        "w": 0.28,
+        "h": 0.13
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.8878,
+        "cy": 0.549,
+        "r": 0.02,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.24,
+        "y": 0.7,
+        "r": 0.008
+      }
+    },
+    "minimal": {
+      "backdrop": "portrait_minimal.webp"
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.6202
+    },
+    "drawer": {
+      "image": "lower_drawer.webp",
+      "floorTop": 0.1298,
+      "floorBottom": 0.6058,
+      "frontY": 0.6106,
+      "fill": 0.72
+    },
+    "gallery": {
+      "image": "lower_gallery.webp",
+      "railY": 0.1995,
+      "tile": "gallery_tile.webp",
+      "tileAspect": 0.8381
+    }
+  },
+  "night": {
+    "unfolded": {
+      "poolX": 0.155,
+      "poolY": 0.3,
+      "poolR": 0.09
+    },
+    "full": {
+      "poolX": 0.16,
+      "poolY": 0.36,
+      "poolR": 0.1
+    },
+    "close": {
+      "poolX": 0.05,
+      "poolY": 0.08,
+      "poolR": 0.08
+    },
+    "table": {
+      "poolX": 0.14,
+      "poolY": 0.13,
+      "poolR": 0.11
+    }
+  },
+  "evening": {
+    "styles": [
+      "shelf",
+      "gallery",
+      "drawer"
+    ],
+    "styleNames": {
+      "shelf": "Marble Ledge",
+      "gallery": "Arcade Rail",
+      "drawer": "Jewel Casket"
+    },
+    "durationMs": 4600,
+    "dusk": {
+      "unfolded": "dusk_unfolded.webp",
+      "full": "dusk_full.webp",
+      "close": "dusk_close.webp",
+      "table": "dusk_table.webp",
+      "flex": "dusk_flex.webp"
+    },
+    "lowerNight": {
+      "shelf": "night_lower_shelf.webp",
+      "gallery": "night_lower_gallery.webp",
+      "drawer": "night_lower_drawer.webp",
+      "gallery_tile": "night_gallery_tile.webp"
+    },
+    "nightPalette": {
+      "accent": "#D9A951",
+      "accentBright": "#F3C76A",
+      "text": "#F6F1E6",
+      "textDim": "#C3BBA9",
+      "background": "#070B18",
+      "glow": "#FFD58A",
+      "shadow": "#000000",
+      "panelText": "#F4ECDD",
+      "panelTextDim": "#B8AC98",
+      "panelAccent": "#F3C76A"
+    }
+  },
+  "browse": {
+    "style": "crate",
+    "crate": {
+      "phone": {
+        "innerL": 0.1148,
+        "innerR": 0.8898,
+        "backY": 0.457,
+        "frontY": 0.488,
+        "labelY": 0.78
+      },
+      "unfolded": {
+        "innerL": 0.2871,
+        "innerR": 0.7344,
+        "backY": 0.502,
+        "frontY": 0.538,
+        "labelY": 0.82
+      }
+    },
+    "wall": {
+      "phone": {
+        "top": 0.17,
+        "bottom": 0.61,
+        "ledgeY": 0.664
+      },
+      "unfolded": {
+        "top": 0.1,
+        "bottom": 0.69,
+        "ledgeY": 0.748
+      }
+    },
+    "ink": "#24201A"
+  }
+}
