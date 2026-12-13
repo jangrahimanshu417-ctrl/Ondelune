@@ -456,33 +456,8 @@ private fun HeroPortrait(
         }
         NowSlipLayer(state, slipAt) { reveal.value }
 
-        // v1.0.11: the wordmark is a small brass maker's plate on the plinth's front face (the pilot light's line),
-        // clear of the pilot light, the volume control and the crate; the view above stays untouched.
-        val badge = remember(geo, hs, jc, jPx, wPx, heroH, statusPx) {
-            with(dens) {
-                val avoid = ArrayList<Rect>(3)
-                avoid += rectAround(jc, jPx + 6.dp.toPx())
-                volumeArea(geo, hs.volume)?.let { avoid += it }
-                avoid += geo.recordBox
-                val cx = geo.center.x.coerceIn(wPx * 0.25f, wPx * 0.75f)
-                badgeSpot(cx, jc.y, geo.platRx, wPx, statusPx + 56.dp.toPx(), heroH - SEEK_HALF.toPx() - 6.dp.toPx(), avoid, dens.density)
-            }
-        }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
-            PlinthBadge(
-                badge,
-                night = { max(motion.dim, DayLight.nightMix) },
-                lyrics = { reveal.value },
-                onTap = {
-                    view0.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                    ui.lyricsOpen = !ui.lyricsOpen
-                },
-                onLongPress = {
-                    view0.haptic(HapticFeedbackConstants.LONG_PRESS)
-                    ui.rearOpen = true
-                },
-            )
-        }
+        // v1.0.11: no wordmark over the room: "Ondelune" is etched in every record's run-out (see drawRunoutEtch).
+        // Lyrics: the right-edge strip; the rear panel: the settings coin.
         RightEdgeLyricsZone { ui.lyricsOpen = true }
         if (!ui.lyricsOpen) { // v1.0.3: the crate opens in Suite and Candlelit too
             // v0.9.8: the crate's tap target sits ABOVE the right-edge lyrics strip (which used to swallow taps on
@@ -952,22 +927,7 @@ private fun MinimalPortrait(
                 .height(with(dens) { (controlsTop - statusPx).toDp() - 70.dp }.coerceAtLeast(140.dp)),
         )
 
-        // The wordmark (lyrics) with the pilot light small at its right; the whisper below them.
-        // v1.0.11: its lettering follows the backdrop behind it (deep on a bright sky, light on a dark room).
-        val minimalSpot = remember(backdrop, wPx, hPx, statusPx) {
-            val b = backdrop?.takeIf { it.isAlive() }
-            if (b == null) {
-                MarkSpot.LEFT_DARK
-            } else {
-                val cf = CoverFit.of(wPx, hPx, b.width.toFloat(), b.height.toFloat())
-                with(dens) {
-                    markSpot(
-                        wPx, statusPx + 6.dp.toPx(), 150.dp.toPx(), 44.dp.toPx(), 12.dp.toPx(), 12.dp.toPx(), listOf(Rect(162.dp.toPx(), 0f, wPx, statusPx + 60.dp.toPx())), // the wordmark stays at the left here
-                        b, null, cf.ox, cf.oy, cf.dw, cf.dh,
-                    )
-                }
-            }
-        }
+        // The pilot light at the top left; the whisper below it.
         val whisper = remember { Whisper() }
         Row(
             Modifier
@@ -975,18 +935,7 @@ private fun MinimalPortrait(
                 .graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PortraitWordmark(
-                lyrics = { reveal.value },
-                onTap = {
-                    view0.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                    ui.lyricsOpen = !ui.lyricsOpen
-                },
-                onLongPress = {
-                    view0.haptic(HapticFeedbackConstants.LONG_PRESS)
-                    ui.rearOpen = true
-                },
-                ink = { markInk(minimalSpot.lum(max(motion.dim, DayLight.nightMix))) },
-            )
+            // v1.0.12: no pasted wordmark; "Ondelune" is etched in the record's run-out.
             PilotLight(state, 13.dp, whisper)
         }
         WhisperText(whisper, Modifier.padding(start = 22.dp, top = statusTop + 52.dp, end = 22.dp))

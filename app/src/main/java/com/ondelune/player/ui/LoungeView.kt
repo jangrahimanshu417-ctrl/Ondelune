@@ -287,20 +287,7 @@ internal fun LoungePortrait(
         }
         NowSlipLayer(state, slipAt) { reveal.value }
 
-        Box(Modifier.graphicsLayer { alpha = (1f - 0.3f * motion.dim - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
-            PortraitWordmark(
-                Modifier.padding(start = 12.dp, top = statusTop + 6.dp),
-                lyrics = { reveal.value },
-                onTap = {
-                    view0.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                    ui.lyricsOpen = !ui.lyricsOpen
-                },
-                onLongPress = {
-                    view0.haptic(HapticFeedbackConstants.LONG_PRESS)
-                    ui.rearOpen = true
-                },
-            )
-        }
+        // v1.0.12: no pasted wordmark; "Ondelune" is etched in the record's run-out.
         SettingsCoinCorner(state, top = statusTop + 4.dp)
         RightEdgeLyricsZone { ui.lyricsOpen = true }
     }

@@ -382,32 +382,8 @@ fun RoomScreen(
                 .fillMaxWidth()
                 .height(with(density) { (deckH * 0.86f).toDp() - lyricsTop }.coerceAtLeast(120.dp)),
         )
-        // v1.0.11: the wordmark is a small brass maker's plate on the plinth's front face (the pilot light's line),
-        // clear of the pilot light, the volume control and the crate. The sky and the view above stay untouched.
-        val badge = remember(geo, jewelC, pilotPx, wPx, deckH, u.volume) {
-            with(density) {
-                val avoid = ArrayList<Rect>(3)
-                avoid += rectAround(jewelC, pilotPx + 6.dp.toPx())
-                volumeArea(geo, u.volume)?.let { avoid += it }
-                avoid += geo.recordBox
-                badgeSpot(
-                    geo.center.x, jewelC.y, geo.platRx, wPx,
-                    statusTop.toPx() + 60.dp.toPx(), deckH - SEEK_HALF.toPx() - 6.dp.toPx(), avoid, density.density,
-                )
-            }
-        }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
-            PlinthBadge(
-                badge,
-                night = { max(motion.dim, DayLight.nightMix) },
-                lyrics = { reveal.value },
-                onTap = {
-                    view.haptic(HapticFeedbackConstants.CLOCK_TICK)
-                    ui.lyricsOpen = !ui.lyricsOpen
-                },
-                onLongPress = { ui.rearOpen = true },
-            )
-        }
+        // v1.0.11: no wordmark over the room: "Ondelune" is etched in every record's run-out (see drawRunoutEtch).
+        // Lyrics: the right-edge strip; the rear panel: the settings coin.
         // Hotspots sit on top so they stay active in lights-down mode.
         if (lamp != null && lamp.y < deckH) {
             LampHotspot(lamp, geo.lampR, lampActions)

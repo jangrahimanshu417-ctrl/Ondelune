@@ -179,6 +179,35 @@ class RecordCache(val center: Offset, val r: Float, accent: Color, warmth: Color
     val accentRing: Color = accent.copy(alpha = 0.55f)
     val grooveRadii: FloatArray = FloatArray(40) { r * (0.37f + 0.60f * it / 39f) }
 
+    // v1.0.11: every record carries the Ondelune etching in a smooth run-out band beside the label, like a
+    // pressing plant's hand-cut matrix: the name at the top, a small matrix number opposite. Built once per size.
+    val runout: Path = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addOval(Rect(center, r * RUNOUT_OUTER))
+        addOval(Rect(center, r * 0.338f))
+    }
+    val runoutGloss: Brush = Brush.radialGradient(
+        0f to Color(0xFF151518), 0.84f to Color(0xFF151518), 0.93f to Color(0xFF1D1D21), 1f to Color(0xFF101013),
+        center = center, radius = r * RUNOUT_OUTER,
+    )
+    val etchPath: android.graphics.Path = android.graphics.Path().apply {
+        addCircle(center.x, center.y, r * RUNOUT_BASELINE, android.graphics.Path.Direction.CW)
+    }
+    val etchPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.NORMAL)
+        textSize = r * 0.036f
+        letterSpacing = 0.42f
+    }
+    val matrixPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
+        textSize = r * 0.021f
+        letterSpacing = 0.22f
+    }
+    private val etchCirc: Float = (2.0 * PI * r * RUNOUT_BASELINE).toFloat()
+    // The name is centred at 12 o'clock (upright), the matrix number at 6 o'clock, as a cutter would scribe them.
+    val etchOffset: Float = (etchCirc * 0.75f - etchPaint.measureText(ETCH_WORD) / 2f).coerceAtLeast(0f)
+    val matrixOffset: Float = (etchCirc * 0.25f - matrixPaint.measureText(ETCH_MATRIX) / 2f).coerceAtLeast(0f)
+
     // v0.9 B: a well-played record's softer, warmer sheen, its glossier label, and the tilt's moving glint.
     val wornSheen: Brush = Brush.sweepGradient(
         0.00f to Color.Transparent,
@@ -224,6 +253,7 @@ fun DrawScope.drawRecord(
     wearArt: ImageBitmap? = null,
     glintX: Float = 0f,
     glintY: Float = 0f,
+    etched: Boolean = true, // v1.0.11: the Ondelune run-out etching
 ) {
     val c = cache.center
     val r = cache.r
@@ -311,6 +341,7 @@ fun DrawScope.drawRecord(
                     filterQuality = FilterQuality.Low,
                 )
             }
+            if (etched) drawRunoutEtch(cache, ySquash, rotation, tint)
         }
         clipPath(cache.annulus) {
             rotate(sheenAngle, c) { drawCircle(cache.sheen, r, c, alpha = whiteSheen.coerceIn(0f, 1f)) }
@@ -557,6 +588,47 @@ fun DrawScope.drawProceduralRecordBox(box: Rect, pal: Palette) {
 // ---------------------------------------------------------------- The dead-wax etching (the easter egg)
 
 /** The run-out ("dead wax") band between the label and the last groove, as fractions of the record radius. */
+/** v1.0.11: the run-out band's outer edge and the etching's baseline, as fractions of the record radius. */
+const val RUNOUT_OUTER = 0.402f
+const val RUNOUT_BASELINE = 0.357f
+const val ETCH_WORD = "ONDELUNE"
+const val ETCH_MATRIX = "ODL · 001 · A1"
+
+/**
+ * v1.0.11: the Ondelune etching, drawn in the record's own turning plane (it spins with the record). A smooth
+ * run-out band, then each letter as a dark cut with a hair-thin bright edge one screen pixel towards the top,
+ * so the engraving catches the room's light whichever way the record has turned. Skipped on tiny records.
+ */
+private fun DrawScope.drawRunoutEtch(cache: RecordCache, sq: Float, rotation: Float, tint: ColorFilter?) {
+    val c = cache.center
+    val r = cache.r
+    if (r < 48f) return
+    drawPath(cache.runout, cache.runoutGloss, colorFilter = tint)
+    drawCircle(Color.Black.copy(alpha = 0.5f), r * RUNOUT_OUTER, c, style = Stroke(max(1f, r * 0.003f)))
+    drawCircle(Color.White.copy(alpha = 0.07f), r * (RUNOUT_OUTER - 0.005f), c, style = Stroke(max(1f, r * 0.002f)))
+    // One screen pixel up, expressed in the rotated, squashed record plane.
+    val a = Math.toRadians(-rotation.toDouble())
+    val oy = -1.1f / sq.coerceAtLeast(0.05f)
+    val ex = (-sin(a) * oy).toFloat()
+    val ey = (cos(a) * oy).toFloat()
+    val p = cache.etchPaint
+    val m = cache.matrixPaint
+    drawIntoCanvas { cv ->
+        val nc = cv.nativeCanvas
+        p.color = android.graphics.Color.argb(215, 3, 3, 4)
+        m.color = android.graphics.Color.argb(185, 3, 3, 4)
+        nc.drawTextOnPath(ETCH_WORD, cache.etchPath, cache.etchOffset, 0f, p)
+        nc.drawTextOnPath(ETCH_MATRIX, cache.etchPath, cache.matrixOffset, 0f, m)
+        nc.save()
+        nc.translate(ex, ey)
+        p.color = android.graphics.Color.argb(135, 255, 242, 218)
+        m.color = android.graphics.Color.argb(95, 255, 242, 218)
+        nc.drawTextOnPath(ETCH_WORD, cache.etchPath, cache.etchOffset, 0f, p)
+        nc.drawTextOnPath(ETCH_MATRIX, cache.etchPath, cache.matrixOffset, 0f, m)
+        nc.restore()
+    }
+}
+
 const val DEAD_WAX_INNER = 0.343f
 const val DEAD_WAX_OUTER = 0.44f
 private const val ETCH_BASELINE = 0.362f
