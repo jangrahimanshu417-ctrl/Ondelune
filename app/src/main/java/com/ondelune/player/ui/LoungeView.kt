@@ -268,10 +268,31 @@ internal fun LoungePortrait(
 
         // The pilot light on the plinth.
         val jw = hs.jewel
-        val jRaw = if (jw != null) geo.fit.pt(jw.x, jw.y) else Offset(geo.center.x - geo.platRx * 1.05f, geo.plinthFrontY + geo.fit.dstH * 0.012f)
+        val jAt = if (jw != null) geo.fit.pt(jw.x, jw.y) else Offset(geo.center.x - geo.platRx * 1.05f, geo.plinthFrontY + geo.fit.dstH * 0.012f)
         val jm = with(dens) { 18.dp.toPx() }
-        val jc = Offset(jRaw.x.coerceIn(jm, max(jm, wPx - jm)), jRaw.y.coerceIn(statusPx + jm, max(statusPx + jm, footTop - jm)))
         val jPx = pilotSizePx(jw?.r ?: 0.008f, geo.fit.dstW, dens.density)
+        // v1.0.12: "ONDELUNE" engraved on the left of the plinth's front face, the pilot light right after it.
+        val etch = remember(geo, hs.etch, jw, jAt, jPx, skin.canvasDisplay) {
+            etchLayout(hs.etch, jw, jAt, geo.fit, jPx * 0.5f, dens.density, skin.canvasDisplay)
+        }
+        val jRaw = etch.jewel
+        val jc = Offset(jRaw.x.coerceIn(jm, max(jm, wPx - jm)), jRaw.y.coerceIn(statusPx + jm, max(statusPx + jm, footTop - jm)))
+        if (plateImg != null) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+                PlinthEtch(
+                    etch, plateImg, night, geo.fit,
+                    night = { max(motion.dim, DayLight.nightMix) },
+                    onTap = {
+                        view0.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                        ui.lyricsOpen = !ui.lyricsOpen
+                    },
+                    onLongPress = {
+                        view0.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        ui.rearOpen = true
+                    },
+                )
+            }
+        }
         PilotAt(state, jc, jPx, wPx, statusPx + with(dens) { 48.dp.toPx() })
 
         // v0.9 B: the next-track slip, on a free part of the table above the foot (hidden when there is none).

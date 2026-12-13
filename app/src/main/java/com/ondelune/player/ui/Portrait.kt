@@ -436,10 +436,31 @@ private fun HeroPortrait(
 
         // The pilot light on the plinth (or on the table, near the platter).
         val jw = hs.jewel
-        val jRaw = if (jw != null) geo.fit.pt(jw.x, jw.y) else jewelFallback(geo, hs)
+        val jAt = if (jw != null) geo.fit.pt(jw.x, jw.y) else jewelFallback(geo, hs)
         val jm = with(dens) { 18.dp.toPx() }
-        val jc = Offset(jRaw.x.coerceIn(jm, max(jm, wPx - jm)), jRaw.y.coerceIn(statusPx + jm, max(statusPx + jm, heroH - jm)))
         val jPx = pilotSizePx(jw?.r ?: 0.008f, geo.fit.dstW, dens.density)
+        // v1.0.12: "ONDELUNE" engraved on the left of the plinth's front face, the pilot light right after it.
+        val etch = remember(geo, hs.etch, jw, jAt, jPx, skin.canvasDisplay) {
+            etchLayout(hs.etch, jw, jAt, geo.fit, jPx * 0.5f, dens.density, skin.canvasDisplay)
+        }
+        val jRaw = etch.jewel
+        val jc = Offset(jRaw.x.coerceIn(jm, max(jm, wPx - jm)), jRaw.y.coerceIn(statusPx + jm, max(statusPx + jm, heroH - jm)))
+        if (plateImg != null) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+                PlinthEtch(
+                    etch, plateImg, night, geo.fit,
+                    night = { max(motion.dim, DayLight.nightMix) },
+                    onTap = {
+                        view0.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                        ui.lyricsOpen = !ui.lyricsOpen
+                    },
+                    onLongPress = {
+                        view0.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        ui.rearOpen = true
+                    },
+                )
+            }
+        }
         PilotAt(state, jc, jPx, wPx, statusPx + with(dens) { 48.dp.toPx() })
 
         // v0.9 B: the next-track slip, on a free part of the table (hidden when there is none).

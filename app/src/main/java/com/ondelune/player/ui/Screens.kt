@@ -349,7 +349,7 @@ fun RoomScreen(
         }
         // The pilot light on the plinth's front face: the skin's spot, else one near the front-left corner.
         val jw = u.jewel
-        val jewelC = if (jw != null) {
+        val jewelAt = if (jw != null) {
             geo.fit.pt(jw.x, jw.y)
         } else {
             Offset(
@@ -358,6 +358,22 @@ fun RoomScreen(
             )
         }
         val pilotPx = pilotSizePx(jw?.r ?: 0.007f, geo.fit.dstW, density.density)
+        // v1.0.12: "ONDELUNE" engraved on the left of the plinth's front face, the pilot light right after it.
+        val etch = remember(geo, u.etch, jw, jewelAt, pilotPx, skin.canvasDisplay) {
+            etchLayout(u.etch, jw, jewelAt, geo.fit, pilotPx * 0.5f, density.density, skin.canvasDisplay)
+        }
+        val jewelC = etch.jewel
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) }) {
+            PlinthEtch(
+                etch, plate, nightPlate.nightFor(plate), geo.fit,
+                night = { max(motion.dim, DayLight.nightMix) },
+                onTap = {
+                    view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                    ui.lyricsOpen = !ui.lyricsOpen
+                },
+                onLongPress = { ui.rearOpen = true },
+            )
+        }
         if (jewelC.y in 0f..(deckH - with(density) { 8.dp.toPx() }) && jewelC.x in 0f..wPx) {
             PilotAt(state, jewelC, pilotPx, wPx, with(density) { statusTop.toPx() })
         }

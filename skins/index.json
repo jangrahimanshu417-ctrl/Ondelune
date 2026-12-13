@@ -30,7 +30,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2207821
+      "sizeBytes": 2208266
     },
     {
       "id": "studio",
@@ -62,7 +62,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3275889
+      "sizeBytes": 3276333
     },
     {
       "id": "gramophone",
@@ -94,7 +94,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 4211425
+      "sizeBytes": 4211868
     },
     {
       "id": "salon",
@@ -124,7 +124,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2951225
+      "sizeBytes": 2951665
     },
     {
       "id": "kissa",
@@ -154,7 +154,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3484876
+      "sizeBytes": 3485320
     },
     {
       "id": "study",
@@ -184,7 +184,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3551020
+      "sizeBytes": 3551454
     },
     {
       "id": "noir",
@@ -214,7 +214,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3139192
+      "sizeBytes": 3139631
     }
   ]
 }

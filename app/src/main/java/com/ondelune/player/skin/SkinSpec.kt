@@ -14,6 +14,19 @@ data class LampSpec(val x: Float, val y: Float, val r: Float)
 data class RectSpec(val x: Float, val y: Float, val w: Float, val h: Float)
 
 /**
+ * v1.0.12: the gold-filled "ONDELUNE" engraving on the turntable's plinth. [x] is where the word starts and [y] its
+ * centre line (fractions of the plate's width and height), [h] the capital height (fraction of the height), [rot]
+ * an in-plane turn in degrees and [skew] the slope of a receding face (a vertical shear: dy/dx, the letters stay
+ * upright); the pilot light sits right after the word. With
+ * [cartouche] the word and the light sit on a small plain-marble panel set into a busy (inlaid) face.
+ */
+data class EtchSpec(
+    val x: Float, val y: Float, val h: Float, val rot: Float = 0f, val skew: Float = 0f, val cartouche: Boolean = false,
+    /** 0 = bright gold for a dark face .. 1 = antique gold for a light one; < 0: measured from the picture. */
+    val ink: Float = -1f,
+)
+
+/**
  * The skin's volume control. Only the fields of its [type] are meaningful:
  * - "dial":  cx, cy, r, startDeg, sweepDeg (degrees clockwise from 12 o'clock)
  * - "fader": x1, y1 (maximum end), x2, y2 (minimum end), sprite, spriteW
@@ -56,6 +69,8 @@ data class UnfoldedSpec(
     val volume: VolumeSpec? = null,
     /** Where the jewel pilot light sits on the plinth's front face; null means a computed spot. */
     val jewel: LampSpec? = null,
+    /** v1.0.12: the plinth engraving; null means a spot computed from the jewel. */
+    val etch: EtchSpec? = null,
 )
 
 /** The album sleeve of the "table" view: centre ([cx] of the width, [cy] of the height), side ([size] of the width), turn. */
@@ -79,6 +94,7 @@ data class HeroSpec(
     val volume: VolumeSpec?,
     val jewel: LampSpec?,
     val sleeve: SleeveSpec? = null,
+    val etch: EtchSpec? = null, // v1.0.12
     val topDown: Boolean = false,
     val plinthFrontY: Float = 0.6f,
     val tabletopTopY: Float = 0.4f,
@@ -87,7 +103,7 @@ data class HeroSpec(
     fun asUnfolded(): UnfoldedSpec = UnfoldedSpec(
         plate = plate ?: "", imageW = imageW, imageH = imageH, platter = platter, spindle = spindle,
         armBase = armBase, armTop = armTop, lamp = lamp, plinthFrontY = plinthFrontY, tabletopTopY = tabletopTopY,
-        recordBox = recordBox, volume = volume, jewel = jewel,
+        recordBox = recordBox, volume = volume, jewel = jewel, etch = etch,
     )
 }
 
@@ -403,6 +419,7 @@ data class SkinSpec(
                     recordBox = rect(u.optJSONObject("recordBox")),
                     volume = volume(u.optJSONObject("volume")),
                     jewel = jewel(u.optJSONObject("jewel")),
+                    etch = etch(u.optJSONObject("etch")),
                 )
             }
             val unfolded = unfoldedOf(o.optJSONObject("unfolded"), fb.unfolded)
@@ -655,6 +672,19 @@ data class SkinSpec(
         private fun fileName(raw: String?): String? =
             raw?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") && !it.contains('\\') }
 
+        /** v1.0.12: the plinth engraving, or null when absent or out of range. */
+        private fun etch(o: JSONObject?): EtchSpec? {
+            if (o == null) return null
+            val x = f(o, "x", -1f)
+            val y = f(o, "y", -1f)
+            if (x !in 0f..1f || y !in 0f..1f) return null
+            return EtchSpec(
+                x, y, f(o, "h", 0.012f).coerceIn(0.002f, 0.08f),
+                f(o, "rot", 0f).coerceIn(-45f, 45f), f(o, "skew", 0f).coerceIn(-1f, 1f), o.optBoolean("cartouche", false),
+                f(o, "ink", -1f).coerceIn(-1f, 1f),
+            )
+        }
+
         private fun jewel(o: JSONObject?): LampSpec? {
             if (o == null) return null
             val x = f(o, "x", -1f)
@@ -720,6 +750,7 @@ data class SkinSpec(
                 volume = volume(o.optJSONObject("volume")),
                 jewel = jewel(o.optJSONObject("jewel")),
                 sleeve = sleeve,
+                etch = etch(o.optJSONObject("etch")),
                 topDown = topDown,
                 plinthFrontY = f(o, "plinthFrontY", (platter.cy + platter.ry * 1.5f).coerceIn(0.2f, 0.98f)),
                 tabletopTopY = f(o, "tabletopTopY", if (topDown) 0f else (platter.cy - platter.ry * 1.8f).coerceIn(0.05f, 0.9f)),

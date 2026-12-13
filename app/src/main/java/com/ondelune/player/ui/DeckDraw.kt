@@ -253,7 +253,7 @@ fun DrawScope.drawRecord(
     wearArt: ImageBitmap? = null,
     glintX: Float = 0f,
     glintY: Float = 0f,
-    etched: Boolean = true, // v1.0.11: the Ondelune run-out etching
+    etched: Boolean = false, // v1.0.12: off; the engraving moved to the plinth (PlinthEtch)
 ) {
     val c = cache.center
     val r = cache.r
