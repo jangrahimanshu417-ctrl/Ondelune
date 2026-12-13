@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -517,9 +518,31 @@ fun LowerPanel(
                         change.consume()
                     }
                 }
+                // v1.0.8 Suite: the panel's art is graded like a gallery after hours (less colour, deeper darks, the
+                // brass highlights kept and warmed), and only the spotlight's spread from the playing record lights
+                // the walls.
+                .graphicsLayer {
+                    val d = motion.dim
+                    renderEffect = if (d > 0.01f) suiteGrade(d) else null
+                }
                 .drawWithCache {
                     val backdrop = LowerBackdropPaint(geo, pal, density)
-                    onDrawBehind { with(backdrop) { drawBackdrop(art) } }
+                    val sc = Offset(w / 2f, if (geo.showRow) geo.rowTop + geo.sleeveY + geo.sleeve * 0.5f else geo.titleTop + 40f)
+                    val spotR = max(geo.sleeve * 2.4f, w * 0.3f)
+                    val falloff = Brush.radialGradient(
+                        0f to Color.Black.copy(alpha = 0f),
+                        0.35f to Color.Black.copy(alpha = 0.08f),
+                        1f to Color.Black.copy(alpha = 0.55f),
+                        center = sc,
+                        radius = spotR,
+                    )
+                    onDrawBehind {
+                        with(backdrop) { drawBackdrop(art) }
+                        val d = motion.dim
+                        if (d > 0.002f) {
+                            drawRect(falloff, alpha = d)
+                        }
+                    }
                 },
         )
 
@@ -552,52 +575,29 @@ fun LowerPanel(
         }
         // v0.7 (B): Room follows the clock, a very light version on the panel.
         DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true)
-        // v1.0.7 Suite: the panel is lit like the room above it: the night's shade settles over it, but a warm
-        // lamplight pool falls on the centre sleeve (a soft cone from above, a glow on the ledge), so the record
-        // in front stays the brightest thing; the lyrics' dim is unchanged.
-        val shadeC = remember(pal) { nightShade(pal) }
+        // v1.0.8 Suite: the neighbouring sleeves catch only a little of the spotlight; a warm glow spills round
+        // the playing one. The title stays fully bright (drawn above this); the lyrics' dim is unchanged.
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
                 val sc = Offset(w / 2f, if (geo.showRow) geo.rowTop + geo.sleeveY + geo.sleeve * 0.5f else geo.titleTop + 40f)
-                val poolR = max(geo.sleeve * 1.9f, w * 0.22f)
-                val veil = Brush.radialGradient(
-                    0f to shadeC.copy(alpha = 0f),
-                    0.35f to shadeC.copy(alpha = 0.18f),
-                    0.75f to shadeC.copy(alpha = 0.62f),
-                    1f to shadeC.copy(alpha = 0.78f),
+                val s = max(geo.sleeve, 1f)
+                val neighbours = Brush.radialGradient(
+                    0f to Color.Black.copy(alpha = 0f),
+                    0.45f to Color.Black.copy(alpha = 0f),
+                    1f to Color.Black.copy(alpha = 0.62f),
                     center = sc,
-                    radius = max(poolR * 2.2f, max(w, h) * 0.75f),
+                    radius = s * 2.2f,
                 )
-                val coneTop = Offset(w / 2f, 0f)
-                val cone = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(coneTop.x - poolR * 0.18f, 0f)
-                    lineTo(coneTop.x + poolR * 0.18f, 0f)
-                    lineTo(sc.x + poolR * 0.75f, sc.y + geo.sleeve * 0.55f)
-                    lineTo(sc.x - poolR * 0.75f, sc.y + geo.sleeve * 0.55f)
-                    close()
-                }
-                val ledgeY = sc.y + geo.sleeve * 0.56f
+                val rowTop = if (geo.showRow) geo.rowTop else 0f
+                val rowH = if (geo.showRow) geo.rowH else 0f
                 onDrawBehind {
-                    val warm = motion.warmth
                     val d = motion.dim
-                    if (d > 0.002f) {
-                        drawRect(veil, alpha = d)
-                        drawPath(
-                            cone,
-                            Brush.verticalGradient(listOf(warm.copy(alpha = 0.0f), warm.copy(alpha = 0.10f), warm.copy(alpha = 0.02f)), 0f, ledgeY),
-                            alpha = d,
-                            blendMode = BlendMode.Screen,
-                        )
+                    if (d > 0.002f && rowH > 0f) {
+                        drawRect(neighbours, Offset(0f, rowTop), Size(w, rowH), alpha = d)
+                        val warm = motion.warmth
                         drawCircle(
-                            Brush.radialGradient(listOf(warm.copy(alpha = 0.24f), warm.copy(alpha = 0.08f), Color.Transparent), sc, poolR),
-                            poolR, sc, alpha = d, blendMode = BlendMode.Screen,
-                        )
-                        // The light's spill on the ledge under the sleeve.
-                        drawOval(
-                            Brush.radialGradient(listOf(warm.copy(alpha = 0.30f), Color.Transparent), Offset(sc.x, ledgeY), poolR * 0.9f),
-                            Offset(sc.x - poolR * 0.9f, ledgeY - poolR * 0.12f),
-                            Size(poolR * 1.8f, poolR * 0.24f),
-                            alpha = d, blendMode = BlendMode.Screen,
+                            Brush.radialGradient(listOf(warm.copy(alpha = 0.16f), warm.copy(alpha = 0.05f), Color.Transparent), sc, s * 1.6f),
+                            s * 1.6f, sc, alpha = d, blendMode = BlendMode.Screen,
                         )
                     }
                     val ly = 0.75f * lyricsDim().coerceIn(0f, 1f)
@@ -611,7 +611,8 @@ fun LowerPanel(
                 .fillMaxWidth()
                 .height(tDp)
                 .graphicsLayer {
-                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), motion.panelDim)
+                    // v1.0.8: in Suite the buttons glow softly (the title stays fully bright).
+                    val d = max(0.5f * lyricsDim().coerceIn(0f, 1f), max(motion.panelDim, 0.42f * motion.dim))
                     alpha = (1f - d - motion.eggAlpha * 0.9f).coerceIn(0f, 1f)
                 }
                 .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),
@@ -843,4 +844,18 @@ fun PlayingFromTag(name: String, modifier: Modifier = Modifier, onClear: () -> U
         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
         androidx.compose.material3.Text("×", color = pal.sheetAccent.copy(alpha = 0.9f), fontSize = 13.sp, fontFamily = skin.display)
     }
+}
+
+/**
+ * v1.0.8: Suite's grade for the panel art at strength [d] 0..1: saturation down to 45%, contrast up 60% about a low
+ * mid-grey (darks sink, highlights hold), a warm cast on the brass.
+ */
+private fun suiteGrade(d: Float): androidx.compose.ui.graphics.RenderEffect {
+    val m = android.graphics.ColorMatrix()
+    m.setSaturation(1f - 0.55f * d)
+    val c = 1f + 0.6f * d
+    val t = (1f - c) * 0.42f * 255f
+    m.postConcat(android.graphics.ColorMatrix(floatArrayOf(c, 0f, 0f, 0f, t, 0f, c, 0f, 0f, t, 0f, 0f, c, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+    m.postConcat(android.graphics.ColorMatrix(floatArrayOf(1f + 0.06f * d, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f - 0.14f * d, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+    return android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(m)).asComposeRenderEffect()
 }

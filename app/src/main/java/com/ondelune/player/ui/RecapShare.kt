@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,18 +100,8 @@ fun RecapShareSheet(
         }
     }
 
-    BackHandler(enabled = open) { dismiss() }
-
-    GlassSheet(visible = open, onDismiss = { dismiss() }, heightFraction = 0.5f) {
-        SheetTitle(
-            if (saving) "Save your pressing" else "Share your pressing",
-            "The whole record on velvet, in the shape you need",
-        )
-        ShareChoice("Square", "1080 × 1080 · for posts", skin.text, skin.textDim) { go(ShareShape.SQUARE) }
-        Spacer(Modifier.height(10.dp))
-        ShareChoice("Story", "1080 × 1920 · 9:16, for stories and status", skin.text, skin.textDim) { go(ShareShape.STORY) }
-        Spacer(Modifier.height(16.dp))
-    }
+    // v1.0.8: the Story shape is retired: Save and Share go straight to the square print (no sheet).
+    LaunchedEffect(open) { if (open) go(ShareShape.SQUARE) }
 }
 
 @Composable
