@@ -63,6 +63,10 @@ fun Modifier.roomFreeze(state: AppState): Modifier = composed {
         holder.capture = false
         if (still != null && still.width > 1 && still.height > 1) holder.frozen = still
     }
+    // v1.0.5: while the still is up, the deck's physics pause (see DeckMotion.roomStill).
+    val still0 = holder.frozen
+    androidx.compose.runtime.SideEffect { state.motion.roomStill = still0 != null }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.motion.roomStill = false } }
     this.drawWithContent {
         val still = holder.frozen
         // A still of another size (the phone was folded or unfolded meanwhile) is never drawn.

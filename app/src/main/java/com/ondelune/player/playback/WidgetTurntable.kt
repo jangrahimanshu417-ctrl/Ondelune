@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -30,8 +31,12 @@ import com.ondelune.player.skin.SkinStore
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
+import kotlin.math.max
 
 /**
+ * v1.0.5 "Room Window": the widget is now a window into the listener's room (the room's own platter, lit as the
+ * lamp is, with the record turning) under a smoked-glass strip; the description below is the original design.
+ *
  * "Ondelune · Turntable" (v0.7): a small living turntable on the home screen. One provider with a responsive
  * RemoteViews (4×2: sleeve and record on the left, text and three engraved buttons on the right; 2×2: the
  * record and sleeve with a single play/pause).
@@ -140,9 +145,10 @@ object WidgetState {
         val pal = runCatching { SkinStore.loadSpec(context, skinId).palette }.getOrElse { Palette() }
         // ASCII only: the names must pass CarArt.WIDGET_NAME ([a-z0-9_-]) or the provider refuses them.
         val skinKey = skinId.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(20).ifEmpty { "skin" }
-        val key = "${n.albumId ?: -1L}_$skinKey"
-        val frames = ensureFrames(context, key, n.albumId, pal)
-        val bg = ensureBackground(context, skinKey, pal)
+        // v1.0.5 Room Window: the room's own platter with the record turning on it, lit as the lamp is.
+        val night = lampNight
+        val key = "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}"
+        val scenes = runCatching { ensureScenes(context, key, n.albumId, skinId, night, pal) }.getOrNull()
 
         val open = PendingIntent.getActivity(
             context, 0,
@@ -162,28 +168,25 @@ object WidgetState {
 
         fun build(layout: Int, wide: Boolean): RemoteViews {
             val v = RemoteViews(context.packageName, layout)
-            if (bg != null) v.setImageViewUri(R.id.widget_bg, bg)
-            frames?.sleeve?.let { v.setImageViewUri(R.id.widget_sleeve, it) }
+            val set = if (wide) scenes?.wide else scenes?.small
             if (playing) {
-                frames?.frames?.forEachIndexed { i, u -> v.setImageViewUri(frameIds[i], u) }
+                set?.forEachIndexed { i, u -> if (i < frameIds.size) v.setImageViewUri(frameIds[i], u) }
+                v.setOnClickPendingIntent(R.id.widget_flipper, open)
             } else {
-                frames?.frames?.firstOrNull()?.let { v.setImageViewUri(R.id.widget_record, it) }
+                set?.firstOrNull()?.let { v.setImageViewUri(R.id.widget_record, it) }
+                v.setOnClickPendingIntent(R.id.widget_record, open)
             }
-            v.setOnClickPendingIntent(R.id.widget_sleeve, open)
             v.setOnClickPendingIntent(R.id.widget_bg, open)
             v.setImageViewResource(R.id.widget_play, if (playing) R.drawable.widget_brass_pause else R.drawable.widget_brass_play)
             v.setContentDescription(R.id.widget_play, if (playing) "Pause" else "Play")
             v.setOnClickPendingIntent(R.id.widget_play, command(WidgetTurntable.ACTION_PLAY, 2))
+            v.setTextViewText(R.id.widget_title, n.title)
             if (wide) {
-                v.setTextViewText(R.id.widget_title, n.title)
                 v.setTextViewText(R.id.widget_artist, n.artist)
-                // v0.9.5 royal look: ivory serif title, gold small-caps artist (fixed, on the navy card).
-                v.setTextColor(R.id.widget_title, ROYAL_IVORY)
-                v.setTextColor(R.id.widget_artist, ROYAL_GOLD)
                 v.setOnClickPendingIntent(R.id.widget_prev, command(WidgetTurntable.ACTION_PREV, 1))
                 v.setOnClickPendingIntent(R.id.widget_next, command(WidgetTurntable.ACTION_NEXT, 3))
             }
-            v.setContentDescription(R.id.widget_sleeve, "${n.title}, ${n.artist}. Open Ondelune")
+            v.setContentDescription(R.id.widget_bg, "${n.title}, ${n.artist}. Open Ondelune")
             return v
         }
 
@@ -208,6 +211,202 @@ object WidgetState {
     }
 
     // ------------------------------------------------------------------ Images (files served by CarArtProvider)
+
+    // ------------------------------------------------------------------ v1.0.5 Room Window
+
+    /** The lamp's night in the app (Suite or Candlelit): the window shows the room's night plates. */
+    @Volatile var lampNight: Boolean = false
+        private set
+
+    @Volatile private var lastSkin: String? = null
+
+    /** From the app when the lamp or the room changes: redraws a placed widget (cheap when none is placed). */
+    fun ambience(context: Context, night: Boolean, skinId: String) {
+        val changed = night != lampNight || (lastSkin != null && lastSkin != skinId)
+        lampNight = night
+        lastSkin = skinId
+        if (changed) push(context.applicationContext, null)
+    }
+
+    private class Scenes(val wide: List<Uri>, val small: List<Uri>)
+
+    private var scenesKey: String? = null
+    private var scenesCached: Scenes? = null
+
+    private const val WIDE_W = 640
+    private const val WIDE_H = 320
+    private const val SMALL = 360
+
+    /** Twelve turning frames of the room window, wide (2:1) and small (square), once per album, room and lamp. */
+    private fun ensureScenes(context: Context, key: String, albumId: Long?, skinId: String, night: Boolean, pal: Palette): Scenes? {
+        if (key == scenesKey) scenesCached?.let { return it }
+        val d = dir(context)
+        val wideNames = List(FRAMES) { "w${it}_$key.png" }
+        val smallNames = List(FRAMES) { "q${it}_$key.png" }
+        val have = (wideNames + smallNames).all { File(d, it).isFile }
+        if (!have) {
+            // Only one set is kept: the old record frames, sleeves and earlier windows go.
+            d.listFiles()?.forEach { f ->
+                val nm = f.name
+                if (nm.startsWith("f") || nm.startsWith("s_") || nm.startsWith("w") || nm.startsWith("q")) f.delete()
+            }
+            val spec = SkinStore.loadSpec(context, skinId)
+            val art = albumId?.let { runCatching { ArtCache.loadBitmap(context, it, null, FRAME_PX) }.getOrNull() }
+            val vinyl = SkinStore.readCommon(context, "vinyl_topdown.png")?.let { b ->
+                val o = BitmapFactory.Options().apply { inSampleSize = 2 }
+                runCatching { BitmapFactory.decodeByteArray(b, 0, b.size, o) }.getOrNull()
+            }
+            try {
+                val u = spec.unfolded
+                val widePlate = decodePlate(context, skinId, if (night) "night_unfolded.webp" else null, u.plate, 1400)
+                    ?: return null
+                val wideWin = window(widePlate, u.platter.cx, u.platter.cy, u.platter.rx, u.platter.ry, WIDE_W, WIDE_H, 1.9f, 0.34f)
+                widePlate.recycle()
+                val table = spec.portrait.table
+                val tablePlate = if (table?.plate != null) {
+                    decodePlate(context, skinId, if (night) "night_table.webp" else null, table.plate!!, 900)
+                } else {
+                    null
+                }
+                val smallWin = if (tablePlate != null && table != null) {
+                    window(tablePlate, table.platter.cx, table.platter.cy, table.platter.rx, table.platter.ry, SMALL, SMALL, 1.42f, 0.44f)
+                        .also { tablePlate.recycle() }
+                } else {
+                    val p2 = decodePlate(context, skinId, if (night) "night_unfolded.webp" else null, u.plate, 1000) ?: return null
+                    window(p2, u.platter.cx, u.platter.cy, u.platter.rx, u.platter.ry, SMALL, SMALL, 1.35f, 0.44f).also { p2.recycle() }
+                }
+                for (i in 0 until FRAMES) {
+                    val angle = i * 360f / FRAMES
+                    val a = sceneFrame(wideWin, vinyl, art, angle, pal)
+                    save(a, File(d, wideNames[i]))
+                    a.recycle()
+                    val b = sceneFrame(smallWin, vinyl, art, angle, pal)
+                    save(b, File(d, smallNames[i]))
+                    b.recycle()
+                }
+                wideWin.bmp.recycle()
+                smallWin.bmp.recycle()
+            } catch (e: Exception) {
+                return null
+            } finally {
+                art?.recycle()
+                vinyl?.recycle()
+            }
+        }
+        val sc = Scenes(wideNames.map { uri(it) }, smallNames.map { uri(it) })
+        scenesKey = key
+        scenesCached = sc
+        return sc
+    }
+
+    /** A room plate decoded near [targetW] wide; the night version when asked for and present, else the day one. */
+    private fun decodePlate(context: Context, skinId: String, nightName: String?, dayName: String, targetW: Int): Bitmap? {
+        val bytes = (nightName?.let { SkinStore.readFile(context, skinId, it) }) ?: SkinStore.readFile(context, skinId, dayName) ?: return null
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= targetW) sample *= 2
+        val o2 = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2) }.getOrNull()
+    }
+
+    /** The window's still picture and where the record lies in it (pixels). */
+    private class Win(val bmp: Bitmap, val cx: Float, val cy: Float, val rx: Float, val ry: Float)
+
+    /**
+     * Crops the plate to an [outW] x [outH] window around the platter (fractions [pcx], [pcy], [prx] of the width,
+     * [pry] of the height): about [span] platter widths across, the platter's centre [atY] down the window.
+     */
+    private fun window(plate: Bitmap, pcx: Float, pcy: Float, prx: Float, pry: Float, outW: Int, outH: Int, span: Float, atY: Float): Win {
+        val w = plate.width.toFloat()
+        val h = plate.height.toFloat()
+        val cxp = pcx * w
+        val cyp = pcy * h
+        val rxp = prx * w
+        val ryp = pry * h
+        val aspect = outW.toFloat() / outH
+        var cw = (rxp * 2f * span).coerceAtMost(w)
+        var ch = cw / aspect
+        if (ch > h) {
+            ch = h
+            cw = ch * aspect
+        }
+        val left = (cxp - cw / 2f).coerceIn(0f, max(0f, w - cw))
+        val top = (cyp - ch * atY).coerceIn(0f, max(0f, h - ch))
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(plate, android.graphics.Rect(left.toInt(), top.toInt(), (left + cw).toInt(), (top + ch).toInt()), RectF(0f, 0f, outW.toFloat(), outH.toFloat()), p)
+        // A soft vignette so the strip and the corners settle into the room.
+        val vg = Paint(Paint.ANTI_ALIAS_FLAG)
+        vg.shader = RadialGradient(outW * 0.5f, outH * 0.42f, max(outW, outH) * 0.75f, intArrayOf(0x00000000, 0x00000000, 0x8C000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), vg)
+        val k = outW / cw
+        // The record lies just inside the platter's rim, as in the room (0.96 of the platter).
+        return Win(out, (cxp - left) * k, (cyp - top) * k, rxp * 0.96f * k, ryp * 0.96f * k)
+    }
+
+    /** One frame: the window, and the record on the platter with its label (the album art) turned by [angle]. */
+    private fun sceneFrame(win: Win, vinyl: Bitmap?, art: Bitmap?, angle: Float, pal: Palette): Bitmap {
+        val out = win.bmp.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(out)
+        val r = win.rx
+        val sq = (win.ry / r.coerceAtLeast(1f)).coerceIn(0.05f, 1f)
+        c.save()
+        c.translate(win.cx, win.cy)
+        c.scale(1f, sq)
+        val disc = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (vinyl != null) {
+            val clip = Path()
+            clip.addCircle(0f, 0f, r, Path.Direction.CW)
+            c.save()
+            c.clipPath(clip)
+            c.drawBitmap(vinyl, null, RectF(-r, -r, r, r), disc)
+            c.restore()
+        } else {
+            disc.shader = RadialGradient(0f, 0f, r, intArrayOf(0xFF1C1C1F.toInt(), 0xFF0E0E10.toInt(), 0xFF060607.toInt()), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(0f, 0f, r, disc)
+        }
+        val lr = r * 0.34f
+        c.save()
+        c.rotate(angle)
+        val lclip = Path()
+        lclip.addCircle(0f, 0f, lr, Path.Direction.CW)
+        c.clipPath(lclip)
+        if (art != null) {
+            val side = minOf(art.width, art.height)
+            val src = android.graphics.Rect((art.width - side) / 2, (art.height - side) / 2, (art.width + side) / 2, (art.height + side) / 2)
+            c.drawBitmap(art, src, RectF(-lr, -lr, lr, lr), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        } else {
+            val lp = Paint(Paint.ANTI_ALIAS_FLAG)
+            lp.color = pal.accent.toArgb()
+            c.drawCircle(0f, 0f, lr, lp)
+        }
+        c.restore()
+        // The groove sheen stays still while the label turns, so the record reads as spinning.
+        val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+        sheen.shader = android.graphics.SweepGradient(
+            0f, 0f,
+            intArrayOf(0x00FFFFFF, 0x2EFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.04f, 0.09f, 0.5f, 0.54f, 0.59f, 1f),
+        )
+        val ring = Path()
+        ring.fillType = Path.FillType.EVEN_ODD
+        ring.addCircle(0f, 0f, r * 0.985f, Path.Direction.CW)
+        ring.addCircle(0f, 0f, lr * 1.02f, Path.Direction.CW)
+        c.save()
+        c.rotate(-58f)
+        c.drawPath(ring, sheen)
+        c.restore()
+        val spindle = Paint(Paint.ANTI_ALIAS_FLAG)
+        spindle.color = 0xFFE6E6EA.toInt()
+        c.drawCircle(0f, 0f, max(1.5f, r * 0.022f), spindle)
+        c.restore()
+        return out
+    }
 
     private class Frames(val frames: List<Uri>, val sleeve: Uri)
 

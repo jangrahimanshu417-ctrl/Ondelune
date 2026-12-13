@@ -52,6 +52,40 @@ class MainActivity : ComponentActivity() {
         setContent {
             OndeluneApp(tabletop = tabletop.value, hingeFraction = hingeFraction.value)
         }
+        // v1.0.5: ask for the panel's fastest refresh rate (the frame report showed the system holding the app at
+        // 30-40 Hz on a 120 Hz panel); handed back to the system while the phone is hot, to let it cool.
+        runCatching {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            pm?.addThermalStatusListener(mainExecutor, thermalListener)
+            applyRefreshRate(pm?.currentThermalStatus ?: android.os.PowerManager.THERMAL_STATUS_NONE)
+        }
+    }
+
+    private val thermalListener = android.os.PowerManager.OnThermalStatusChangedListener { applyRefreshRate(it) }
+
+    override fun onDestroy() {
+        runCatching { getSystemService(android.os.PowerManager::class.java)?.removeThermalStatusListener(thermalListener) }
+        super.onDestroy()
+    }
+
+    /** v1.0.5: the fastest mode at the current resolution while cool; the system's choice from "severe" heat. */
+    private fun applyRefreshRate(thermal: Int) {
+        runCatching {
+            val d = display ?: return
+            val cur = d.mode
+            val lp = window.attributes
+            val want = if (thermal >= android.os.PowerManager.THERMAL_STATUS_SEVERE) {
+                0
+            } else {
+                d.supportedModes
+                    .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                    .maxByOrNull { it.refreshRate }?.modeId ?: 0
+            }
+            if (lp.preferredDisplayModeId != want) {
+                lp.preferredDisplayModeId = want
+                window.attributes = lp
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

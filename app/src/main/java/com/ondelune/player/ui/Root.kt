@@ -230,6 +230,10 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     // The lamp's night plates: decoded when the room loads if memory allows, else when the lamp is first
     // touched; they share the day plates' cache keys, so a skin change releases them too.
     var nightWanted by remember(spec.id) { mutableStateOf(nightPreload()) }
+    // v1.0.5: the Room Window widget follows the room and the lamp.
+    LaunchedEffect(ui.lampStep > 0, spec.id) {
+        runCatching { com.ondelune.player.playback.WidgetState.ambience(context.applicationContext, ui.lampStep > 0, spec.id) }
+    }
     LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id) {
         if (ui.lampStep > 0 || ui.eggOpen) nightWanted = true
     }

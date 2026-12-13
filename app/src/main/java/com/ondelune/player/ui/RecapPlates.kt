@@ -2242,7 +2242,8 @@ internal fun PressIntro(onDone: () -> Unit) {
                 val lampR = max(1f, rect.s(ic.lampR))
                 val glow = Brush.radialGradient(listOf(Color(0xFFFFE2A6), Color(0x66F0C070), Color(0x00F0C070)), lamp, lampR)
                 // v1.0.4: the name sits on the dark plinth below the press (it used to cross the bright lamp shade),
-                // on a soft dark band and with a shadow, so it reads clearly on every screen.
+                // on a soft dark band and with a shadow, so it reads clearly on every screen. v1.0.5: kept within 80% of the
+                // screen width, so on the cover screen (where the plate's sides are cropped) it never touches the edges.
                 val nameY = 0.862f
                 val mottoY = 0.903f
                 val name = Label(
@@ -2250,14 +2251,14 @@ internal fun PressIntro(onDone: () -> Unit) {
                     textPaint(fonts.serif, rect.s(ic.title.size * 1.35f), cfg.title, 0.42f).apply {
                         setShadowLayer(rect.s(0.007f).coerceAtLeast(2f), 0f, rect.s(0.002f), android.graphics.Color.BLACK)
                     },
-                    rect.x(0.5f), rect.y(nameY), rect.s(0.86f), true,
+                    rect.x(0.5f), rect.y(nameY), min(rect.s(0.86f), size.width * 0.8f), true,
                 )
                 val motto = Label(
                     "music by moonlight",
                     textPaint(fonts.italic, rect.s(ic.title.size * 0.78f), cfg.tap, 0.06f).apply {
                         setShadowLayer(rect.s(0.006f).coerceAtLeast(2f), 0f, rect.s(0.002f), android.graphics.Color.BLACK)
                     },
-                    rect.x(0.5f), rect.y(mottoY), rect.s(0.62f), true,
+                    rect.x(0.5f), rect.y(mottoY), min(rect.s(0.62f), size.width * 0.58f), true,
                 )
                 val bandTop = rect.y(nameY - 0.05f)
                 val bandBottom = rect.y(mottoY + 0.05f)

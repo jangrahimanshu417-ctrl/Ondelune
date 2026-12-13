@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.skin.UnfoldedSpec
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
@@ -36,6 +37,12 @@ val LAMP_WARMTHS = listOf(Color(0xFFFFB35C), Color(0xFFFF9E4A), Color(0xFFA9C4FF
  * draw blocks, so frames redraw without recomposing the tree.
  */
 class DeckMotion {
+    /**
+     * v1.0.5: true while the room is hidden under a still picture of itself (browse, settings, the wall): the deck's
+     * physics pause, so nothing under the blur invalidates and re-blurs the room on every frame (the frame report's
+     * "no touch" stalls on the wall and the crate). Set by Modifier.roomFreeze.
+     */
+    var roomStill by mutableStateOf(false)
     var rotation by mutableFloatStateOf(0f)
     var velocity = 0f
     var armPos by mutableFloatStateOf(-1f)
@@ -198,6 +205,12 @@ fun DeckDriver(
         var last = 0L
         var wasLifted = false
         while (true) {
+            if (motion.roomStill) {
+                // v1.0.5: the room is a still picture: wait (no frames) until it shows again.
+                androidx.compose.runtime.snapshotFlow { motion.roomStill }.first { !it }
+                last = 0L
+                continue
+            }
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0f else ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = now

@@ -200,8 +200,9 @@ fun RoomDeck(
                         radius = geo.lampR * 2.6f,
                     )
                 }
-                val plateShift = 2.4f * density
-                val layerShift = 0.8f * density
+                // v1.0.5: the record, arm and sleeve move WITH the plate under tilt (the old 6 px vs 2 px parallax slid
+                // the record off its platter); a small shared drift keeps the room alive.
+                val plateShift = 1.2f * density
                 val plateScale = 1f + 2f * plateShift / min(size.width, size.height).coerceAtLeast(1f)
                 val mid = Offset(size.width / 2f, size.height / 2f)
                 val needlePaints = NeedlePaints(density, skin.canvasDisplay, DAYLIGHT_AMBER) // v0.9 B
@@ -237,8 +238,9 @@ fun RoomDeck(
                     if (glow != null && lamp != null) drawLampGlow(lamp, geo.lampR * 2.6f, glow, lampI * (1f - 0.6f * d))
                     val warmer = DayLight.lampWarm * (1f - motion.dim)
                     if (eveningGlow != null && lamp != null && warmer > 0.01f) drawLampGlow(lamp, geo.lampR * 2.6f, eveningGlow, lampI * warmer * 0.35f)
-                    val lx = tx * layerShift
-                    val ly = ty * layerShift
+                    // The plate's own transform carried to the platter's centre: the same shift plus the scale's push.
+                    val lx = if (tilted && plate != null) tx * plateShift + (geo.center.x - mid.x) * (plateScale - 1f) else 0f
+                    val ly = if (tilted && plate != null) ty * plateShift + (geo.center.y - mid.y) * (plateScale - 1f) else 0f
                     val tinted = night != null && plate != null && d > 0.002f
                     if (tinted) drawIntoCanvas { it.saveLayer(bounds, paints.night) }
                     if ((plate == null && procedural == null) || (plate != null && !geo.hasRecordBox)) drawProceduralRecordBox(geo.recordBox, spec.palette)

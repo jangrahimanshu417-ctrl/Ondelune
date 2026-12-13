@@ -58,6 +58,7 @@ import kotlin.random.Random
  * v0.9.5 T9 — the First Pressing ceremony: runs once (Prefs.ceremony095Seen), after the intro and onboarding.
  * A dark room and a sealed sleeve; the record slides out; the tonearm swings over and lowers; needle drop with a
  * soft crackle (Android path only, nothing playing, -30 dBFS); "First Pressing · Ondelune 0.9.5". Tap skips.
+ * v1.0.5: now staged in the listener's own room (see the body); the drawn sleeve, record and arm are retired.
  * The ceremony record's label carries the tiny maker's mark (five taps: the maker's mark egg).
  */
 
@@ -71,7 +72,6 @@ fun CeremonyOverlay(state: AppState, blocked: Boolean) {
     val scope = rememberCoroutineScope()
     val t = remember { Animatable(0f) }
     val out = remember { Animatable(1f) }
-    val spin = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     fun close() {
         if (closing) return
@@ -86,10 +86,6 @@ fun CeremonyOverlay(state: AppState, blocked: Boolean) {
         // Marked at the start, so a failure can never bring it back on every launch.
         runCatching { Prefs.ceremony095Seen = true }
         launch {
-            delay(5600)
-            spin.animateTo(360f * 40f, tween(80_000, easing = LinearEasing))
-        }
-        launch {
             delay(5400)
             val quiet = !state.now.isPlaying
             if (quiet) CeremonySound.needleDrop(context.applicationContext)
@@ -98,11 +94,14 @@ fun CeremonyOverlay(state: AppState, blocked: Boolean) {
         delay(4000)
         close()
     }
+    // v1.0.5: the ceremony happens in the listener's own room (the live room is underneath, on the cover screen or
+    // unfolded): darkness, then the lamp's light opens out from the lamp until the whole room is lit, the record
+    // already turning on its platter; the needle-drop crackle; then an engraved title on a soft dark band.
+    val lamp = state.lampAnchor
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = out.value }
-            .background(Color(0xFF07080B))
             .pointerInput(Unit) { detectTapGestures { close() } },
     ) {
         val wDp = maxWidth
@@ -112,116 +111,121 @@ fun CeremonyOverlay(state: AppState, blocked: Boolean) {
             val p = t.value
             val w = size.width
             val h = size.height
-            val r = recordDp.toPx() / 2f
-            val c = Offset(w / 2f, h * 0.56f)
-            // The light falling from above, like the concept's first frame.
+            val far = kotlin.math.hypot(w, h)
+            // The light starts at the lamp and drifts toward the middle of the room as it opens.
+            val start = lamp ?: Offset(w * 0.5f, h * 0.3f)
+            val open = ease(phase(p, 0.06f, 0.62f))
+            val cx = start.x + (w * 0.5f - start.x) * open * 0.6f
+            val cy = start.y + (h * 0.42f - start.y) * open * 0.6f
+            val radius = (far * 0.04f + far * 1.15f * open).coerceAtLeast(1f)
+            val warm = phase(p, 0.04f, 0.16f) * (1f - phase(p, 0.55f, 0.80f))
+            // The room outside the light stays dark; the light's edge is soft and warm.
             drawRect(
                 Brush.radialGradient(
-                    listOf(EGG_GOLD.copy(alpha = 0.16f * phase(p, 0f, 0.15f)), Color.Transparent),
-                    Offset(w / 2f, 0f),
-                    h * 0.9f,
+                    0f to Color.Transparent,
+                    0.55f to Color(0x33050407),
+                    0.85f to Color(0xD9050407),
+                    1f to Color(0xFF050407),
+                    center = Offset(cx, cy),
+                    radius = radius,
                 ),
             )
-            // Sleeve (sealed), the record slides out to the right then the sleeve fades.
-            val slide = ease(phase(p, 0.16f, 0.40f))
-            val sleeveAlpha = phase(p, 0f, 0.12f) * (1f - phase(p, 0.40f, 0.52f))
-            val recordX = c.x - r * 1.15f + slide * r * 1.15f
-            val sleeveC = Offset(c.x - r * 1.15f - slide * r * 0.25f, c.y)
-            drawRecordAt(c.copy(x = recordX), r, phase(p, 0.10f, 0.20f), spin.value)
-            if (sleeveAlpha > 0.001f) {
-                val s = r * 2.18f
-                val tl = Offset(sleeveC.x - s / 2f, sleeveC.y - s / 2f)
-                drawRect(Color.Black.copy(alpha = 0.5f * sleeveAlpha), tl + Offset(6f, 10f), Size(s, s))
-                drawRect(
-                    Brush.linearGradient(listOf(Color(0xFF1C1B1F), Color(0xFF0E0E11)), tl, tl + Offset(s, s)),
-                    tl,
-                    Size(s, s),
-                    alpha = sleeveAlpha,
-                )
-                drawRect(EGG_GOLD.copy(alpha = 0.55f * sleeveAlpha), tl + Offset(10f, 10f), Size(s - 20f, s - 20f), style = Stroke(1.2f))
-                drawCircle(EGG_GOLD.copy(alpha = 0.35f * sleeveAlpha), s * 0.18f, sleeveC, style = Stroke(0.8f))
-                // The wax seal on the open edge: it breaks (fades) as the record starts to slide.
-                val sealA = sleeveAlpha * (1f - phase(p, 0.14f, 0.20f))
-                drawCircle(Color(0xFF7A1E1A).copy(alpha = sealA), s * 0.07f, Offset(tl.x + s, sleeveC.y))
-                drawCircle(EGG_GOLD.copy(alpha = 0.5f * sealA), s * 0.05f, Offset(tl.x + s, sleeveC.y), style = Stroke(1f))
+            if (open < 0.999f) {
+                // Beyond the light's reach, the rest of the room is still black.
+                val ring = androidx.compose.ui.graphics.Path().apply {
+                    fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
+                    addOval(androidx.compose.ui.geometry.Rect(Offset(cx, cy), radius))
+                }
+                drawPath(ring, Color(0xFF050407))
             }
-            // Tonearm: swings in, then lowers (its shadow closes up), needle drop with a spark.
-            val armIn = phase(p, 0.38f, 0.55f)
-            val pivot = Offset(c.x + r * 1.25f, c.y - r * 1.05f)
-            val arm = r * 1.55f
-            val angle = 95f + 13f * ease(armIn)
-            val lift = (1f - ease(phase(p, 0.55f, 0.62f))) * r * 0.07f + 2f
-            val armA = phase(p, 0.30f, 0.40f)
-            if (armA > 0f) {
-                rotate(angle, pivot) {
-                    drawArm(pivot + Offset(lift * 0.6f, lift), arm, r, Color.Black.copy(alpha = 0.45f * armA), null)
-                    drawArm(pivot, arm, r, null, armA)
-                }
+            if (warm > 0.001f) {
                 drawCircle(
-                    Brush.sweepGradient(listOf(EGG_GOLD_BRIGHT, EGG_GOLD_DEEP, EGG_GOLD, EGG_GOLD_BRIGHT), pivot),
-                    r * 0.13f,
-                    pivot,
-                    alpha = armA,
+                    Brush.radialGradient(listOf(EGG_GOLD_BRIGHT.copy(alpha = 0.22f * warm), Color.Transparent), Offset(cx, cy), radius * 0.9f),
+                    radius * 0.9f,
+                    Offset(cx, cy),
                 )
-                drawCircle(Color(0xFF15151A).copy(alpha = armA), r * 0.06f, pivot)
-                val spark = phase(p, 0.61f, 0.63f) * (1f - phase(p, 0.63f, 0.72f))
-                if (spark > 0f) {
-                    val rad = Math.toRadians(angle.toDouble())
-                    val tip = pivot + Offset((cos(rad) * arm).toFloat(), (sin(rad) * arm).toFloat())
-                    drawCircle(
-                        Brush.radialGradient(listOf(EGG_GOLD_BRIGHT.copy(alpha = 0.9f * spark), Color.Transparent), tip, r * 0.12f),
-                        r * 0.12f,
-                        tip,
-                    )
-                }
+            }
+            // The title's band: a soft dark band across the lower middle, under the engraved text.
+            val ta = phase(p, 0.62f, 0.78f)
+            if (ta > 0f) {
+                val top = h * 0.60f
+                val bottom = h * 0.80f
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color(0x00050407), 0.3f to Color(0xC7050407), 0.7f to Color(0xC7050407), 1f to Color(0x00050407),
+                        startY = top, endY = bottom,
+                    ),
+                    Offset(0f, top),
+                    Size(w, bottom - top),
+                    alpha = ta,
+                )
+                val ruleW = kotlin.math.min(w * 0.5f, 260.dp.toPx())
+                val ry1 = h * 0.645f
+                val ry2 = h * 0.758f
+                val rule = Brush.horizontalGradient(
+                    listOf(Color.Transparent, EGG_GOLD.copy(alpha = 0.85f), Color.Transparent),
+                    w / 2f - ruleW / 2f,
+                    w / 2f + ruleW / 2f,
+                )
+                drawLine(rule, Offset(w / 2f - ruleW / 2f * ta, ry1), Offset(w / 2f + ruleW / 2f * ta, ry1), 1.dp.toPx(), alpha = ta)
+                drawLine(rule, Offset(w / 2f - ruleW / 2f * ta, ry2), Offset(w / 2f + ruleW / 2f * ta, ry2), 1.dp.toPx(), alpha = ta)
             }
         }
-        // Titles.
-        val titleA = phase(t.value, 0.66f, 0.80f)
+        // Titles, engraved: wide-spaced capitals and an italic line, with a shadow so they read on any room.
+        val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 2f), 8f)
         Column(
             Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = hDp * 0.09f, start = 24.dp, end = 24.dp)
-                .graphicsLayer { alpha = phase(t.value, 0.66f, 0.80f) },
+                .padding(top = hDp * 0.665f, start = 24.dp, end = 24.dp)
+                .graphicsLayer {
+                    val a = phase(t.value, 0.64f, 0.80f)
+                    alpha = a
+                    translationY = (1f - a) * 10.dp.toPx()
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "First Pressing · Ondelune 0.9.5",
-                color = EGG_GOLD,
+                "FIRST PRESSING",
+                color = EGG_GOLD_BRIGHT,
                 fontFamily = skin.display,
-                fontSize = 24.sp,
-                letterSpacing = 1.5.sp,
+                fontSize = if (wDp < 420.dp) 22.sp else 30.sp,
+                letterSpacing = if (wDp < 420.dp) 5.sp else 7.sp,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(shadow = shadow),
             )
-            Spacer(Modifier.height(8.dp))
-            Text("—  ◆  —", color = EGG_GOLD_DEEP, fontSize = 11.sp)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                "No. 1 of 1 · pressed for Ansh",
-                color = EGG_GOLD.copy(alpha = 0.8f),
+                "No. 1 of 1 · pressed for " + (runCatching { Prefs.listenerName }.getOrNull()?.ifBlank { null } ?: "you"),
+                color = EGG_GOLD,
                 fontFamily = skin.displayItalic,
                 fontStyle = FontStyle.Italic,
-                fontSize = 15.sp,
-                letterSpacing = 0.8.sp,
+                fontSize = if (wDp < 420.dp) 15.sp else 18.sp,
+                letterSpacing = 0.6.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(shadow = shadow),
             )
         }
-        if (titleA >= 0f) {
-            Text(
-                "tap anywhere to skip",
-                color = Color.White.copy(alpha = 0.28f),
-                fontFamily = skin.body,
-                fontSize = 10.sp,
-                letterSpacing = 2.sp,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
-            )
-        }
-        // The tiny maker's mark on the ceremony record's label (tap it five times).
+        Text(
+            "tap anywhere to skip",
+            color = Color.White.copy(alpha = 0.32f),
+            fontFamily = skin.body,
+            fontSize = 10.sp,
+            letterSpacing = 2.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 36.dp)
+                .graphicsLayer { alpha = 1f - phase(t.value, 0.62f, 0.70f) },
+        )
+        // The tiny maker's mark (tap it five times), kept where the ceremony record used to lie.
         val slideDone = phase(t.value, 0.40f, 0.41f)
         if (slideDone > 0f) {
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = wDp / 2f - recordDp / 2f, y = hDp * 0.56f - recordDp / 2f)
+                    .offset(x = wDp / 2f - recordDp / 2f, y = hDp * 0.40f - recordDp / 2f)
                     .graphicsLayer { alpha = 0.001f },
             ) {
                 MakersMarkRecord(recordDp)
