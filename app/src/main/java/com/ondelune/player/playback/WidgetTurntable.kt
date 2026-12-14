@@ -146,9 +146,13 @@ object WidgetState {
         // ASCII only: the names must pass CarArt.WIDGET_NAME ([a-z0-9_-]) or the provider refuses them.
         val skinKey = skinId.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(20).ifEmpty { "skin" }
         // v1.0.5 Room Window: the room's own platter with the record turning on it, lit as the lamp is.
-        val night = lampNight
-        val key = "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}"
-        val scenes = runCatching { ensureScenes(context, key, n.albumId, skinId, night, pal) }.getOrNull()
+        // 2.0: the room's night (the Suite, or the clock's or a held night) lights the window as in the app.
+        val night = lampNight || runCatching { com.ondelune.player.ui.DayLight.nightMix > 0.5f }.getOrDefault(false)
+        // 2.0 Royal Room Window: the song is set into the picture, so the frames follow the song too.
+        val songKey = Integer.toHexString((n.title + "\u0001" + n.artist).hashCode())
+        val key = "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}_$songKey"
+        val scenes = runCatching { royalScenes(context, key, n, skinId, night, pal) }.getOrNull()
+            ?: runCatching { ensureScenes(context, "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}", n.albumId, skinId, night, pal) }.getOrNull()
 
         val open = PendingIntent.getActivity(
             context, 0,
@@ -297,6 +301,275 @@ object WidgetState {
         scenesKey = key
         scenesCached = sc
         return sc
+    }
+
+    // ------------------------------------------------------------------ 2.0 Royal Room Window
+
+    private const val ROYAL_W = 840
+    private const val ROYAL_H = 420
+    private const val ROYAL_Q = 440
+
+    /**
+     * 2.0: the wide widget is a slice of the listener's room, softly out of focus, framed by a hairline of gold;
+     * on the left the room's turntable seen from directly above (the record, its label ring and the room's
+     * photographed arm), on the right the song set in the room's own serif over a soft shadow. The square widget
+     * keeps the record and arm, centred. Twelve turning frames per song, room and lamp; null on any failure (the
+     * v1.0.5 window is used then).
+     */
+    private fun royalScenes(context: Context, key: String, n: WidgetNow, skinId: String, night: Boolean, pal: Palette): Scenes? {
+        if (key == scenesKey) scenesCached?.let { return it }
+        val d = dir(context)
+        val wideNames = List(FRAMES) { "w${it}_$key.png" }
+        val smallNames = List(FRAMES) { "q${it}_$key.png" }
+        val have = (wideNames + smallNames).all { File(d, it).isFile }
+        if (!have) {
+            d.listFiles()?.forEach { f ->
+                val nm = f.name
+                if (nm.startsWith("f") || nm.startsWith("s_") || nm.startsWith("w") || nm.startsWith("q")) f.delete()
+            }
+            val spec = SkinStore.loadSpec(context, skinId)
+            val art = n.albumId?.let { runCatching { ArtCache.loadBitmap(context, it, null, FRAME_PX) }.getOrNull() }
+            val vinyl = SkinStore.readCommon(context, "vinyl_topdown.png")?.let { b -> runCatching { BitmapFactory.decodeByteArray(b, 0, b.size) }.getOrNull() }
+            val ring = runCatching { context.assets.open("rings/$skinId.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            val armPic = com.ondelune.player.ui.ArmSprites.forWidget(spec).top
+            val arm = com.ondelune.player.ui.ArmSprites.bitmap(armPic)
+            val display = (spec.fonts.display.takeIf { it.isNotBlank() }?.let { SkinStore.font(context, it, 500) }) ?: android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.NORMAL)
+            var wideBg: Bitmap? = null
+            var smallBg: Bitmap? = null
+            try {
+                val plate = decodePlate(context, skinId, if (night) "night_full.webp" else null, spec.portrait.full?.plate ?: "portrait_full.webp", 900)
+                    ?: decodePlate(context, skinId, if (night) "night_unfolded.webp" else null, spec.unfolded.plate, 1000)
+                    ?: return null
+                wideBg = royalBackground(plate, ROYAL_W, ROYAL_H, 0.16f, true, n, display, pal)
+                smallBg = royalBackground(plate, ROYAL_Q, ROYAL_Q, 0.10f, false, n, display, pal)
+                plate.recycle()
+                for (i in 0 until FRAMES) {
+                    val angle = i * 360f / FRAMES
+                    val a = royalFrame(wideBg, ROYAL_W * 0.25f, ROYAL_H * 0.5f, ROYAL_H * 0.39f, vinyl, art, ring, arm, armPic, angle, pal)
+                    save(a, File(d, wideNames[i]))
+                    a.recycle()
+                    val b = royalFrame(smallBg, ROYAL_Q * 0.45f, ROYAL_Q * 0.5f, ROYAL_Q * 0.35f, vinyl, art, ring, arm, armPic, angle, pal)
+                    save(b, File(d, smallNames[i]))
+                    b.recycle()
+                }
+            } catch (e: Exception) {
+                return null
+            } finally {
+                wideBg?.recycle()
+                smallBg?.recycle()
+                art?.recycle()
+                vinyl?.recycle()
+                ring?.recycle()
+            }
+        }
+        val sc = Scenes(wideNames.map { uri(it) }, smallNames.map { uri(it) })
+        scenesKey = key
+        scenesCached = sc
+        return sc
+    }
+
+    /**
+     * The still part of a royal frame: a slice of the room's picture ([topFrac] down it), out of focus and a
+     * little darker; for the wide one ([withText]) a soft shadow on the right with the mark, title and artist;
+     * the gold hairline frame.
+     */
+    private fun royalBackground(
+        plate: Bitmap, w: Int, h: Int, topFrac: Float, withText: Boolean, n: WidgetNow, display: android.graphics.Typeface, pal: Palette,
+    ): Bitmap {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val pw = plate.width.toFloat()
+        val ph = plate.height.toFloat()
+        val aspect = w.toFloat() / h
+        var cw = pw
+        var ch = cw / aspect
+        if (ch > ph) {
+            ch = ph
+            cw = ch * aspect
+        }
+        val left = (pw - cw) / 2f
+        val top = (topFrac * ph).coerceIn(0f, max(0f, ph - ch))
+        val src = android.graphics.Rect(left.toInt(), top.toInt(), (left + cw).toInt(), (top + ch).toInt())
+        // Out of focus: drawn small, then up again with filtering (twice, for a smooth blur).
+        val tiny = Bitmap.createBitmap(max(8, w / 7), max(8, h / 7), Bitmap.Config.ARGB_8888)
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        Canvas(tiny).drawBitmap(plate, src, RectF(0f, 0f, tiny.width.toFloat(), tiny.height.toFloat()), fp)
+        val mid = Bitmap.createBitmap(max(16, w / 3), max(16, h / 3), Bitmap.Config.ARGB_8888)
+        Canvas(mid).drawBitmap(tiny, null, RectF(0f, 0f, mid.width.toFloat(), mid.height.toFloat()), fp)
+        c.drawBitmap(mid, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), fp)
+        tiny.recycle()
+        mid.recycle()
+        val dim = Paint()
+        dim.color = 0x52000000
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dim)
+        // A warm pool where the turntable sits.
+        val pool = Paint(Paint.ANTI_ALIAS_FLAG)
+        val pcx = if (withText) w * 0.25f else w * 0.45f
+        pool.shader = RadialGradient(pcx, h * 0.5f, h * 0.62f, intArrayOf(0x2EFFD9A0, 0x00000000), null, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), pool)
+        if (withText) {
+            val shade = Paint()
+            shade.shader = LinearGradient(
+                w * 0.42f, 0f, w.toFloat(), 0f,
+                intArrayOf(0x00000000, 0x8C0A0806.toInt(), 0xB80A0806.toInt()), floatArrayOf(0f, 0.38f, 1f), Shader.TileMode.CLAMP,
+            )
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shade)
+            val x0 = w * 0.535f
+            val colW = (w * 0.425f).toInt()
+            // The mark: a small gold crescent and the name, wide-spaced.
+            val gold = 0xFFD9B26A.toInt()
+            val mark = Paint(Paint.ANTI_ALIAS_FLAG)
+            mark.typeface = display
+            mark.textSize = h * 0.046f
+            mark.letterSpacing = 0.32f
+            mark.color = gold
+            val my = h * 0.17f
+            drawCrescent(c, x0 + h * 0.017f, my - h * 0.015f, h * 0.019f, gold)
+            c.drawText("ONDELUNE", x0 + h * 0.05f, my, mark)
+            // The title (up to two lines) and the artist, in the room's serif; ivory and gold, with a soft shadow.
+            val tp = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+            tp.typeface = display
+            tp.textSize = h * 0.092f
+            tp.color = 0xFFF4E9CF.toInt()
+            tp.setShadowLayer(h * 0.012f, 0f, h * 0.004f, 0xCC000000.toInt())
+            val title = android.text.StaticLayout.Builder.obtain(n.title, 0, n.title.length, tp, colW)
+                .setMaxLines(2).setEllipsize(android.text.TextUtils.TruncateAt.END).setLineSpacing(0f, 0.95f).build()
+            c.save()
+            c.translate(x0, h * 0.25f)
+            title.draw(c)
+            c.restore()
+            val ap = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+            ap.typeface = display
+            ap.textSize = h * 0.056f
+            ap.letterSpacing = 0.06f
+            ap.color = gold
+            ap.setShadowLayer(h * 0.01f, 0f, h * 0.003f, 0xCC000000.toInt())
+            val artist = android.text.TextUtils.ellipsize(n.artist, ap, colW.toFloat(), android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(artist, x0, h * 0.25f + title.height + h * 0.085f, ap)
+        }
+        // The gold hairline frame.
+        val fr = Paint(Paint.ANTI_ALIAS_FLAG)
+        fr.style = Paint.Style.STROKE
+        fr.strokeWidth = max(1.5f, h * 0.006f)
+        fr.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(0xFF8A6A2F.toInt(), 0xFFF2D58C.toInt(), 0xFF9C7A38.toInt(), 0xFFE8C778.toInt()), null, Shader.TileMode.CLAMP)
+        val ins = h * 0.022f
+        c.drawRoundRect(RectF(ins, ins, w - ins, h - ins), h * 0.07f, h * 0.07f, fr)
+        return out
+    }
+
+    /** A small crescent (the logo's moon) in [color], centred at ([cx], [cy]). */
+    private fun drawCrescent(c: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        val moon = Path()
+        moon.addCircle(cx, cy, r, Path.Direction.CW)
+        val bite = Path()
+        bite.addCircle(cx + r * 0.45f, cy - r * 0.18f, r * 0.86f, Path.Direction.CW)
+        moon.op(bite, Path.Op.DIFFERENCE)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = color
+        c.drawPath(moon, p)
+    }
+
+    /**
+     * One royal frame: the background, the platter (a dark disc in a brass rim) and the record from directly
+     * above, its label (the art) and the room's ring turned by [angle], the still groove sheen, and the room's
+     * photographed arm from above, its stylus on the outer grooves.
+     */
+    private fun royalFrame(
+        bg: Bitmap, cx: Float, cy: Float, r: Float, vinyl: Bitmap?, art: Bitmap?, ring: Bitmap?,
+        arm: Bitmap?, armPic: com.ondelune.player.ui.ArmPicture, angle: Float, pal: Palette,
+    ): Bitmap {
+        val out = bg.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(out)
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        // Contact shadow and platter.
+        val sh = Paint(Paint.ANTI_ALIAS_FLAG)
+        sh.shader = RadialGradient(cx + r * 0.04f, cy + r * 0.07f, r * 1.2f, intArrayOf(0x99000000.toInt(), 0x00000000), floatArrayOf(0.78f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx + r * 0.04f, cy + r * 0.07f, r * 1.2f, sh)
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG)
+        rim.shader = android.graphics.SweepGradient(
+            cx, cy,
+            intArrayOf(0xFF7A5A26.toInt(), 0xFFF0D38A.toInt(), 0xFF8F6E33.toInt(), 0xFFE2C27A.toInt(), 0xFF6E5021.toInt(), 0xFF7A5A26.toInt()),
+            null,
+        )
+        c.drawCircle(cx, cy, r * 1.06f, rim)
+        val mat = Paint(Paint.ANTI_ALIAS_FLAG)
+        mat.color = 0xFF0B0A0A.toInt()
+        c.drawCircle(cx, cy, r * 1.02f, mat)
+        // The record.
+        if (vinyl != null) {
+            val clip = Path()
+            clip.addCircle(cx, cy, r, Path.Direction.CW)
+            c.save()
+            c.clipPath(clip)
+            c.drawBitmap(vinyl, null, RectF(cx - r, cy - r, cx + r, cy + r), fp)
+            c.restore()
+        } else {
+            val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+            disc.shader = RadialGradient(cx, cy, r, intArrayOf(0xFF1C1C1F.toInt(), 0xFF0E0E10.toInt(), 0xFF060607.toInt()), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, disc)
+        }
+        val lr = r * 0.34f
+        c.save()
+        c.rotate(angle, cx, cy)
+        val lclip = Path()
+        lclip.addCircle(cx, cy, lr, Path.Direction.CW)
+        c.save()
+        c.clipPath(lclip)
+        if (art != null) {
+            val side = minOf(art.width, art.height)
+            val src = android.graphics.Rect((art.width - side) / 2, (art.height - side) / 2, (art.width + side) / 2, (art.height + side) / 2)
+            c.drawBitmap(art, src, RectF(cx - lr, cy - lr, cx + lr, cy + lr), fp)
+        } else {
+            val lp = Paint(Paint.ANTI_ALIAS_FLAG)
+            lp.color = pal.accent.toArgb()
+            c.drawCircle(cx, cy, lr, lp)
+        }
+        c.restore()
+        if (ring != null) c.drawBitmap(ring, null, RectF(cx - lr, cy - lr, cx + lr, cy + lr), fp)
+        c.restore()
+        val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+        sheen.shader = android.graphics.SweepGradient(
+            cx, cy,
+            intArrayOf(0x00FFFFFF, 0x2EFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.04f, 0.09f, 0.5f, 0.54f, 0.59f, 1f),
+        )
+        val band = Path()
+        band.fillType = Path.FillType.EVEN_ODD
+        band.addCircle(cx, cy, r * 0.985f, Path.Direction.CW)
+        band.addCircle(cx, cy, lr * 1.02f, Path.Direction.CW)
+        c.save()
+        c.rotate(-58f, cx, cy)
+        c.drawPath(band, sheen)
+        c.restore()
+        val spindle = Paint(Paint.ANTI_ALIAS_FLAG)
+        spindle.shader = RadialGradient(cx - r * 0.006f, cy - r * 0.006f, r * 0.03f, intArrayOf(0xFFF4F4F6.toInt(), 0xFF8A8A90.toInt()), null, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, max(1.5f, r * 0.024f), spindle)
+        // The arm: its pivot foot outside the platter, up and to the right; its stylus on the outer grooves.
+        if (arm != null) {
+            val px = cx + r * 1.04f
+            val py = cy - r * 0.52f
+            val tx = cx + r * 0.46f
+            val ty = cy + r * 0.56f
+            val sx = armPic.tx - armPic.bx
+            val sy = armPic.ty - armPic.by
+            val dx = tx - px
+            val dy = ty - py
+            val scale = kotlin.math.hypot(dx, dy) / kotlin.math.hypot(sx, sy).coerceAtLeast(1f)
+            val rot = Math.toDegrees((kotlin.math.atan2(dy, dx) - kotlin.math.atan2(sy, sx)).toDouble()).toFloat()
+            val m = Matrix()
+            m.postTranslate(-armPic.bx, -armPic.by)
+            m.postScale(scale, scale)
+            m.postRotate(rot)
+            m.postTranslate(px, py)
+            // A soft shadow first (the arm's own shape, darkened, offset down-right).
+            val shp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            shp.colorFilter = android.graphics.PorterDuffColorFilter(0x73000000, android.graphics.PorterDuff.Mode.SRC_IN)
+            val ms = Matrix(m)
+            ms.postTranslate(r * 0.05f, r * 0.08f)
+            c.drawBitmap(arm, ms, shp)
+            c.drawBitmap(arm, m, fp)
+        }
+        return out
     }
 
     /** A room plate decoded near [targetW] wide; the night version when asked for and present, else the day one. */

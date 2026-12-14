@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ondelune · Room Window (v1.0.5), 4x2. A window into the listener's room: the record turns on the room's own
+<!-- Ondelune · Royal Room Window (2.0; was v1.0.5), 4x2. A window into the listener's room: the record turns on the room's own
      platter (pre-rendered frames); a smoked-glass strip with a hairline of gold holds the song and the controls. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
@@ -24,50 +24,21 @@
         android:scaleType="centerCrop"
         android:src="@drawable/widget_bg" />
 
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|start"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="9dp"
-        android:background="@drawable/widget_mark_bg"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="7dp"
-        android:paddingTop="2dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="2dp">
-        <ImageView
-            android:id="@+id/widget_crescent"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/widget_crescent" />
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="5dp"
-            android:fontFamily="serif"
-            android:letterSpacing="0.06"
-            android:text="Ondelune"
-            android:textColor="#E9D3A0"
-            android:textSize="11sp" />
-    </LinearLayout>
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="58dp"
-        android:layout_gravity="bottom"
-        android:background="@drawable/widget_glass_strip"
+        android:layout_width="wrap_content"
+        android:layout_height="52dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="10dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingTop="2dp"
-        android:paddingEnd="10dp">
+        android:orientation="horizontal">
+        <!-- 2.0: the title and artist are set in the picture in the room's own type; kept here, hidden, for
+             accessibility and for the code that fills them. -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:visibility="gone"
             android:orientation="vertical">
             <TextView
                 android:id="@+id/widget_title"

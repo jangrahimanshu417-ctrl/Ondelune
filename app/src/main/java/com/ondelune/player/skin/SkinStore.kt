@@ -59,11 +59,20 @@ object SkinStore {
     /** Skins that were retired; never listed, downloaded or loaded again (v0.4: Walnut). */
     val RETIRED: Set<String> = setOf("walnut", "dj")
 
+    /**
+     * 2.0: rooms taken out of the picker: never listed, offered or refreshed, their downloaded files are removed
+     * in [migrate], and a saved choice moves to Midnight (see Prefs). The repository keeps them.
+     */
+    val HIDDEN: Set<String> = setOf("modern", "studio", "kissa", "study", "noir")
+
+    /** 2.0: picker order (Signature first). Rooms not listed keep index order after these. */
+    private val ORDER: List<String> = listOf("taj", "riviera", "midnight", "gramophone", "shanghai", "salon")
+
     private val builtInCatalog: List<SkinInfo> = listOf(
-        SkinInfo("midnight", "Midnight", "Glass, gold and navy velvet", listOf(Color(0xFF08122C), Color(0xFFC9A35B), Color(0xFFFFB35C))),
+        SkinInfo("midnight", "Marine Drive", "Mumbai's Queen's Necklace at night", listOf(Color(0xFF08122C), Color(0xFFC9A35B), Color(0xFFFFB35C))),
         SkinInfo("modern", "Modern Audiophile", "Acrylic, chrome and calm", listOf(Color(0xFF1B1D22), Color(0xFFC9CED6), Color(0xFF8FB8FF))),
         SkinInfo("studio", "Studio", "Brushed steel, faders and quiet focus", listOf(Color(0xFF0E0F11), Color(0xFFD9B27A), Color(0xFF8C9099))),
-        SkinInfo("gramophone", "Vintage Gramophone", "Brass, mahogany and shellac", listOf(Color(0xFF26120A), Color(0xFFD9A84E), Color(0xFFFF9E4A))),
+        SkinInfo("gramophone", "Mayfair Fog", "A London library on a foggy afternoon", listOf(Color(0xFF26120A), Color(0xFFD9A84E), Color(0xFFFF9E4A))),
         SkinInfo("salon", "Salon Deco", "Ivory lacquer and gilded evenings", listOf(Color(0xFF0E0C0A), Color(0xFFC9A96A), Color(0xFFE6CC92))),
         SkinInfo("kissa", "Kissa", "A Tokyo listening bar after rain", listOf(Color(0xFF120C08), Color(0xFFC8894A), Color(0xFFE6AD6C))),
         SkinInfo("study", "The Study", "Leather, mahogany and a green lamp", listOf(Color(0xFF140A08), Color(0xFFC49A52), Color(0xFFE2BE7A))),
@@ -89,7 +98,7 @@ object SkinStore {
     private fun updateOutdated(context: Context) {
         if (isMetered(context)) return
         for ((id, size) in remoteSizes) {
-            if (id == BUILT_IN || id in RETIRED || size <= 0L) continue
+            if (id == BUILT_IN || id in RETIRED || id in HIDDEN || size <= 0L) continue
             if (!File(dir(context, id), "skin.json").exists()) continue
             val local = runCatching { stampFile(context, id).readText().trim().toLong() }.getOrDefault(-1L)
             if (local != size) download(context, id)
@@ -99,7 +108,9 @@ object SkinStore {
     val catalog: List<SkinInfo>
         get() {
             val known = builtInCatalog.map { it.id }.toSet()
-            return builtInCatalog + remoteCatalog.filter { it.id !in known && it.id !in RETIRED }
+            val all = (builtInCatalog + remoteCatalog.filter { it.id !in known && it.id !in RETIRED })
+                .filter { it.id !in HIDDEN }
+            return all.sortedBy { info -> ORDER.indexOf(info.id).let { if (it < 0) ORDER.size else it } }
         }
 
     val downloadable: List<SkinInfo> get() = catalog.filter { it.id != BUILT_IN }
@@ -122,11 +133,15 @@ object SkinStore {
     fun migrate(context: Context) {
         val old = dir(context, "dj")
         if (old.exists()) {
-            old.deleteRecursively()
-            if (isOnline(context)) download(context, "studio")
+            old.deleteRecursively() // 2.0: Studio is hidden, so DJ users simply land on Midnight
         }
         File(File(context.filesDir, "skins"), "dj.part").deleteRecursively()
         dir(context, "walnut").deleteRecursively()
+        // 2.0: the five hidden rooms give their space back (the repository keeps them).
+        for (id in HIDDEN) {
+            dir(context, id).deleteRecursively()
+            File(File(context.filesDir, "skins"), "$id.part").deleteRecursively()
+        }
         File(File(context.filesDir, "skins"), "walnut.part").deleteRecursively()
         loadCachedIndex(context)
         refreshIndex(context)

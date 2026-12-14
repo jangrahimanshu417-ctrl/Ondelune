@@ -252,8 +252,11 @@ fun RoomScreen(
     DayLightDriver(reduce)
     TrackRoomCover(motion, state)
     val reveal = rememberLyricsReveal(ui.lyricsOpen)
+    // v2.0: a phone or tablet held sideways: the room fills the screen and the controls sit in a darkened bar.
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val bar = !tabletop && cfg.screenWidthDp.toFloat() / (cfg.screenHeightDp * DECK_FRACTION).coerceAtLeast(1f) > LANDSCAPE_BAR_ASPECT
     val deckFrac by animateFloatAsState(
-        if (tabletop) hingeFraction else DECK_FRACTION,
+        if (tabletop) hingeFraction else if (bar) 1f else DECK_FRACTION,
         spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow),
         label = "deckFrac",
     )
@@ -308,28 +311,43 @@ fun RoomScreen(
             DayLightLayer(motion, synth = night == null, reduceMotion = reduce, tabletopY = geo.tabletopY) // v0.7 (B): Room follows the clock
             val nightScene = remember(geo, spec.night.unfolded, night != null) { NightScene.room(geo, spec.night.unfolded, night != null) }
             NightLayer(motion, nightScene, reduce)
+            AmbientLayer(u.ambient, geo.fit, motion, night = { max(motion.dim, DayLight.nightMix) }, reduceMotion = reduce) // v2.0
             EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)
             LyricsScrim(motion) { reveal.value }
         }
-        LowerPanel(
-            state, spec, lowerStyle, lowerArt, status, lyricLine,
-            bottomInset = navBottom,
-            lyricsDim = { reveal.value },
-            modifier = Modifier
-                .offset { IntOffset(0, deckH.roundToInt()) }
-                .fillMaxWidth()
-                .height(with(density) { (hPx - deckH).coerceAtLeast(1f).toDp() }),
-        )
+        // v2.0: sideways, the bar lies over the bottom of the room; its seam (the seek line) is the bar's top.
+        val barH = hPx * LANDSCAPE_BAR_FRACTION
+        val seamY = if (bar) hPx - barH else deckH
+        if (bar) {
+            LandscapeBar(
+                state, spec, status, lyricLine,
+                lyricsDim = { reveal.value },
+                modifier = Modifier
+                    .offset { IntOffset(0, seamY.roundToInt()) }
+                    .fillMaxWidth()
+                    .height(with(density) { barH.toDp() }),
+            )
+        } else {
+            LowerPanel(
+                state, spec, lowerStyle, lowerArt, status, lyricLine,
+                bottomInset = navBottom,
+                lyricsDim = { reveal.value },
+                modifier = Modifier
+                    .offset { IntOffset(0, deckH.roundToInt()) }
+                    .fillMaxWidth()
+                    .height(with(density) { (hPx - deckH).coerceAtLeast(1f).toDp() }),
+            )
+        }
         // The seek line on the seam where the deck's tabletop ends and the lower panel begins. Its 44 dp
         // touch target is centred on the line, shortened above only if the record box or the volume
         // control comes closer than 22 dp to the seam.
         val half = with(density) { SEEK_HALF.toPx() }
         val volBottom = vol?.let { geo.fit.y(maxOf(it.cy, it.y1, it.y2)) + maxOf(it.r, it.len) * geo.fit.dstW } ?: 0f
         val obstacle = maxOf(box.bottom, volBottom)
-        val above = (deckH - obstacle).coerceIn(with(density) { 10.dp.toPx() }, half)
+        val above = if (bar) half else (deckH - obstacle).coerceIn(with(density) { 10.dp.toPx() }, half)
         Box(
             Modifier
-                .offset { IntOffset(0, (deckH - above).roundToInt()) }
+                .offset { IntOffset(0, (seamY - above).roundToInt()) }
                 .fillMaxWidth()
                 .height(with(density) { (above + half).toDp() })
                 .graphicsLayer { alpha = (1f - max(0.5f * reveal.value, motion.panelDim) - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },

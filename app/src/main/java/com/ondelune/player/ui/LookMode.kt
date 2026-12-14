@@ -306,6 +306,24 @@ fun LookOverlay(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+            } else if (sidewaysLook()) {
+                // v2.0: held sideways: Full deck, Tabletop (when the room has its wide table) and Minimal.
+                val lv = remember(prefsVersion) { Prefs.landscapeView }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SmallCaps("View", skin.textDim, size = 9.sp, spacing = 2.sp)
+                    Prefs.LANDSCAPE_VIEWS.forEachIndexed { i, id ->
+                        if (id == "table" && skin.spec.wideTable == null) return@forEachIndexed
+                        Chip(Prefs.LANDSCAPE_LABELS[i], id == lv) {
+                            view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                            Prefs.landscapeView = id
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -390,4 +408,11 @@ private fun LookThumb(info: SkinInfo, selected: Boolean, installed: Boolean, pro
             }
         }
     }
+}
+
+/** v2.0: a phone or tablet held sideways (the deck box wider than 2:1, not half-folded): the landscape views apply. */
+@Composable
+private fun sidewaysLook(): Boolean {
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    return cfg.screenWidthDp.toFloat() / (cfg.screenHeightDp * DECK_FRACTION).coerceAtLeast(1f) > LANDSCAPE_BAR_ASPECT
 }

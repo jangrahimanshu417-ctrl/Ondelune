@@ -254,6 +254,7 @@ fun DrawScope.drawRecord(
     glintX: Float = 0f,
     glintY: Float = 0f,
     etched: Boolean = false, // v1.0.12: off; the engraving moved to the plinth (PlinthEtch)
+    ring: ImageBitmap? = null, // v2.0: the room's label ring (LabelRings), turning with the record
 ) {
     val c = cache.center
     val r = cache.r
@@ -341,6 +342,18 @@ fun DrawScope.drawRecord(
                     filterQuality = FilterQuality.Low,
                 )
             }
+            // v2.0: the room's ring frames the label (its outer edge is the label's edge).
+            if (ring != null) {
+                drawImage(
+                    image = ring,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(ring.width, ring.height),
+                    dstOffset = IntOffset((c.x - r * 0.34f).roundToInt(), (c.y - r * 0.34f).roundToInt()),
+                    dstSize = IntSize((r * 0.68f).roundToInt(), (r * 0.68f).roundToInt()),
+                    filterQuality = FilterQuality.High,
+                    colorFilter = tint,
+                )
+            }
             if (etched) drawRunoutEtch(cache, ySquash, rotation, tint)
         }
         clipPath(cache.annulus) {
@@ -386,6 +399,8 @@ fun DrawScope.drawGrooveSheen(cache: RecordCache, ySquash: Float, sheenAngle: Fl
 
 /** Reusable paths and strokes for the tonearm, so frames do not allocate. */
 class ArmPaths {
+    /** v2.0: the photographed arm's matrices and paints. */
+    val photoPaints = ArmSpritePaints()
     val tube = Path()
     val shadow = Path()
     private var lastW = -1f
@@ -438,7 +453,10 @@ fun DrawScope.drawRoomArm(
     swayX: Float = 0f,
     specX: Float = 0f,
     specY: Float = 0f,
+    photo: ArmDesign? = null,
 ) {
+    // v2.0: the photographed arm (cut from the approved concepts) when the room has one; else the code arm.
+    if (photo != null && drawPhotoArm(geo, pos, lift, photo, paths.photoPaints, swayX)) return
     val solver = geo.arm
     val a = solver.angleAt(pos)
     val ux = cos(a)

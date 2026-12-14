@@ -376,6 +376,7 @@ private fun HeroPortrait(
             val pool = spec.night.hero(view)
             val nightScene = remember(geo, pool, night != null) { NightScene.room(geo, pool, night != null) }
             NightLayer(motion, nightScene, reduce)
+            AmbientLayer(hs.ambient, geo.fit, motion, night = { max(motion.dim, DayLight.nightMix) }, reduceMotion = reduce) // v2.0
             EggEtchLayer(motion, geo.center, geo.recRx, geo.recRy, geo.lamp)
             LyricsScrim(motion) { reveal.value }
         }
@@ -838,6 +839,7 @@ private fun MinimalPortrait(
                                 wearArt = WearArt.recordFor(motion.wear),
                                 glintX = motion.tiltX,
                                 glintY = motion.tiltY,
+                                ring = if (album) null else LabelRings.forRoom(spec.id), // v2.0
                             )
                             drawCircle(skin.accent.copy(alpha = 0.5f), rr, rc, style = rim)
                             if (etchOnRecord) {
@@ -1198,7 +1200,7 @@ fun PortraitViewPreview(spec: SkinSpec, view: String, lowerStyle: String, modifi
                         if (img != null) drawPlate(img, geo.fit) else drawProceduralPortrait(geo, hs, pal, metal)
                         drawRecord(rec, 0f, null, null, null, pal.accent.shade(0.35f), ySquash, 32f, 200f, 0.25f)
                         sleeve?.draw(this, still)
-                        drawRoomArm(geo, 0.3f, 0f, metal, spec.arm.thickness, spec.arm.shape == "s", arm)
+                        drawRoomArm(geo, 0.3f, 0f, metal, spec.arm.thickness, spec.arm.shape == "s", arm, photo = ArmSprites.forSpec(spec))
                         drawLine(pal.accentBright.copy(alpha = 0.8f), Offset(size.width * 0.06f, size.height * 0.07f), Offset(size.width * 0.3f, size.height * 0.07f), 2f)
                     }
                 },

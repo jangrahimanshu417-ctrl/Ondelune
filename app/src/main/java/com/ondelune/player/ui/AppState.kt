@@ -146,6 +146,9 @@ class UiState {
     var rearOpen by mutableStateOf(false)
     var outputOpen by mutableStateOf(false)
     var galleryOpen by mutableStateOf(false)
+
+    /** 2.0: bumped by Settings > Once more > "Replay the opening" to run the Opening again. */
+    var openingRequest by mutableIntStateOf(0)
     var eqScreen by mutableStateOf<EqScreen?>(null)
     var menu by mutableStateOf<MenuTarget?>(null)
     /** v1.0.7: the song whose file is about to be deleted ("Break the record"). */

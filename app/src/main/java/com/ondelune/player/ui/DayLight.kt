@@ -55,22 +55,33 @@ object DayLight {
 
     private var settled = false
 
-    /** How far the room goes toward its night plate. */
-    val nightMix: Float get() = 0.35f * evening + 0.60f * late
+    /** How far the room goes toward its night plate. v2.0: the night picture is the night (it was a 35-60% hint). */
+    val nightMix: Float get() = 0.85f * evening + 0.95f * late
+
+    /** v2.0: how far a room with a dusk picture shows it: the golden hour. */
+    val duskMix: Float get() = golden
 
     /** The evening's slightly warmer lamp glow, 0..1. */
     val lampWarm: Float get() = evening + 0.5f * late
 
+    // v2.0 fair clock: the day picture from 05:30 (a soft morning to 09:00) to 16:30, dusk to 19:30, then night
+    // (a gentle evening to 22:00, then late).
     fun phaseAt(minuteOfDay: Int): Int = when (minuteOfDay) {
-        in 360 until 600 -> MORNING
-        in 600 until 990 -> DAY
-        in 990 until 1140 -> GOLDEN
-        in 1140 until 1350 -> EVENING
+        in 330 until 540 -> MORNING
+        in 540 until 990 -> DAY
+        in 990 until 1170 -> GOLDEN
+        in 1170 until 1320 -> EVENING
         else -> LATE
     }
 
     /** The phase the room should show now: the hidden preview override, else the clock (Day when the pref is off). */
     fun targetPhase(): Int {
+        // v2.0: a held time of day (Settings > The lamp > Time of day) wins over the clock.
+        when (Prefs.dayLightLock) {
+            1 -> return DAY
+            2 -> return GOLDEN
+            4 -> return LATE
+        }
         if (!Prefs.dayLight) return DAY
         val preview = Prefs.dayLightPreview
         if (preview in 0..4) return preview
@@ -109,6 +120,24 @@ object DayLight {
         }
     }
 
+    /** v2.0: the next fade's length when the lamp is tapped (-1: the clock's slow 20 s drift). Read once. */
+    @Volatile
+    var nextFadeMs: Long = -1L
+
+    /** v2.0 lamp tap: the held time of day after the one now showing (Day > Dusk > Night > Day), as a lock value. */
+    fun nextHeld(): Int = when (targetPhase()) {
+        GOLDEN -> 4
+        EVENING, LATE -> 1
+        else -> 2
+    }
+
+    /** The lamp's toast for a held time of day. */
+    fun heldName(lock: Int): String = when (lock) {
+        2 -> "Dusk"
+        4 -> "Night"
+        else -> "Day"
+    }
+
     /** The first evaluation in a process cuts straight to the phase (no fade at app start). */
     fun takeFirst(): Boolean {
         val first = !settled
@@ -117,6 +146,9 @@ object DayLight {
     }
 }
 
+/** v2.0: how long a lamp tap takes to move the room to the next time of day. */
+const val LAMP_PHASE_FADE_MS = 1600L
+
 /** Keeps [DayLight] on the clock: every minute, and at once when the preference or its preview changes. */
 @Composable
 fun DayLightDriver(reduceMotion: Boolean) {
@@ -124,7 +156,15 @@ fun DayLightDriver(reduceMotion: Boolean) {
     LaunchedEffect(prefsVersion, reduceMotion) {
         var first = DayLight.takeFirst()
         while (true) {
-            DayLight.fadeTo(DayLight.targetPhase(), if (first || reduceMotion) 0L else 20_000L)
+            val quick = DayLight.nextFadeMs
+            DayLight.nextFadeMs = -1L
+            val ms = when {
+                first -> 0L
+                quick >= 0L -> if (reduceMotion) 0L else quick // a lamp tap: a short, visible change
+                reduceMotion -> 0L
+                else -> 20_000L
+            }
+            DayLight.fadeTo(DayLight.targetPhase(), ms)
             first = false
             val now = System.currentTimeMillis()
             delay(60_000L - now % 60_000L + 50L)

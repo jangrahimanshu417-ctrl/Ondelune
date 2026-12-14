@@ -51,6 +51,9 @@ class DeckPaints {
     val arm = ArmPaths()
     val egg = EggEtch()
 
+    /** v2.0.1: the room's water, rippling in the picture itself. */
+    val water = WaterCache()
+
     /** The layer the app-drawn parts are tinted in at night. */
     val night = Paint()
 
@@ -211,12 +214,16 @@ fun RoomDeck(
                 val plateScale = 1f + 2f * plateShift / min(size.width, size.height).coerceAtLeast(1f)
                 val mid = Offset(size.width / 2f, size.height / 2f)
                 val needlePaints = NeedlePaints(density, skin.canvasDisplay, DAYLIGHT_AMBER) // v0.9 B
+                // v2.0.1: the room's water ripples in the picture itself (Room movement setting, reduce-motion).
+                val waterFx = geo.spec.ambient
+                val hasWater = waterFx.any { it.type == "water" }
                 onDrawBehind {
+                    val waterOn = hasWater && ambientOn(motion.reduceMotion)
                     val night = nightPlate?.takeIf { it.isAlive() }
                     // The lamp's night, or the clock's evening (Room follows the clock); the lamp always wins.
                     val dusk = if (night != null) duskState.value?.takeIf { it.isAlive() } else null
                     val d = if (dusk != null) max(Evening.nightAlpha(motion.night), DayLight.nightMix) else max(motion.dim, DayLight.nightMix)
-                    val duskA = if (dusk != null) Evening.duskAlpha(motion.night) else 0f
+                    val duskA = if (dusk != null) max(Evening.duskAlpha(motion.night), DayLight.duskMix) else 0f // v2.0: the clock's dusk too
                     val zoom = motion.eggZoom
                     val eggOn = motion.egg >= 0f
                     val tx = motion.tiltX
@@ -228,15 +235,29 @@ fun RoomDeck(
                             scale(plateScale, plateScale, mid)
                         }) {
                             drawPlate(plate, geo.fit)
-                            if (dusk != null && duskA > 0.002f && d < 0.998f) drawPlate(dusk, geo.fit, duskA)
-                            if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
+                            if (waterOn) paints.water.draw(this, plate, geo.fit, 1f, waterFx, motion.time)
+                            if (dusk != null && duskA > 0.002f && d < 0.998f) {
+                                drawPlate(dusk, geo.fit, duskA)
+                                if (waterOn) paints.water.draw(this, dusk, geo.fit, duskA, waterFx, motion.time)
+                            }
+                            if (night != null && d > 0.002f) {
+                                drawPlate(night, geo.fit, d)
+                                if (waterOn) paints.water.draw(this, night, geo.fit, d, waterFx, motion.time)
+                            }
                         }
                     } else {
                         when {
                             plate != null -> {
                                 drawPlate(plate, geo.fit)
-                                if (dusk != null && duskA > 0.002f && d < 0.998f) drawPlate(dusk, geo.fit, duskA)
-                                if (night != null && d > 0.002f) drawPlate(night, geo.fit, d)
+                                if (waterOn) paints.water.draw(this, plate, geo.fit, 1f, waterFx, motion.time)
+                                if (dusk != null && duskA > 0.002f && d < 0.998f) {
+                                    drawPlate(dusk, geo.fit, duskA)
+                                    if (waterOn) paints.water.draw(this, dusk, geo.fit, duskA, waterFx, motion.time)
+                                }
+                                if (night != null && d > 0.002f) {
+                                    drawPlate(night, geo.fit, d)
+                                    if (waterOn) paints.water.draw(this, night, geo.fit, d, waterFx, motion.time)
+                                }
                             }
                             procedural != null -> procedural.invoke(this)
                             else -> drawProceduralRoom(geo, spec.palette, metal)
@@ -285,6 +306,7 @@ fun RoomDeck(
                         wearArt = WearArt.recordFor(wear),
                         glintX = tx,
                         glintY = ty,
+                        ring = LabelRings.forRoom(spec.id),
                     )
                     // The egg: the run-out becomes a smooth, glossy dead-wax ring (its etching is [EggEtchLayer]).
                     if (eggOn && !motion.reduceMotion) {
@@ -302,7 +324,7 @@ fun RoomDeck(
                         translate(lx, ly) {
                             drawRoomArm(
                                 geo, motion.armPos, motion.armLift, metal, spec.arm.thickness, spec.arm.shape == "s", paints.arm,
-                                swayX = 0f, specX = -tx * 0.14f, specY = -ty * 0.14f,
+                                swayX = 0f, specX = -tx * 0.14f, specY = -ty * 0.14f, photo = ArmSprites.forSpec(spec),
                             )
                         }
                         if (fadeOut) drawIntoCanvas { it.restore() }

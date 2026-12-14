@@ -266,7 +266,7 @@ fun legacyPilotStyle(spec: SkinSpec): String = when (spec.pilot ?: spec.id) {
     "midnight", "moon" -> "moon"
     "studio", "recording" -> "recording"
     "gramophone", "caged" -> "caged"
-    "salon", "crystal" -> "crystal"
+    "salon", "shanghai", "crystal" -> "crystal"
     "kissa", "valve" -> "valve"
     "study", "bakelite" -> "bakelite"
     "noir", "slit" -> "slit"
@@ -596,6 +596,8 @@ private class PilotLook(
     // v1.0.19: Pure Direct's crescent is cast in molten gold (how much of it shows, and the slow flow's clock).
     private var moltenAmt = 0f
     private var flowT = 0f
+
+    private fun DrawScope.drawBody(g: Float, lit: Float, crisp: Float, pearl: Float) {
         when (style) {
             "crescent" -> {
                 // A crescent slot laser-cut into the plinth, lit from behind: a dark cut edge, the light inside it.

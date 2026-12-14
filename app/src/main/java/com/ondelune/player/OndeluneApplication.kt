@@ -32,6 +32,8 @@ class OndeluneApplication : Application() {
         runCatching { SkinStore.migrate(this) }
         SkinStore.refresh(this)
         SoundFx.init(this)
+        runCatching { com.ondelune.player.ui.ArmSprites.init(this) } // v2.0: the photographed tonearms
+        runCatching { com.ondelune.player.ui.LabelRings.init(this) } // v2.0: the rooms' label rings
         runCatching { MoodScheduler.schedule(this) }
         runCatching { com.ondelune.player.audio.LibraryAudit.warm(this); com.ondelune.player.audio.LibraryAudit.schedule(this) } // v0.9.5 T11
     }

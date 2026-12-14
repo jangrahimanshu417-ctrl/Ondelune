@@ -28,7 +28,7 @@ object Prefs {
     const val DEFAULT_PORTRAIT = "close"
 
     /** Skins that no longer exist; a saved choice falls back to Midnight. */
-    val RETIRED_SKINS = setOf("walnut")
+    val RETIRED_SKINS = setOf("walnut", "modern", "studio", "kissa", "study", "noir") // 2.0: last five hidden
 
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
@@ -90,13 +90,25 @@ object Prefs {
         get() = sp.getBoolean("ceremony_095_seen", false)
         set(value) = putBoolean("ceremony_095_seen", value)
 
+    /** 2.0: the view held sideways on a phone or tablet: "full", "table" (the room's wide table) or "minimal". */
+    val LANDSCAPE_VIEWS = listOf("full", "table", "minimal")
+    val LANDSCAPE_LABELS = listOf("Full deck", "Tabletop", "Minimal")
+    var landscapeView: String
+        get() = sp.getString("landscape_view", "full").takeIf { it in LANDSCAPE_VIEWS } ?: "full"
+        set(value) = putString("landscape_view", if (value in LANDSCAPE_VIEWS) value else "full")
+
+    /** 2.0: the Opening (spindle, the record falls, the room) has run once. */
+    var opening20Seen: Boolean
+        get() = sp.getBoolean("opening_20_seen", false)
+        set(value) = putBoolean("opening_20_seen", value)
+
     var skinId: String
         get() {
             val v = sp.getString("skin_id", "midnight") ?: "midnight"
             // v0.3: the DJ skin was replaced by Studio. v0.4: Walnut was retired; it falls back to Midnight.
             if (v == "dj") {
-                sp.edit().putString("skin_id", "studio").apply()
-                return "studio"
+                sp.edit().putString("skin_id", "midnight").apply()
+                return "midnight"
             }
             if (v in RETIRED_SKINS) {
                 sp.edit().putString("skin_id", "midnight").apply()
@@ -107,7 +119,7 @@ object Prefs {
         set(value) = putString(
             "skin_id",
             when {
-                value == "dj" -> "studio"
+                value == "dj" -> "midnight"
                 value in RETIRED_SKINS -> "midnight"
                 else -> value
             },
@@ -300,6 +312,16 @@ object Prefs {
     var dayLightPreview: Int
         get() = sp.getInt("day_light_preview", -1).coerceIn(-1, 4)
         set(value) = putInt("day_light_preview", value.coerceIn(-1, 4))
+
+    /** v2.0: the rooms' gentle movements (water, fog, city lights, flames); on by default, also in battery saver. */
+    var ambientMotion: Boolean
+        get() = sp.getBoolean("ambient_motion", true)
+        set(value) = putBoolean("ambient_motion", value)
+
+    /** v2.0: a time of day held regardless of the clock: -1 = follow the clock, 1 = day, 2 = dusk, 4 = night. */
+    var dayLightLock: Int
+        get() = sp.getInt("day_light_lock", -1).let { if (it == 1 || it == 2 || it == 4) it else -1 }
+        set(value) = putInt("day_light_lock", if (value == 1 || value == 2 || value == 4) value else -1)
 
     // ---------- end v0.7 (B) ----------
 

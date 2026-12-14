@@ -118,7 +118,7 @@ internal const val MAT_MARBLE = 2
 
 /** The skin's material for the settings and the wall backdrop. */
 internal fun materialFor(id: String): Int = when (id) {
-    "salon", "noir", "modern" -> MAT_MARBLE
+    "salon", "shanghai", "noir", "modern" -> MAT_MARBLE
     "study", "gramophone", "kissa" -> MAT_WOOD
     else -> MAT_VELVET
 }

@@ -217,8 +217,15 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     // A pack updated in the background reloads its plate too (as rememberSkinImage does for the night plate).
     val packVersion by SkinStore.packVersion.collectAsState()
     // v1.0.10: half-folded (tabletop), a room with a "flex" plate shows that wider room instead of cropping the square one.
-    val flexOn = tabletop && spec.flex != null
-    val roomSpec = remember(spec, flexOn) { spec.forPosture(flexOn) }
+    // v2.0: a phone or tablet held sideways takes the room's wide (or flex) plate instead of a thin strip of the
+    // square one; the Fold unfolded keeps the square room. The deck box is the screen less the lower panel.
+    val deckAspect = config.screenWidthDp.toFloat() / (config.screenHeightDp * DECK_FRACTION).coerceAtLeast(1f)
+    // v2.0: held sideways, the chosen view (Full deck, Tabletop, Minimal).
+    val landscapeView = remember(prefsVersion) { Prefs.landscapeView }
+    val sideways = !tabletop && deckAspect > LANDSCAPE_BAR_ASPECT
+    val landscapeMinimal = sideways && landscapeView == "minimal"
+    val roomKey = remember(spec, tabletop, deckAspect, landscapeView) { spec.roomKeyFor(tabletop, deckAspect, landscapeView) }
+    val roomSpec = remember(spec, roomKey) { spec.forRoomKey(roomKey) }
     val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, roomSpec.unfolded.plate, portrait, packVersion) {
         value = if (portrait) {
             null
@@ -258,9 +265,19 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id) {
         if (ui.lampStep > 0 || ui.eggOpen) nightWanted = true
     }
+    // v2.0: the clock's (or a held) dusk and night need the room's dusk and night pictures too.
+    val clockWantsNight by remember { derivedStateOf { DayLight.nightMix > 0.01f || DayLight.duskMix > 0.01f } }
+    LaunchedEffect(clockWantsNight, spec.id) {
+        if (clockWantsNight) nightWanted = true
+    }
     val nightName = when {
         !nightWanted -> null
-        !portrait -> if (flexOn) FLEX_NIGHT else NightSpec.UNFOLDED_PLATE
+        !portrait -> when (roomKey) {
+            "flex" -> FLEX_NIGHT
+            "wide" -> WIDE_NIGHT
+            "wide_table" -> WIDE_TABLE_NIGHT
+            else -> NightSpec.UNFOLDED_PLATE
+        }
         isMinimalView(portraitView) || hero.plate == null -> null
         else -> NightSpec.heroPlate(portraitView)
     }
@@ -273,7 +290,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val evening = spec.evening
     val duskName = when {
         evening == null || nightName == null -> null
-        !portrait -> evening.duskPlate(if (flexOn) "flex" else "unfolded")
+        !portrait -> evening.duskPlate(roomKey)
         else -> evening.duskPlate(portraitView)
     }
     val duskPlate = rememberSkinImage(
@@ -400,9 +417,17 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     ui.lightsDown = false
                     state.toast("Lights stay up while Android Auto is connected")
                 } else {
-                    // v1.0.7: Lights on <-> Suite (Candlelit retired).
+                    // v2.0: the lamp steps the room through Day > Dusk > Night > Day (held, like Settings > Time of day;
+                    // "Clock" there gives the room back to the clock). A tap in the Suite just brings the lights up.
                     SoundFx.play(SoundFx.Kind.LAMP)
-                    ui.lampStep = if (ui.lampStep > 0) 0 else 1
+                    if (ui.lampStep > 0) {
+                        ui.lampStep = 0
+                    } else {
+                        val next = DayLight.nextHeld()
+                        DayLight.nextFadeMs = LAMP_PHASE_FADE_MS
+                        runCatching { Prefs.dayLightLock = next }
+                        state.toast(DayLight.heldName(next))
+                    }
                 }
             },
             onDoubleTap = {
@@ -481,6 +506,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                                 state, spec, portraitView, portraitPlate, heroSprite, vinyl, art, status, lyricLine, lyricsFeed,
                                 deckActions, lampActions, lowerStyle, lowerArt, nightPlate,
                             )
+                        } else if (landscapeMinimal) {
+                            // v2.0: Minimal, held sideways: the room's material, the record centred, the bar below.
+                            LandscapeMinimal(state, spec, vinyl, art, status, lyricLine, deckActions)
                         } else {
                             RoomScreen(
                                 state, roomShown.first, roomShown.second, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,
@@ -535,7 +563,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     showIntro = false
                 }
             }
-            CeremonyOverlay(state, blocked = onboarding || showIntro) // v0.9.5 T9: First Pressing (once)
+            OpeningOverlay(state, blocked = onboarding || showIntro, art = art) // 2.0: the Opening (once; replaces the First Pressing)
         }
     }
 }
@@ -545,3 +573,7 @@ private fun nightPreload(): Boolean = Runtime.getRuntime().maxMemory() >= 256L *
 
 /** v1.0.10: the lamp's night plate of a room's "flex" (half-folded) plate. */
 private const val FLEX_NIGHT = "night_flex.webp"
+
+/** v2.0: the lamp's night plate of a room's "wide" (sideways phone or tablet) plate. */
+private const val WIDE_NIGHT = "night_wide.webp"
+private const val WIDE_TABLE_NIGHT = "night_wide_table.webp" // v2.0: the wide table's night

@@ -221,7 +221,7 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
         NowSlipRow(prefsVersion) // v0.9 B: the next-track slip (also a chip in Look)
     }
     SettingGroup("The lamp") {
-        SettingStack(RowIcon.LAMP, "Lamp", "Suite: the room at night, lamplit. Also: tap the lamp") { // v1.0.7: two lightings only
+        SettingStack(RowIcon.LAMP, "Lamp", "Suite: the room at night, lamplit, the controls resting") { // v1.0.7: two lightings only
             Pills(listOf("Lights on", "Suite"), ui.lampStep.coerceIn(0, 1)) {
                 if (it > 0 && AudioBus.carConnected.value) {
                     state.toast("Lights stay up while Android Auto is connected")
@@ -234,12 +234,32 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
         SettingStack(RowIcon.WARMTH, "Lamp warmth", "Tints the night's pool and the candlelight. Also: double-tap the lamp") {
             Pills(listOf("Amber", "Candle", "Moonlight"), remember(prefsVersion) { Prefs.lampWarmth } % 3) { Prefs.lampWarmth = it }
         }
-        SettingRow(RowIcon.CLOCK, "Room follows the clock", "Soft morning, golden hour and a gentle evening, from the time of day") {
-            MetalToggle(dayLight) { Prefs.dayLight = it }
+        // v2.0: follow the clock, or hold a time of day (night by day, if you like); replaces the on/off switch.
+        SettingStack(RowIcon.CLOCK, "Time of day", "Clock: day 05:30, dusk 16:30, night 19:30. Or hold one. Also: tap the lamp") {
+            val lock = remember(prefsVersion) { Prefs.dayLightLock }
+            val idx = when {
+                lock == 1 || (lock < 0 && !dayLight) -> 1
+                lock == 2 -> 2
+                lock == 4 -> 3
+                else -> 0
+            }
+            Pills(listOf("Clock", "Day", "Dusk", "Night"), idx) {
+                when (it) {
+                    0 -> { Prefs.dayLightLock = -1; Prefs.dayLight = true }
+                    1 -> Prefs.dayLightLock = 1
+                    2 -> Prefs.dayLightLock = 2
+                    else -> Prefs.dayLightLock = 4
+                }
+            }
         }
     }
     SettingGroup("Touch and sound") {
         SettingRow(RowIcon.TILT, "Tilt effects", "Light moves across the record and the metal as you tilt") { MetalToggle(tilt) { Prefs.tilt = it } }
+        // v2.0: the rooms' gentle movements; drawing only, the sound is never touched.
+        SettingRow(RowIcon.TILT, "Room movement", "City lights, water, fog and flames move gently. Never affects the sound") {
+            val amb = remember(prefsVersion) { Prefs.ambientMotion }
+            MetalToggle(amb) { Prefs.ambientMotion = it }
+        }
         SettingRow(RowIcon.HAPTIC, "Haptics", "Soft ticks and detents · strength follows the phone's touch vibration setting") {
             MetalToggle(haptics) {
                 Prefs.haptics = it
@@ -505,6 +525,12 @@ private fun CareSection(state: AppState) {
                 Store.resetCoach()
                 Prefs.introSeen = false
                 ui.rearOpen = false
+            }
+        }
+        SettingRow(RowIcon.REPLAY, "Replay the opening", "The spindle, the record falling into place, and your room") {
+            GoldButton("Replay") {
+                ui.rearOpen = false
+                ui.openingRequest++
             }
         }
         SettingRow(RowIcon.RESET, "Run setup again", "Music source, room, shelf and view, as on the first day. Nothing is deleted") {

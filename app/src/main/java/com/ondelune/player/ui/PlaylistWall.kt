@@ -1372,7 +1372,7 @@ private const val FRAME_WALNUT = 2
 private const val FRAME_CHROME = 3
 
 private fun frameStyleFor(id: String): Int = when (id) {
-    "gramophone", "salon" -> FRAME_GILT
+    "gramophone", "salon", "shanghai" -> FRAME_GILT
     "noir", "midnight" -> FRAME_LACQUER
     "study", "kissa" -> FRAME_WALNUT
     "modern", "studio" -> FRAME_CHROME

@@ -117,7 +117,7 @@ internal fun browseStyleFor(spec: SkinSpec, pref: String): BrowseStyle {
     val key = if (pref == "room" || pref !in Prefs.BROWSE_STYLES) {
         spec.browse.style ?: when (spec.id) {
             "kissa", "study", "gramophone" -> "crate"
-            "salon", "noir" -> "wall"
+            "salon", "shanghai", "noir" -> "wall"
             else -> "cards"
         }
     } else {

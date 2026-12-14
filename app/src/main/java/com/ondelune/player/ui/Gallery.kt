@@ -55,6 +55,14 @@ import com.ondelune.player.skin.SkinInfo
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.absoluteValue
 
 @Composable
 private fun SkinPreview(info: SkinInfo, installedTick: Int, modifier: Modifier) {
@@ -78,7 +86,35 @@ private fun SkinPreview(info: SkinInfo, installedTick: Int, modifier: Modifier) 
     }
 }
 
-/** The skin gallery: bundled previews, per-skin downloads with gold progress rings, and "Download all". */
+/** v2.0: the Signature rooms (gold foil, the J-arm, the evening); the rest are Classic. */
+val SIGNATURE_ROOMS = setOf("taj", "riviera")
+
+/**
+ * v2.0: a room's picture for its picker card: its own full view when downloaded, else the tall card bundled with
+ * the app (skins_preview/<id>_card.webp), else the square preview. Loaded off the main thread.
+ */
+@Composable
+private fun rememberRoomCard(info: SkinInfo, installed: Boolean): ImageBitmap? {
+    val context = LocalContext.current
+    val img by produceState<ImageBitmap?>(null, info.id, installed) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                (if (installed || info.id == SkinStore.BUILT_IN) SkinStore.thumb(context, info.id, "portrait_full.webp", 720, 1440) else null)
+                    ?: context.assets.open("skins_preview/${info.id}_card.webp").use { it.readBytes() }.let { b ->
+                        android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
+                    }
+            }.getOrNull() ?: runCatching { SkinStore.preview(context, info.id) }.getOrNull()
+        }
+    }
+    return img
+}
+
+/**
+ * v2.0 room picker ("choose your room"): one large card per room, swiped sideways, with the room's own picture,
+ * its name in wide-spaced capitals over a soft dark gradient and a Signature or Classic tag; the neighbours peek
+ * in at the sides, smaller and dimmer. Tapping a card (or "Use this room") chooses it; a room not yet downloaded
+ * is fetched first and put into use when ready.
+ */
 @Composable
 fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
     val skin = LocalSkin.current
@@ -89,7 +125,6 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
     val prefsVersion by com.ondelune.player.Prefs.version.collectAsState()
     val current = remember(prefsVersion) { Prefs.skinId }
     val metered = remember { SkinStore.isMetered(context) }
-    // Onboarding shows every room, Midnight included, so the choice can always be changed back.
     val skins = SkinStore.catalog
     // A room tapped before it was downloaded is put into use as soon as its download finishes.
     var pendingUse by remember { mutableStateOf<String?>(null) }
@@ -100,107 +135,109 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
             pendingUse = null
         }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(170.dp),
-        contentPadding = PaddingValues(20.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        modifier = Modifier.widthIn(max = 900.dp).fillMaxSize(),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Text(if (onboarding) "Choose your room" else "Skins", color = skin.text, fontFamily = skin.display, fontSize = 32.sp)
-                Text(
-                    "Each skin changes the room, the deck, the arm, the light and the sound of the mechanics.",
-                    color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp,
+    val startPage = remember(skins.size) { skins.indexOfFirst { it.id == current }.coerceAtLeast(0) }
+    val pager = rememberPagerState(initialPage = startPage) { skins.size }
+    fun choose(info: SkinInfo) {
+        view.haptic(HapticFeedbackConstants.CONFIRM)
+        val d = downloads[info.id]
+        if (info.id in installed || info.id == SkinStore.BUILT_IN) {
+            Prefs.skinId = info.id
+        } else {
+            pendingUse = info.id
+            if (d?.running != true) SkinStore.download(context, info.id)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth > maxHeight
+        // The card keeps a tall room proportion and leaves room for the title and the buttons.
+        // ...and never pushes the buttons off a short screen (about 250 dp go to the title, dots and buttons).
+        val cardH = minOf(maxHeight * (if (wide) 0.66f else 0.62f), maxHeight - 250.dp).coerceAtLeast(150.dp)
+        val cardW = minOf(cardH * 0.5f, maxWidth * (if (wide) 0.34f else 0.78f))
+        val side = (maxWidth - cardW) / 2
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(if (wide) 10.dp else 22.dp))
+            Text(
+                "Choose your room", color = skin.text.copy(alpha = 0.92f), fontFamily = skin.display, fontSize = 26.sp,
+                letterSpacing = 0.6.sp,
+            )
+            if (metered) {
+                Text("You are on a metered connection. Rooms are a few megabytes each.", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
+            }
+            Spacer(Modifier.height(if (wide) 8.dp else 18.dp))
+            HorizontalPager(
+                state = pager,
+                contentPadding = PaddingValues(horizontal = side),
+                pageSpacing = 14.dp,
+                modifier = Modifier.fillMaxWidth().height(cardH),
+                key = { skins[it].id },
+            ) { page ->
+                val info = skins[page]
+                val off = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                RoomCard(
+                    info = info,
+                    has = info.id in installed || info.id == SkinStore.BUILT_IN,
+                    inUse = current == info.id,
+                    progress = downloads[info.id]?.takeIf { it.running }?.progress,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 1f - 0.08f * off
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.45f * off
+                        }
+                        .tap { choose(info) },
                 )
-                if (metered) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("You are on a metered connection. Skins are a few megabytes each.", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GoldButton("Download all") {
-                        view.haptic(HapticFeedbackConstants.CONFIRM)
-                        SkinStore.downloadAll(context)
-                    }
-                    if (onboarding) {
-                        val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Midnight"
-                        GoldButton("Continue with $chosen", filled = true) { onDone() }
-                    } else {
-                        GoldButton("Close", filled = true) { onDone() }
-                    }
+            }
+            Spacer(Modifier.height(14.dp))
+            // The page dots.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                skins.forEachIndexed { i, _ ->
+                    val on = i == pager.currentPage
+                    Box(
+                        Modifier.size(if (on) 7.dp else 5.dp).clip(RoundedCornerShape(50))
+                            .background(if (on) skin.accentBright else skin.textDim.copy(alpha = 0.35f)),
+                    )
                 }
             }
-        }
-        items(skins, key = { it.id }) { info ->
-            val d = downloads[info.id]
-            val has = info.id in installed
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .tap {
-                        // Tapping the whole card chooses the room; one not yet downloaded is fetched first.
-                        view.haptic(HapticFeedbackConstants.CONFIRM)
-                        if (has || info.id == SkinStore.BUILT_IN) {
-                            Prefs.skinId = info.id
-                        } else {
-                            pendingUse = info.id
-                            if (d?.running != true) SkinStore.download(context, info.id)
-                        }
-                    }
-                    .background(Color.White.copy(alpha = 0.03f))
-                    .border(if (current == info.id) 2.dp else 1.dp, if (current == info.id) skin.accent else skin.accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-                    .padding(12.dp),
-            ) {
-                Box {
-                    SkinPreview(info, installed.size, Modifier.fillMaxWidth().aspectRatio(1f))
-                    if (d != null && d.running) {
-                        Canvas(Modifier.size(54.dp).align(Alignment.Center)) {
-                            drawCircle(Color.Black.copy(alpha = 0.55f), size.minDimension / 2)
-                            drawProgressRing(d.progress, skin.accentBright, skin.accent.copy(alpha = 0.2f), 3.dp.toPx())
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(info.name, color = skin.text, fontFamily = skin.display, fontSize = 18.sp)
-                // v1.0.6: the tagline always takes two lines, so every card in a row is the same height.
-                Text(
-                    info.tagline, color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
-                    lineHeight = 17.sp, minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                // v1.0.6: Use and Refresh on the first line, Delete on its own below (three chips no longer fit and
-                // the last one was cut off); every card keeps the same two lines.
-                Row(Modifier.height(34.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(14.dp))
+            val info = skins.getOrNull(pager.currentPage)
+            if (info != null) {
+                val d = downloads[info.id]
+                val has = info.id in installed || info.id == SkinStore.BUILT_IN
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
-                        d != null && d.running -> Text("Downloading ${(d.progress * 100).toInt()}%", color = skin.accent, fontSize = 12.sp, fontFamily = skin.body)
-                        has -> {
-                            if (current != info.id) {
-                                Chip("Use", false) {
-                                    view.haptic(HapticFeedbackConstants.CONFIRM)
-                                    Prefs.skinId = info.id
-                                }
-                            } else {
-                                Chip("In use", true) { }
-                            }
-                            if (info.id != SkinStore.BUILT_IN) {
-                                Chip("Refresh", false) { SkinStore.download(context, info.id) }
-                            }
-                        }
-                        else -> Chip(if (d?.error != null) "Try again" else "Download", false) {
-                            if (onboarding) pendingUse = info.id
-                            SkinStore.download(context, info.id)
-                        }
+                        d != null && d.running -> Text(
+                            if (pendingUse == info.id) "Downloading ${(d.progress * 100).toInt()}%, used when ready" else "Downloading ${(d.progress * 100).toInt()}%",
+                            color = skin.accent, fontSize = 13.sp, fontFamily = skin.body,
+                        )
+                        current == info.id -> GoldButton("In use", enabled = false) { }
+                        has -> GoldButton("Use this room", filled = true) { choose(info) }
+                        else -> GoldButton(if (d?.error != null) "Try again" else "Download and use", filled = true) { choose(info) }
+                    }
+                    if (onboarding) {
+                        val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Marine Drive"
+                        GoldButton("Continue with $chosen") { onDone() }
+                    } else {
+                        GoldButton("Close") { onDone() }
                     }
                 }
-                Box(Modifier.height(28.dp).padding(top = 6.dp), contentAlignment = Alignment.CenterStart) {
-                    if (has && info.id != SkinStore.BUILT_IN && d?.running != true) {
+                val err = d?.error
+                if (err != null && d?.running != true) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(err, color = Color(0xFFE57373), fontSize = 11.sp, fontFamily = skin.body)
+                }
+                // Refresh and Delete stay available, quietly, for a downloaded room.
+                if (has && info.id != SkinStore.BUILT_IN && d?.running != true) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         Text(
-                            "Delete",
-                            color = skin.textDim.copy(alpha = 0.75f),
-                            fontFamily = skin.body,
-                            fontSize = 12.sp,
+                            "Refresh", color = skin.textDim.copy(alpha = 0.75f), fontFamily = skin.body, fontSize = 12.sp,
+                            letterSpacing = 1.1.sp,
+                            modifier = Modifier.tap { SkinStore.download(context, info.id) }.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            "Delete", color = skin.textDim.copy(alpha = 0.75f), fontFamily = skin.body, fontSize = 12.sp,
                             letterSpacing = 1.1.sp,
                             modifier = Modifier.tap {
                                 if (current == info.id) Prefs.skinId = SkinStore.BUILT_IN
@@ -209,13 +246,71 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                         )
                     }
                 }
-                if (pendingUse == info.id && d?.running == true) {
-                    Text("Will be used when ready", color = skin.textDim, fontSize = 11.sp, fontFamily = skin.body)
-                }
-                val err = d?.error
-                if (err != null && d?.running != true) {
-                    Text(err, color = Color(0xFFE57373), fontSize = 11.sp, fontFamily = skin.body)
-                }
+            }
+        }
+    }
+}
+
+/** One room's card: the picture, a soft dark gradient at the foot, the name, a gold rule and the tier tag. */
+@Composable
+private fun RoomCard(info: SkinInfo, has: Boolean, inUse: Boolean, progress: Float?, modifier: Modifier) {
+    val skin = LocalSkin.current
+    val img = rememberRoomCard(info, has)
+    val shape = RoundedCornerShape(24.dp)
+    val gold = Color(0xFFD6B46E)
+    Box(
+        modifier
+            .clip(shape)
+            .background(Brush.linearGradient(info.swatch))
+            .border(if (inUse) 1.5.dp else 0.75.dp, if (inUse) gold else gold.copy(alpha = 0.22f), shape),
+    ) {
+        val i = img
+        if (i != null) {
+            Image(
+                i, contentDescription = info.name, contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, -0.25f), modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            SkinPreview(info, 0, Modifier.fillMaxSize())
+        }
+        // The foot of the card darkens softly so the name reads on any room.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0.52f to Color.Transparent,
+                    0.74f to Color(0x8C0A0908),
+                    1f to Color(0xF20A0908),
+                ),
+            ),
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp, start = 12.dp, end = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                info.name.uppercase(), color = Color(0xFFF2E6C9), fontFamily = skin.display, fontSize = 24.sp,
+                letterSpacing = 6.sp, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), androidx.compose.ui.geometry.Offset(0f, 2f), 8f),
+                ),
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.width(96.dp).height(1.dp).background(gold.copy(alpha = 0.85f)))
+            Spacer(Modifier.height(10.dp))
+            if (info.id in SIGNATURE_ROOMS) {
+                Text(
+                    "SIGNATURE", color = gold, fontFamily = skin.display, fontSize = 10.sp, letterSpacing = 3.sp,
+                    modifier = Modifier.border(1.dp, gold.copy(alpha = 0.9f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 3.dp),
+                )
+            } else {
+                Text("CLASSIC", color = Color(0xFFC9BDA2), fontFamily = skin.display, fontSize = 10.sp, letterSpacing = 3.sp)
+            }
+        }
+        if (progress != null) {
+            Canvas(Modifier.size(58.dp).align(Alignment.Center)) {
+                drawCircle(Color.Black.copy(alpha = 0.55f), size.minDimension / 2)
+                drawProgressRing(progress, skin.accentBright, skin.accent.copy(alpha = 0.2f), 3.dp.toPx())
             }
         }
     }

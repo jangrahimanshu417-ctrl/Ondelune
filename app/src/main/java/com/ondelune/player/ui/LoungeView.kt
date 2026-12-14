@@ -341,7 +341,7 @@ internal fun LoungePreview(spec: SkinSpec, modifier: Modifier = Modifier) {
                 onDrawBehind {
                     if (img != null) drawPlate(img, geo.fit) else drawProceduralPortrait(geo, hs, pal, metal)
                     drawRecord(rec, 0f, null, null, null, pal.accent.shade(0.35f), ySquash, 32f, 200f, 0.25f)
-                    drawRoomArm(geo, 0.3f, 0f, metal, spec.arm.thickness, spec.arm.shape == "s", arm)
+                    drawRoomArm(geo, 0.3f, 0f, metal, spec.arm.thickness, spec.arm.shape == "s", arm, photo = ArmSprites.forSpec(spec))
                     drawRect(shade, Offset(0f, size.height * 0.72f), androidx.compose.ui.geometry.Size(size.width, size.height * 0.28f))
                     drawLine(pal.accentBright.copy(alpha = 0.8f), Offset(size.width * 0.06f, size.height * 0.05f), Offset(size.width * 0.3f, size.height * 0.05f), 2f)
                     val ty = size.height * 0.86f

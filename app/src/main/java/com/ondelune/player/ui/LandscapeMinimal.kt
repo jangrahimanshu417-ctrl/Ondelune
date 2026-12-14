@@ -1,0 +1,135 @@
+package com.ondelune.player.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import com.ondelune.player.audio.OutputStatus
+import com.ondelune.player.skin.SkinSpec
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * v2.0 Minimal, held sideways (phones and tablets): the room's material macro (its landscape picture when the room
+ * has one, else the portrait one, cropped), the record alone in the middle with the room's label ring, and the
+ * same darkened bar of controls as the Full deck sideways. The record keeps the deck's gestures.
+ */
+@Composable
+fun LandscapeMinimal(
+    state: AppState,
+    spec: SkinSpec,
+    vinyl: ImageBitmap?,
+    art: ImageBitmap?,
+    status: OutputStatus,
+    lyricLine: String?,
+    deckActions: DeckActions,
+) {
+    val skin = LocalSkin.current
+    val motion = state.motion
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val hPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val wide = rememberSkinImage(spec.id, LANDSCAPE_MINIMAL, wPx.roundToInt(), hPx.roundToInt())
+        val tall = rememberSkinImage(spec.id, if (wide == null) spec.portrait.minimalBackdrop else null, hPx.roundToInt(), wPx.roundToInt())
+        val backdrop = wide ?: tall
+        val barH = hPx * LANDSCAPE_BAR_FRACTION
+        val upper = hPx - barH
+        val recR = min(upper * 0.44f, wPx * 0.22f)
+        val recC = Offset(wPx / 2f, upper * 0.52f)
+        val plane = rememberUpdatedState<(Offset) -> Offset> { p -> Offset((p.x - recC.x) / recR, (p.y - recC.y) / recR) }
+        val acts = rememberUpdatedState(deckActions)
+        Box(Modifier.fillMaxSize()) {
+            // The material, cover-fitted, with the deck's soft vignette; a velvet gradient until it is ready.
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val b = backdrop?.takeIf { it.isAlive() }
+                        val fit = b?.let { CoverFit.of(size.width, size.height, it.width.toFloat(), it.height.toFloat()) }
+                        val bg = spec.palette.background
+                        val velvet = Brush.verticalGradient(0f to bg.shade(1.3f), 0.5f to bg, 1f to bg.shade(0.45f))
+                        val vignette = Brush.radialGradient(
+                            0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.5f),
+                            center = recC, radius = max(size.width, size.height) * 0.62f,
+                        )
+                        val pool = Brush.radialGradient(listOf(spec.palette.glow.copy(alpha = 0.10f), Color.Transparent), recC, recR * 2.2f)
+                        onDrawBehind {
+                            drawRect(bg)
+                            val drawn = b != null && fit != null && drawCovered(b, fit)
+                            if (!drawn) drawRect(velvet)
+                            drawRect(pool)
+                            drawRect(vignette)
+                        }
+                    },
+            )
+            // The record, turning, with the room's ring; the deck's gestures on it.
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val tint = if (spec.recordTint != Color.Black) ColorFilter.lighting(Color.White, spec.recordTint) else null
+                        val label = skin.accent.shade(0.35f)
+                        val rec = RecordCache(recC, recR, skin.accent, skin.glow)
+                        val ring = LabelRings.forRoom(spec.id)
+                        val shadow = Brush.radialGradient(
+                            0.80f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent,
+                            center = recC + Offset(recR * 0.04f, recR * 0.09f), radius = recR * 1.14f,
+                        )
+                        onDrawBehind {
+                            drawCircle(shadow, recR * 1.14f, recC + Offset(recR * 0.04f, recR * 0.09f))
+                            val fade = motion.change.crossfade
+                            drawRecord(
+                                cache = rec,
+                                rotation = motion.rotation,
+                                vinyl = vinyl?.takeIf { it.isAlive() },
+                                art = art,
+                                tint = tint,
+                                labelColor = label,
+                                ySquash = 1f,
+                                sheenAngle = 30f + motion.tiltX * 12f + 9f * sin(motion.time * 0.28f),
+                                lampAngle = 160f + motion.tiltY * 8f,
+                                lampStrength = 0.4f * motion.lampOn * motion.sleepDim,
+                                overArt = if (fade > 0f) motion.change.outArt else null,
+                                overAlpha = fade,
+                                sheenAlpha = motion.change.sheen,
+                                wear = motion.wear,
+                                wearArt = WearArt.recordFor(motion.wear),
+                                glintX = motion.tiltX,
+                                glintY = motion.tiltY,
+                                ring = ring,
+                            )
+                        }
+                    }
+                    .deckGestures(plane, acts),
+            )
+            LandscapeBar(
+                state, spec, status, lyricLine,
+                modifier = Modifier
+                    .offset { IntOffset(0, upper.roundToInt()) }
+                    .fillMaxWidth()
+                    .height(with(density) { barH.toDp() }),
+            )
+        }
+    }
+}
+
+/** v2.0: a room's own landscape Minimal picture (optional; the portrait one is cropped when it is missing). */
+const val LANDSCAPE_MINIMAL = "landscape_minimal.webp"

@@ -64,6 +64,28 @@ data class VolumeSpec(
     val pivotY: Float = 0.9f,
 )
 
+/**
+ * v2.0: one gentle movement in a room's picture, in the plate's fractions. [type]:
+ * "twinkle" (points of light along [path], a polyline x0,y0,x1,y1,..., [count] of them, each breathing on its own),
+ * "shimmer" (light dancing on water inside [x],[y],[w],[h]), "drift" (soft fog banks crossing the same box),
+ * "flicker" (a flame's glow at [x],[y] of radius [r]) or "stars" (a pierced lantern's star specks round [x],[y]
+ * within [r]). [color] is ARGB; [amount] scales the effect 0..1.
+ */
+data class AmbientFx(
+    val type: String,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val w: Float = 0f,
+    val h: Float = 0f,
+    val r: Float = 0.02f,
+    val path: FloatArray = FloatArray(0),
+    val count: Int = 24,
+    val color: Long = 0xFFFFE2A0,
+    val amount: Float = 1f,
+    /** v2.0.1 "water": how far the reflection wavers, in pixels of a 1080-wide picture. */
+    val amp: Float = 2f,
+)
+
 data class UnfoldedSpec(
     val plate: String = "plate_unfolded.webp",
     val imageW: Int = 1024,
@@ -83,6 +105,8 @@ data class UnfoldedSpec(
     val jewel: LampSpec? = null,
     /** v1.0.12: the plinth engraving; null means a spot computed from the jewel. */
     val etch: EtchSpec? = null,
+    /** v2.0: the picture's gentle movements (water, fog, city lights, flames). */
+    val ambient: List<AmbientFx> = emptyList(),
 )
 
 /** The album sleeve of the "table" view: centre ([cx] of the width, [cy] of the height), side ([size] of the width), turn. */
@@ -107,6 +131,7 @@ data class HeroSpec(
     val jewel: LampSpec?,
     val sleeve: SleeveSpec? = null,
     val etch: EtchSpec? = null, // v1.0.12
+    val ambient: List<AmbientFx> = emptyList(), // v2.0
     val topDown: Boolean = false,
     val plinthFrontY: Float = 0.6f,
     val tabletopTopY: Float = 0.4f,
@@ -115,7 +140,7 @@ data class HeroSpec(
     fun asUnfolded(): UnfoldedSpec = UnfoldedSpec(
         plate = plate ?: "", imageW = imageW, imageH = imageH, platter = platter, spindle = spindle,
         armBase = armBase, armTop = armTop, lamp = lamp, plinthFrontY = plinthFrontY, tabletopTopY = tabletopTopY,
-        recordBox = recordBox, volume = volume, jewel = jewel, etch = etch,
+        recordBox = recordBox, volume = volume, jewel = jewel, etch = etch, ambient = ambient,
     )
 }
 
@@ -389,10 +414,39 @@ data class SkinSpec(
     val evening: EveningSpec? = null,
     /** v1.0.10: a wider room for the half-folded (tabletop) posture, with its own plate and geometry; null: the unfolded room. */
     val flex: UnfoldedSpec? = null,
+    /** v2.0: a wide room (about 20:9) for a phone or tablet held sideways, with its own plate and geometry; null: none. */
+    val wide: UnfoldedSpec? = null,
+    /** v2.0: the table seen from above, wide, for a phone or tablet held sideways in the Tabletop view; null: none. */
+    val wideTable: UnfoldedSpec? = null,
 ) {
     /** v1.0.10: the room as drawn in the given posture (the flex room replaces the unfolded one in tabletop). */
     fun forPosture(tabletop: Boolean): SkinSpec =
         if (tabletop && flex != null) copy(unfolded = flex, night = night.copy(unfolded = null)) else this // the pool follows the flex lamp
+
+    /**
+     * v2.0: which of the room's landscape plates suits a deck box [deckAspect] wide per unit of height: "unfolded"
+     * (square), "flex" or "wide". Half-folded keeps its flex room. A box no wider than 2:1 (the Fold unfolded, held
+     * either way) keeps the square room exactly as before; a wider box (a phone or tablet held sideways) takes the
+     * plate whose shape is nearest, so the room is never cut to a thin strip.
+     */
+    fun roomKeyFor(tabletop: Boolean, deckAspect: Float, landscapeView: String = "full"): String {
+        // v2.0: held sideways, the Tabletop view takes the room's wide table when it has one.
+        if (!tabletop && deckAspect > 2.0f && landscapeView == "table" && wideTable != null) return "wide_table"
+        if (tabletop) return if (flex != null) "flex" else if (wide != null) "wide" else "unfolded"
+        if (deckAspect <= 2.0f || (flex == null && wide == null)) return "unfolded"
+        fun miss(u: UnfoldedSpec?): Float =
+            if (u == null) Float.MAX_VALUE else kotlin.math.abs(kotlin.math.ln((u.imageW.toFloat() / u.imageH) / deckAspect))
+        val best = listOf("unfolded" to unfolded, "flex" to flex, "wide" to wide).minByOrNull { miss(it.second) }
+        return best?.first ?: "unfolded"
+    }
+
+    /** v2.0: the room drawn from the plate named by [roomKeyFor]; its own lamp pool, as the flex room does. */
+    fun forRoomKey(key: String): SkinSpec = when (key) {
+        "flex" -> if (flex != null) copy(unfolded = flex, night = night.copy(unfolded = null)) else this
+        "wide" -> if (wide != null) copy(unfolded = wide, night = night.copy(unfolded = null)) else this
+        "wide_table" -> if (wideTable != null) copy(unfolded = wideTable, night = night.copy(unfolded = null)) else this
+        else -> this
+    }
 
     /** v1.0.9: the lower style actually shown: a Signature room offers only its own styles. */
     fun lowerStyleFor(pref: String): String {
@@ -432,10 +486,13 @@ data class SkinSpec(
                     volume = volume(u.optJSONObject("volume")),
                     jewel = jewel(u.optJSONObject("jewel")),
                     etch = etch(u.optJSONObject("etch")),
+                    ambient = ambient(u.optJSONArray("ambient")),
                 )
             }
             val unfolded = unfoldedOf(o.optJSONObject("unfolded"), fb.unfolded)
             val flex: UnfoldedSpec? = o.optJSONObject("flex")?.let { fo -> runCatching { unfoldedOf(fo, unfolded) }.getOrNull() }
+            val wide: UnfoldedSpec? = o.optJSONObject("wide")?.let { wo -> runCatching { unfoldedOf(wo, unfolded) }.getOrNull() }
+            val wideTable: UnfoldedSpec? = o.optJSONObject("wide_table")?.let { wo -> runCatching { unfoldedOf(wo, unfolded) }.getOrNull() }
             val lo = o.optJSONObject("lower")
             val fl = fb.lower
             // The retired "crate" and "tabletop" entries of older packs are ignored.
@@ -518,6 +575,8 @@ data class SkinSpec(
                 browse = browse,
                 evening = evening,
                 flex = flex,
+                wide = wide,
+                wideTable = wideTable,
             )
         }
 
@@ -684,6 +743,39 @@ data class SkinSpec(
         private fun fileName(raw: String?): String? =
             raw?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") && !it.contains('\\') }
 
+        /** v2.0: a view's gentle movements; unknown types and broken entries are skipped. */
+        private fun ambient(a: org.json.JSONArray?): List<AmbientFx> {
+            if (a == null) return emptyList()
+            val out = ArrayList<AmbientFx>()
+            for (i in 0 until minOf(a.length(), 12)) {
+                val o = a.optJSONObject(i) ?: continue
+                val type = o.optString("type", "")
+                if (type !in setOf("twinkle", "shimmer", "drift", "flicker", "stars", "water")) continue
+                val pa = o.optJSONArray("path")
+                val path = if (pa == null) FloatArray(0) else FloatArray(minOf(pa.length(), 64) and 0x7FFFFFFE) { k -> pa.optDouble(k, 0.0).toFloat().coerceIn(0f, 1f) }
+                if (type == "twinkle" && path.size < 4) continue
+                if (type == "water" && path.size < 6) continue
+                val col = o.optString("color", "").removePrefix("#").let { c ->
+                    when (c.length) {
+                        6 -> c.toLongOrNull(16)?.let { 0xFF000000L or it }
+                        8 -> c.toLongOrNull(16)
+                        else -> null
+                    }
+                } ?: 0xFFFFE2A0L
+                runCatching {
+                    out += AmbientFx(
+                        type,
+                        f(o, "x", 0f).coerceIn(0f, 1f), f(o, "y", 0f).coerceIn(0f, 1f),
+                        f(o, "w", 0f).coerceIn(0f, 1f), f(o, "h", 0f).coerceIn(0f, 1f),
+                        f(o, "r", 0.02f).coerceIn(0.001f, 0.3f), path,
+                        o.optInt("count", 24).coerceIn(1, 160), col, f(o, "amount", 1f).coerceIn(0f, 1f),
+                        f(o, "amp", 2f).coerceIn(0f, 8f),
+                    )
+                }
+            }
+            return out
+        }
+
         /** v1.0.12: the plinth engraving, or null when absent or out of range. */
         private fun etch(o: JSONObject?): EtchSpec? {
             if (o == null) return null
@@ -769,6 +861,7 @@ data class SkinSpec(
                 jewel = jewel(o.optJSONObject("jewel")),
                 sleeve = sleeve,
                 etch = etch(o.optJSONObject("etch")),
+                ambient = ambient(o.optJSONArray("ambient")),
                 topDown = topDown,
                 plinthFrontY = f(o, "plinthFrontY", (platter.cy + platter.ry * 1.5f).coerceIn(0.2f, 0.98f)),
                 tabletopTopY = f(o, "tabletopTopY", if (topDown) 0f else (platter.cy - platter.ry * 1.8f).coerceIn(0.05f, 0.9f)),
