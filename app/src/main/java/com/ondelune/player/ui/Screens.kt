@@ -375,7 +375,7 @@ fun RoomScreen(
             )
         }
         if (jewelC.y in 0f..(deckH - with(density) { 8.dp.toPx() }) && jewelC.x in 0f..wPx) {
-            PilotAt(state, jewelC, pilotPx, wPx, with(density) { statusTop.toPx() })
+            PilotAt(state, jewelC, etch.pilotSize(pilotPx), wPx, with(density) { statusTop.toPx() })
         }
         // v0.9 B: the next-track slip, on a free part of the table (hidden when there is none).
         val slipPx = rememberSlipSizePx()

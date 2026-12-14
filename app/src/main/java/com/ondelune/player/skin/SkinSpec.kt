@@ -24,6 +24,18 @@ data class EtchSpec(
     val x: Float, val y: Float, val h: Float, val rot: Float = 0f, val skew: Float = 0f, val cartouche: Boolean = false,
     /** 0 = bright gold for a dark face .. 1 = antique gold for a light one; < 0: measured from the picture. */
     val ink: Float = -1f,
+    /** v1.0.14: a honed panel behind the word, for busy faces (veined marble, glass, patterned lacquer). */
+    val panel: Boolean = false,
+    /**
+     * v1.0.15: the engraving is painted into this view's pictures (day, dusk and night): the app draws no letters,
+     * only lights the painted crescent at ([px], [py]) of radius [pr] (a fraction of the plate's width). [x]..[x2]
+     * and [h] then give the word's painted extent (the touch area).
+     */
+    val baked: Boolean = false,
+    val x2: Float = -1f,
+    val px: Float = -1f,
+    val py: Float = -1f,
+    val pr: Float = 0f,
 )
 
 /**
@@ -682,6 +694,12 @@ data class SkinSpec(
                 x, y, f(o, "h", 0.012f).coerceIn(0.002f, 0.08f),
                 f(o, "rot", 0f).coerceIn(-45f, 45f), f(o, "skew", 0f).coerceIn(-1f, 1f), o.optBoolean("cartouche", false),
                 f(o, "ink", -1f).coerceIn(-1f, 1f),
+                o.optBoolean("panel", false),
+                o.optBoolean("baked", false) && f(o, "px", -1f) in 0f..1f && f(o, "py", -1f) in 0f..1f,
+                f(o, "x2", -1f).coerceIn(-1f, 1f),
+                f(o, "px", -1f).coerceIn(-1f, 1f),
+                f(o, "py", -1f).coerceIn(-1f, 1f),
+                f(o, "pr", 0f).coerceIn(0f, 0.05f),
             )
         }
 

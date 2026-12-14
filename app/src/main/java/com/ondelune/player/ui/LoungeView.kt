@@ -293,7 +293,7 @@ internal fun LoungePortrait(
                 )
             }
         }
-        PilotAt(state, jc, jPx, wPx, statusPx + with(dens) { 48.dp.toPx() })
+        PilotAt(state, jc, etch.pilotSize(jPx), wPx, statusPx + with(dens) { 48.dp.toPx() })
 
         // v0.9 B: the next-track slip, on a free part of the table above the foot (hidden when there is none).
         val slipPx = rememberSlipSizePx()
