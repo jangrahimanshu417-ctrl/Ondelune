@@ -1,7 +1,7 @@
 {
   "id": "midnight",
   "name": "Midnight",
-  "version": 8,
+  "version": 9,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -158,7 +158,8 @@
         "x": 0.1349,
         "y": 0.5846,
         "h": 0.0106,
-        "ink": 0
+        "ink": 0,
+        "panel": true
       }
     },
     "close": {
@@ -267,7 +268,8 @@
         "x": 0.4655,
         "y": 0.7679,
         "h": 0.0105,
-        "ink": 0
+        "ink": 0,
+        "panel": true
       }
     },
     "minimal": {
@@ -324,7 +326,8 @@
         "y": 0.641,
         "h": 0.0095,
         "skew": 0.1,
-        "ink": 0
+        "ink": 0,
+        "panel": true
       }
     }
   },

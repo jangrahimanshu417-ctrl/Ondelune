@@ -1,7 +1,7 @@
 {
   "id": "gramophone",
   "name": "Gramophone Salon",
-  "version": 12,
+  "version": 13,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -279,7 +279,8 @@
       "etch": {
         "x": 0.4562,
         "y": 0.7244,
-        "h": 0.0105
+        "h": 0.0105,
+        "panel": true
       }
     },
     "minimal": {

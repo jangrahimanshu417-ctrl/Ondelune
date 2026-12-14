@@ -1,7 +1,7 @@
 {
   "id": "salon",
   "name": "Salon Deco",
-  "version": 8,
+  "version": 9,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -267,7 +267,8 @@
       "etch": {
         "x": 0.484,
         "y": 0.7692,
-        "h": 0.0105
+        "h": 0.0105,
+        "panel": true
       }
     },
     "minimal": {

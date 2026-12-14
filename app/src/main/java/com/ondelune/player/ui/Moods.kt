@@ -54,9 +54,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -193,9 +197,12 @@ object SoundPath {
  * The pilot light's qualities of light (v0.6.1), never traffic-light colours: a cool moonlight for pure
  * Direct, a warm lamplight for Android, and a warm light with a slow pearly shimmer for Android + Samsung sound.
  */
-val PilotMoonlight = Color(0xFFEEF3FF)
-val PilotLamplight = Color(0xFFFFC98A)
-val PilotShimmer = Color(0xFFFFD6A8)
+// v1.0.14: the crescent's three lights: sparkling platinum (pure Direct), aqua (Android), emerald (Android +
+// Samsung sound). The names are kept for the output panel.
+val PilotMoonlight = Color(0xFFEEF2F8)
+val PilotLamplight = Color(0xFF5EE6E0)
+// v1.0.17: two lights only. Samsung sound is no longer told apart: it shares Android's aqua.
+val PilotShimmer = PilotLamplight
 
 /** The whisper line beside the pilot light, built only from what AudioBus, DirectEngine and StudioInfo already know. */
 fun soundPathWhisper(): String {
@@ -249,7 +256,11 @@ class Whisper {
  * The pilot light's object for a skin: its skin.json "pilot" (a style or a skin id) or its id. Unknown skins
  * get the modern pinhole in their own metal and palette.
  */
-fun pilotStyle(spec: SkinSpec): String = when (spec.pilot ?: spec.id) {
+fun pilotStyle(spec: SkinSpec): String = "crescent" // v1.0.14: every room's pilot light is the crescent cut beside the engraving
+
+/** The pre-1.0.14 per-room pilot objects (kept for reference; no longer used). */
+@Suppress("unused")
+fun legacyPilotStyle(spec: SkinSpec): String = when (spec.pilot ?: spec.id) {
     "midnight", "moon" -> "moon"
     "studio", "recording" -> "recording"
     "gramophone", "caged" -> "caged"
@@ -301,7 +312,7 @@ fun PilotLight(state: AppState, visible: Dp, whisper: Whisper, modifier: Modifie
     val col by animateColorAsState(target, tween(700), label = "pilot")
     val lit by animateFloatAsState(if (state.now.isPlaying) 1f else 0.35f, tween(900), label = "pilotLit")
     val crisp by animateFloatAsState(if (direct) 1f else 0f, tween(700), label = "pilotCrisp")
-    val pearl by animateFloatAsState(if (samsung && !direct) 1f else 0f, tween(700), label = "pilotPearl")
+    val pearl by animateFloatAsState(0f, tween(700), label = "pilotPearl") // v1.0.17: no separate Samsung shimmer
     val ui = state.ui
     val motion = state.motion
     val layer = remember { Paint() }
@@ -332,7 +343,9 @@ fun PilotLight(state: AppState, visible: Dp, whisper: Whisper, modifier: Modifie
                     val d = motion.dim
                     val tinted = d > 0.002f
                     if (tinted) drawIntoCanvas { it.saveLayer(look.bounds, layer) }
-                    look.body(this, glow, lit, crisp, sh)
+                    // The crescent's platinum sparkles: its glint breathes over about 2.6 s.
+                    val tw = if (style == "crescent") 0.6f + 0.4f * sin(motion.time * (2f * PI.toFloat() / 2.6f)) else 1f
+                    look.body(this, glow, lit, crisp * tw, sh)
                     if (tinted) {
                         drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)
                         drawIntoCanvas { it.restore() }
@@ -388,6 +401,41 @@ private class PilotLook(
         )
     }
     private val moonPath = Path().apply { addOval(Rect(c, moonR)) }
+
+    // v1.0.14 crescent: a disc less an offset disc, its horns to the right.
+    private val cresR = r * 0.8f
+    private val crescent = Path().apply {
+        op(
+            Path().apply { addOval(Rect(c, cresR)) },
+            Path().apply { addOval(Rect(c + Offset(cresR * 0.42f, -cresR * 0.18f), cresR * 0.86f)) },
+            PathOperation.Difference,
+        )
+    }
+    private val crescentFill = Brush.radialGradient(
+        0f to lerp(col, Color.White, 0.55f), 0.6f to col, 1f to col.shade(0.7f),
+        center = c - Offset(cresR * 0.5f, 0f), radius = cresR * 1.4f,
+    )
+    private val slotStroke = Stroke(max(hair, cresR * 0.16f))
+    // v1.0.16: the glow follows the crescent's own shape (never a round bulb): a tight bloom and a soft spill.
+    private val cresNative = crescent.asAndroidPath()
+    private val bloomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = col.toArgb()
+        maskFilter = android.graphics.BlurMaskFilter(max(1f, cresR * 0.35f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    private val spillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = col.toArgb()
+        maskFilter = android.graphics.BlurMaskFilter(max(1.5f, cresR * 0.9f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    // The logo's four-point star beside the horns: pure Direct's platinum sparkle.
+    private val starAt = c + Offset(cresR * 0.95f, -cresR * 0.95f)
+    private val starR = max(hair * 2.2f, cresR * 0.42f)
+    private val star = Path().apply {
+        val w = starR * 0.22f
+        moveTo(starAt.x, starAt.y - starR)
+        lineTo(starAt.x + w, starAt.y - w); lineTo(starAt.x + starR, starAt.y); lineTo(starAt.x + w, starAt.y + w)
+        lineTo(starAt.x, starAt.y + starR); lineTo(starAt.x - w, starAt.y + w); lineTo(starAt.x - starR, starAt.y)
+        lineTo(starAt.x - w, starAt.y - w); close()
+    }
 
     // modern (and unknown skins): frosted acrylic and a diffused pinhole
     private val frost = Brush.radialGradient(
@@ -493,6 +541,14 @@ private class PilotLook(
         with(scope) {
             if (style == "slit") {
                 withTransform({ scale(1f, 0.3f, c) }) { drawCircle(spill, slitL * 0.85f, c, alpha = glow.coerceIn(0f, 1f)) }
+            } else if (style == "crescent") {
+                val a = glow.coerceIn(0f, 1f)
+                drawIntoCanvas {
+                    spillPaint.alpha = (255f * 0.45f * a).toInt().coerceIn(0, 255)
+                    it.nativeCanvas.drawPath(cresNative, spillPaint)
+                    bloomPaint.alpha = (255f * 0.8f * a).toInt().coerceIn(0, 255)
+                    it.nativeCanvas.drawPath(cresNative, bloomPaint)
+                }
             } else {
                 drawCircle(haloBrush, r * 2.6f, c, alpha = (0.85f * glow).coerceIn(0f, 1f))
             }
@@ -506,6 +562,19 @@ private class PilotLook(
 
     private fun DrawScope.drawBody(g: Float, lit: Float, crisp: Float, pearl: Float) {
         when (style) {
+            "crescent" -> {
+                // A crescent slot laser-cut into the plinth, lit from behind: a dark cut edge, the light inside it.
+                drawPath(crescent, Color.Black.copy(alpha = 0.5f), style = slotStroke)
+                drawPath(crescent, crescentFill, alpha = (0.3f + 0.7f * g).coerceIn(0f, 1f))
+                drawPath(crescent, bright.copy(alpha = (0.25f * g).coerceIn(0f, 1f)), style = hairStroke)
+                // Pure Direct: the logo's star sparkles beside the horns (crisp carries the 2.6 s twinkle).
+                val sa = (crisp * lit).coerceIn(0f, 1f)
+                if (sa > 0.01f) {
+                    drawCircle(bright.copy(alpha = 0.35f * sa), starR * 0.55f, starAt)
+                    drawPath(star, Color.White.copy(alpha = 0.95f * sa))
+                }
+                return
+            }
             "moon" -> {
                 drawCircle(Color.Black.copy(alpha = 0.45f), r * 1.02f, c + Offset(r * 0.08f, r * 0.18f))
                 drawCircle(bezel, r, c)

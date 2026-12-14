@@ -184,7 +184,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 4103045
+      "sizeBytes": 4081371
     },
     {
       "id": "noir",
@@ -250,7 +250,7 @@
         "wall_phone.webp",
         "wall_unfolded.webp"
       ],
-      "sizeBytes": 6961624
+      "sizeBytes": 6909590
     },
     {
       "id": "taj",
@@ -288,7 +288,7 @@
         "wall_phone.webp",
         "wall_unfolded.webp"
       ],
-      "sizeBytes": 11106237
+      "sizeBytes": 10969165
     }
   ]
 }

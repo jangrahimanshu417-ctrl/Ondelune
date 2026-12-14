@@ -157,8 +157,12 @@ fun etchLayout(
         val capB = max(1f, spec.h * fit.dstH)
         val jc = fit.pt(spec.px, spec.py)
         val slotR = spec.pr * fit.dstW
-        // The crescent's outer disc is 0.8 of the light's radius (see PilotLook).
-        val pilot = if (slotR > 0f) (slotR * 2f / 0.8f).coerceIn(5f * density, 22f * density) else 0f
+        // The crescent's outer disc is 0.8 of the light's radius (see PilotLook). v1.0.16: a little larger than the
+        // painted slot's old size, so it reads as the logo's moon, but never closer to the word than a fifth of the gap.
+        // The painted slot is gone from the pictures (v1.0.16), so only legibility and the gap to the word's end matter.
+        val gap = if (spec.x2 > spec.x) jc.x - e0.x else 0f
+        var pilot = if (slotR > 0f) (slotR * 2f / 0.8f * 1.5f).coerceIn(7f * density, 24f * density) else 0f
+        if (pilot > 0f && gap > 0f) pilot = min(pilot, max(5f * density, gap * 0.8f / 0.4f))
         return EtchLayout(
             s0, capB, capB, max(1f, e0.x - s0.x), 0f, 0f, false, jc, pilot * 0.5f, -1f, false, true, pilot,
         )

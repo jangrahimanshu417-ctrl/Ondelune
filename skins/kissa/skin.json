@@ -1,7 +1,7 @@
 {
   "id": "kissa",
   "name": "Kissa at Midnight",
-  "version": 10,
+  "version": 11,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -159,7 +159,8 @@
       "etch": {
         "x": 0.1136,
         "y": 0.641,
-        "h": 0.0131
+        "h": 0.0131,
+        "panel": true
       }
     },
     "close": {
@@ -266,7 +267,8 @@
       "etch": {
         "x": 0.4562,
         "y": 0.7788,
-        "h": 0.0105
+        "h": 0.0105,
+        "panel": true
       }
     },
     "minimal": {
@@ -322,7 +324,8 @@
         "x": 0.215,
         "y": 0.684,
         "h": 0.011,
-        "skew": 0.072
+        "skew": 0.072,
+        "panel": true
       }
     }
   },

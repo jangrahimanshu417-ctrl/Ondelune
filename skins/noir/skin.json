@@ -1,7 +1,7 @@
 {
   "id": "noir",
   "name": "Noir Marble",
-  "version": 8,
+  "version": 9,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -159,7 +159,8 @@
       "etch": {
         "x": 0.116,
         "y": 0.5814,
-        "h": 0.0129
+        "h": 0.0129,
+        "panel": true
       }
     },
     "close": {
@@ -270,7 +271,8 @@
       "etch": {
         "x": 0.2499,
         "y": 0.76,
-        "h": 0.0105
+        "h": 0.0105,
+        "panel": true
       }
     },
     "minimal": {
@@ -326,7 +328,8 @@
         "x": 0.05,
         "y": 0.651,
         "h": 0.0115,
-        "skew": 0.09
+        "skew": 0.09,
+        "panel": true
       }
     }
   },
