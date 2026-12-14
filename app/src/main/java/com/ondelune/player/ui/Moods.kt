@@ -347,7 +347,7 @@ fun PilotLight(state: AppState, visible: Dp, whisper: Whisper, modifier: Modifie
                     if (tinted) drawIntoCanvas { it.saveLayer(look.bounds, layer) }
                     // The crescent's platinum sparkles: its glint breathes over about 2.6 s.
                     val tw = if (style == "crescent") 0.6f + 0.4f * sin(motion.time * (2f * PI.toFloat() / 2.6f)) else 1f
-                    look.body(this, glow, lit, crisp * tw, sh)
+                    look.body(this, glow, lit, crisp * tw, sh, molten = crisp, t = motion.time)
                     if (tinted) {
                         drawRect(lerp(Color.White, NIGHT_TINT, d), blendMode = BlendMode.Modulate)
                         drawIntoCanvas { it.restore() }
@@ -418,6 +418,33 @@ private class PilotLook(
         center = c - Offset(cresR * 0.5f, 0f), radius = cresR * 1.4f,
     )
     private val slotStroke = Stroke(max(hair, cresR * 0.16f))
+    // v1.0.19: molten gold, lit from the top left: a white-hot edge, rich gold, deep amber in the hollow.
+    private val goldCast = Brush.linearGradient(
+        0f to Color(0xFFFFF7D6), 0.16f to Color(0xFFFFDC6E), 0.42f to Color(0xFFF0B32E),
+        0.68f to Color(0xFFB8731A), 1f to Color(0xFF5C3307),
+        start = c - Offset(cresR, cresR), end = c + Offset(cresR * 0.7f, cresR),
+    )
+    // The bevel's two bands: the crescent less itself nudged down-right (its lit top-left lip) and less itself
+    // nudged up-left (the amber shadow on its lower-right inner edge), each softened.
+    private val lipBand = Path().apply {
+        op(crescent, Path().apply { addPath(crescent, Offset(cresR * 0.10f, cresR * 0.12f)) }, PathOperation.Difference)
+    }.asAndroidPath()
+    private val shadeBand = Path().apply {
+        op(crescent, Path().apply { addPath(crescent, Offset(-cresR * 0.16f, -cresR * 0.18f)) }, PathOperation.Difference)
+    }.asAndroidPath()
+    private val lipPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFF3C8.toInt()
+        maskFilter = android.graphics.BlurMaskFilter(max(0.6f, cresR * 0.05f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    private val shadePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF3A1D04.toInt()
+        maskFilter = android.graphics.BlurMaskFilter(max(0.6f, cresR * 0.08f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    private val hotR = cresR * 0.55f
+    private val hotGlint = Brush.radialGradient(
+        0f to Color.White.copy(alpha = 0.9f), 0.35f to Color(0xFFFFE9A8).copy(alpha = 0.45f), 1f to Color.Transparent,
+        center = Offset.Zero, radius = hotR,
+    )
     // v1.0.16: the glow follows the crescent's own shape (never a round bulb): a tight bloom and a soft spill.
     private val cresNative = crescent.asAndroidPath()
     private val bloomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -558,17 +585,40 @@ private class PilotLook(
         }
     }
 
-    fun body(scope: DrawScope, glow: Float, lit: Float, crisp: Float, pearl: Float) {
-        with(scope) { drawBody(glow.coerceIn(0f, 1f), lit, crisp, pearl) }
+    fun body(scope: DrawScope, glow: Float, lit: Float, crisp: Float, pearl: Float, molten: Float = 0f, t: Float = 0f) {
+        with(scope) {
+            moltenAmt = molten.coerceIn(0f, 1f)
+            flowT = t
+            drawBody(glow.coerceIn(0f, 1f), lit, crisp, pearl)
+        }
     }
 
-    private fun DrawScope.drawBody(g: Float, lit: Float, crisp: Float, pearl: Float) {
+    // v1.0.19: Pure Direct's crescent is cast in molten gold (how much of it shows, and the slow flow's clock).
+    private var moltenAmt = 0f
+    private var flowT = 0f
         when (style) {
             "crescent" -> {
                 // A crescent slot laser-cut into the plinth, lit from behind: a dark cut edge, the light inside it.
                 drawPath(crescent, Color.Black.copy(alpha = 0.5f), style = slotStroke)
                 drawPath(crescent, crescentFill, alpha = (0.3f + 0.7f * g).coerceIn(0f, 1f))
-                drawPath(crescent, bright.copy(alpha = (0.25f * g).coerceIn(0f, 1f)), style = hairStroke)
+                val mg = moltenAmt * (0.45f + 0.55f * g).coerceIn(0f, 1f)
+                if (mg > 0.01f) {
+                    // v1.0.19 Pure Direct: cast molten gold with depth. A bevel (bright top-left lip, amber shadow
+                    // bottom-right inside the cut) and a white-hot glint that drifts slowly along the outer curve.
+                    drawPath(crescent, goldCast, alpha = mg)
+                    clipPath(crescent) {
+                        drawIntoCanvas {
+                            shadePaint.alpha = (255f * 0.55f * mg).toInt().coerceIn(0, 255)
+                            it.nativeCanvas.drawPath(shadeBand, shadePaint)
+                            lipPaint.alpha = (255f * 0.8f * mg).toInt().coerceIn(0, 255)
+                            it.nativeCanvas.drawPath(lipBand, lipPaint)
+                        }
+                        val a = (PI.toFloat() * (1.08f + 0.22f * sin(flowT * (2f * PI.toFloat() / 4.5f))))
+                        val hp = c + Offset(cos(a) * cresR * 0.72f, sin(a) * cresR * 0.72f)
+                        translate(hp.x, hp.y) { drawCircle(hotGlint, hotR, Offset.Zero, alpha = mg, blendMode = BlendMode.Screen) }
+                    }
+                }
+                drawPath(crescent, bright.copy(alpha = (0.25f * g * (1f - 0.6f * moltenAmt)).coerceIn(0f, 1f)), style = hairStroke)
                 // Pure Direct: the logo's star sparkles beside the horns (crisp carries the 2.6 s twinkle).
                 val sa = (crisp * lit).coerceIn(0f, 1f)
                 if (sa > 0.01f) {
