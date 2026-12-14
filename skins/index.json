@@ -66,8 +66,8 @@
     },
     {
       "id": "gramophone",
-      "name": "Gramophone Salon",
-      "tagline": "Emerald velvet, a brass horn and lamplight",
+      "name": "Mayfair Fog",
+      "tagline": "A London library on a foggy evening",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
@@ -94,7 +94,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 4211892
+      "sizeBytes": 4798202
     },
     {
       "id": "salon",
@@ -124,7 +124,7 @@
         "night_lounge.webp",
         "preview.webp"
       ],
-      "sizeBytes": 2951689
+      "sizeBytes": 3095972
     },
     {
       "id": "kissa",

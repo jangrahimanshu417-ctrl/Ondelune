@@ -66,8 +66,8 @@
     },
     {
       "id": "gramophone",
-      "name": "Gramophone Salon",
-      "tagline": "Emerald velvet, a brass horn and lamplight",
+      "name": "Mayfair Fog",
+      "tagline": "A London library on a foggy evening",
       "files": [
         "skin.json",
         "plate_unfolded.webp",
@@ -92,9 +92,10 @@
         "wall_unfolded.webp",
         "portrait_lounge.webp",
         "night_lounge.webp",
-        "preview.webp"
+        "preview.webp",
+        "landscape_minimal.webp"
       ],
-      "sizeBytes": 4211892
+      "sizeBytes": 5177106
     },
     {
       "id": "salon",
@@ -122,9 +123,10 @@
         "wall_unfolded.webp",
         "portrait_lounge.webp",
         "night_lounge.webp",
-        "preview.webp"
+        "preview.webp",
+        "landscape_minimal.webp"
       ],
-      "sizeBytes": 2951689
+      "sizeBytes": 3370896
     },
     {
       "id": "kissa",
@@ -218,7 +220,7 @@
     },
     {
       "id": "riviera",
-      "name": "Riviera Pavilion",
+      "name": "Riviera",
       "tagline": "Ivory, gold and a Mediterranean afternoon",
       "files": [
         "skin.json",
@@ -248,13 +250,14 @@
         "portrait_table.webp",
         "preview.webp",
         "wall_phone.webp",
-        "wall_unfolded.webp"
+        "wall_unfolded.webp",
+        "landscape_minimal.webp"
       ],
-      "sizeBytes": 6904498
+      "sizeBytes": 7189159
     },
     {
       "id": "taj",
-      "name": "Taj Mahal",
+      "name": "Taj",
       "tagline": "Lapis, marble and moonlight over the Yamuna",
       "files": [
         "skin.json",
@@ -286,9 +289,39 @@
         "portrait_table.webp",
         "preview.webp",
         "wall_phone.webp",
-        "wall_unfolded.webp"
+        "wall_unfolded.webp",
+        "landscape_minimal.webp"
       ],
-      "sizeBytes": 10969165
+      "sizeBytes": 10684661
+    },
+    {
+      "id": "shanghai",
+      "name": "The Bund",
+      "tagline": "A 1930s Shanghai study above the river",
+      "files": [
+        "skin.json",
+        "plate_unfolded.webp",
+        "lower_carousel.webp",
+        "lower_drawer.webp",
+        "lower_gallery.webp",
+        "lower_shelf.webp",
+        "lower_glass.webp",
+        "portrait_full.webp",
+        "portrait_close.webp",
+        "portrait_table.webp",
+        "portrait_minimal.webp",
+        "night_unfolded.webp",
+        "night_full.webp",
+        "night_close.webp",
+        "night_table.webp",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp",
+        "preview.webp",
+        "landscape_minimal.webp"
+      ],
+      "sizeBytes": 3530354
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "id": "taj",
-  "name": "Taj Mahal",
-  "version": 7,
+  "name": "Taj",
+  "version": 13,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -88,7 +88,41 @@
       "px": 0.4212,
       "py": 0.6461,
       "pr": 0.0027
-    }
+    },
+    "ambient": [
+      {
+        "type": "flicker",
+        "x": 0.185,
+        "y": 0.27,
+        "r": 0.06,
+        "color": "#FFC870",
+        "amount": 0.7
+      },
+      {
+        "type": "water",
+        "path": [
+          0.477,
+          0.43,
+          0.523,
+          0.43,
+          0.628,
+          0.557,
+          0.372,
+          0.557
+        ],
+        "amp": 2.0,
+        "amount": 0.8
+      },
+      {
+        "type": "stars",
+        "x": 0.184,
+        "y": 0.2949,
+        "r": 0.054,
+        "count": 18,
+        "color": "#FFD27A",
+        "amount": 0.6
+      }
+    ]
   },
   "flex": {
     "plate": "flex.webp",
@@ -147,7 +181,32 @@
       "px": 0.4212,
       "py": 0.7737,
       "pr": 0.0027
-    }
+    },
+    "ambient": [
+      {
+        "type": "flicker",
+        "x": 0.185,
+        "y": 0.2235,
+        "r": 0.06,
+        "color": "#FFC870",
+        "amount": 0.7
+      },
+      {
+        "type": "water",
+        "path": [
+          0.477,
+          0.4576,
+          0.523,
+          0.4576,
+          0.628,
+          0.6434,
+          0.372,
+          0.6434
+        ],
+        "amp": 2.0,
+        "amount": 0.8
+      }
+    ]
   },
   "portrait": {
     "full": {
@@ -206,7 +265,41 @@
         "px": 0.3556,
         "py": 0.6596,
         "pr": 0.0039
-      }
+      },
+      "ambient": [
+        {
+          "type": "flicker",
+          "x": 0.155,
+          "y": 0.345,
+          "r": 0.08,
+          "color": "#FFC870",
+          "amount": 0.7
+        },
+        {
+          "type": "water",
+          "path": [
+            0.472,
+            0.444,
+            0.533,
+            0.444,
+            0.655,
+            0.548,
+            0.345,
+            0.548
+          ],
+          "amp": 2.0,
+          "amount": 0.8
+        },
+        {
+          "type": "stars",
+          "x": 0.16,
+          "y": 0.33,
+          "r": 0.081,
+          "count": 18,
+          "color": "#FFD27A",
+          "amount": 0.6
+        }
+      ]
     },
     "close": {
       "plate": "portrait_close.webp",
