@@ -1,7 +1,7 @@
 {
   "id": "riviera",
   "name": "Riviera Pavilion",
-  "version": 6,
+  "version": 7,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -251,9 +251,9 @@
       },
       "volume": {
         "type": "dial",
-        "cx": 0.8,
-        "cy": 0.7,
-        "r": 0.022,
+        "cx": 0.7619,
+        "cy": 0.6744,
+        "r": 0.016,
         "startDeg": -135,
         "sweepDeg": 270
       },

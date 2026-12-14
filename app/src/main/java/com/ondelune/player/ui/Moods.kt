@@ -199,8 +199,10 @@ object SoundPath {
  */
 // v1.0.14: the crescent's three lights: sparkling platinum (pure Direct), aqua (Android), emerald (Android +
 // Samsung sound). The names are kept for the output panel.
-val PilotMoonlight = Color(0xFFEEF2F8)
-val PilotLamplight = Color(0xFF5EE6E0)
+// v1.0.18: molten gold with its sparkling star for bit-perfect Pure Direct; a clear white light for every other path
+// (the phone's speaker, Android, Android + Samsung effects).
+val PilotMoonlight = Color(0xFFF5C451)
+val PilotLamplight = Color(0xFFF4F6FA)
 // v1.0.17: two lights only. Samsung sound is no longer told apart: it shares Android's aqua.
 val PilotShimmer = PilotLamplight
 
@@ -571,7 +573,9 @@ private class PilotLook(
                 val sa = (crisp * lit).coerceIn(0f, 1f)
                 if (sa > 0.01f) {
                     drawCircle(bright.copy(alpha = 0.35f * sa), starR * 0.55f, starAt)
-                    drawPath(star, Color.White.copy(alpha = 0.95f * sa))
+                    // v1.0.18: a warm gold-white star with a hairline shadow, so it still reads on white marble.
+                    drawPath(star, Color.Black.copy(alpha = 0.35f * sa), style = hairStroke)
+                    drawPath(star, Color(0xFFFFF3C4).copy(alpha = 0.95f * sa))
                 }
                 return
             }

@@ -115,7 +115,7 @@ class EtchLayout(
     val bakedPilot: Float = 0f, // v1.0.15: the lit crescent's size over the painted slot, px
 ) {
     /** The pilot light's size: over a painted slot its own size, else [default]. */
-    fun pilotSize(default: Float): Float = if (baked && bakedPilot > 0f) bakedPilot else default
+    fun pilotSize(default: Float): Float = if (bakedPilot > 0f) bakedPilot else default
 
     // The word's direction: along x, sheared by [skew] (a receding face keeps its letters upright), turned by [rot].
     private val ux = cos(Math.toRadians(rot.toDouble())).toFloat() - sin(Math.toRadians(rot.toDouble())).toFloat() * skew
@@ -155,14 +155,14 @@ fun etchLayout(
         val s0 = fit.pt(spec.x, spec.y)
         val e0 = fit.pt(if (spec.x2 > spec.x) spec.x2 else spec.px, spec.y)
         val capB = max(1f, spec.h * fit.dstH)
-        val jc = fit.pt(spec.px, spec.py)
-        val slotR = spec.pr * fit.dstW
-        // The crescent's outer disc is 0.8 of the light's radius (see PilotLook). v1.0.16: a little larger than the
-        // painted slot's old size, so it reads as the logo's moon, but never closer to the word than a fifth of the gap.
-        // The painted slot is gone from the pictures (v1.0.16), so only legibility and the gap to the word's end matter.
-        val gap = if (spec.x2 > spec.x) jc.x - e0.x else 0f
-        var pilot = if (slotR > 0f) (slotR * 2f / 0.8f * 1.5f).coerceIn(7f * density, 24f * density) else 0f
-        if (pilot > 0f && gap > 0f) pilot = min(pilot, max(5f * density, gap * 0.8f / 0.4f))
+        // v1.0.18: the crescent is the logo's: as tall as the letters (its outer disc 1.15 x the cap height) and set
+        // one letter-gap after the word on the word's own centre line, so it never grows past the lettering, never
+        // touches a cartouche's end and never drifts off the line. Without a measured word end it keeps the
+        // painted spot.
+        val hasEnd = spec.x2 > spec.x
+        val pilot = (capB * 1.15f / 0.8f).coerceIn(3.5f * density, 20f * density)
+        val cresR = pilot * 0.4f
+        val jc = if (hasEnd) Offset(e0.x + capB * 0.9f + cresR, s0.y) else fit.pt(spec.px, spec.py)
         return EtchLayout(
             s0, capB, capB, max(1f, e0.x - s0.x), 0f, 0f, false, jc, pilot * 0.5f, -1f, false, true, pilot,
         )
@@ -180,14 +180,17 @@ fun etchLayout(
     val w = ETCH_WIDTH * cap
     val rot = spec?.rot ?: 0f
     val sk = spec?.skew ?: 0f
-    val d = w + cap * ETCH_GAP + pilotR
+    // v1.0.18: the crescent is the logo's, as tall as the letters, one letter-gap after the word.
+    val pSize = (cap * 1.15f / 0.8f).coerceIn(3.5f * density, 20f * density)
+    val d = w + cap * 0.9f + pSize * 0.4f
     val c = cos(Math.toRadians(rot.toDouble())).toFloat()
     val s = sin(Math.toRadians(rot.toDouble())).toFloat()
     // Along the (sheared, turned) baseline, as the canvas draws it.
     val jx = start.x + (c - s * sk) * d
     val jy = start.y + (s + c * sk) * d
     return EtchLayout(
-        start, cap, cap, w, rot, sk, spec?.cartouche == true, Offset(jx, jy), pilotR, spec?.ink ?: -1f, spec?.panel == true,
+        start, cap, cap, w, rot, sk, spec?.cartouche == true, Offset(jx, jy), pSize * 0.5f, spec?.ink ?: -1f, spec?.panel == true,
+        bakedPilot = pSize,
     )
 }
 
