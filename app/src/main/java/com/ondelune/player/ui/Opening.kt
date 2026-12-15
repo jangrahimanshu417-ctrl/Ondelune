@@ -7,7 +7,16 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +48,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /*
+ * 2.0.2: timings below are now 1.0-2.6 s lowering, 3.1-5.5 s "Welcome to Ondelune", 5.0-6.6 s reveal.
  * 2.0 — The Opening: four seconds, once after the 2.0 install (and on request from Settings > Once more).
  *  0.0-1.1 s  an extreme close-up of the spindle in the dark; a slow push-in while warm light finds it.
  *  1.1-2.0 s  the record falls onto it on its own (no hands), the room's label ring around the album art.
@@ -66,7 +76,10 @@ private const val CUT_Y0 = 570f
 /** The record seen from mat level: its top face squashed to this fraction (the label then fills the frame). */
 private const val MACRO_SQUASH = 0.16f
 
-private const val OPENING_MS = 4000
+// 2.0.2: 6.6 s. The record is lowered (eased, no sudden fall), a "Welcome to Ondelune" beat, then a slow reveal.
+private const val OPENING_MS = 6600
+private const val LAND = 2.6f // the record reaches the mat
+private const val REVEAL = 5.0f // the camera starts to pull back to the room
 
 @Composable
 fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
@@ -125,22 +138,27 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
             return@LaunchedEffect
         }
         launch {
-            kotlinx.coroutines.delay(2000)
+            kotlinx.coroutines.delay((LAND * 1000f).toLong())
             if (!closing && !state.now.isPlaying) CeremonySound.needleDrop(context.applicationContext)
         }
         clock.animateTo(1f, tween(OPENING_MS, easing = LinearEasing))
         active = false
     }
+    val skin = LocalSkin.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(request) { detectTapGestures { close(400) } },
+    ) {
     Canvas(
         Modifier
             .fillMaxSize()
             // Offscreen, so the soft edge below (a DstIn mask) cuts this layer only, never the room under it.
             .graphicsLayer {
                 // The reveal: the macro world thins away as the camera leaves it (2.6-3.9 s), and a skip fades it.
-                alpha = out.value * (1f - smooth(seg(clock.value * OPENING_MS / 1000f, 2.6f, 3.9f)))
+                alpha = out.value * (1f - smooth(seg(clock.value * OPENING_MS / 1000f, REVEAL + 0.1f, 6.5f)))
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-            }
-            .pointerInput(request) { detectTapGestures { close(400) } },
+            },
     ) {
         val w = size.width
         val h = size.height
@@ -158,8 +176,8 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
         fun sy(y: Float) = oy + y * fit
         val pivot = Offset(sx(SPINDLE_X), sy(SPINDLE_BASE))
         // The camera: a slow push-in at first, then the pull-back toward the room's record.
-        val push = 1.10f - 0.10f * smooth(seg(sec, 0f, 2.0f))
-        val pull = smooth(seg(sec, 2.35f, 4.0f))
+        val push = 1.10f - 0.10f * smooth(seg(sec, 0f, 3.0f))
+        val pull = smooth(seg(sec, REVEAL, 6.6f))
         // Toward where the room's record sits on most views.
         val target = Offset(w * 0.5f, h * 0.42f)
         val k = push * (1f - pull) + 0.45f * pull
@@ -167,7 +185,7 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
         val dy = (target.y - pivot.y) * pull
         // The reveal (the whole layer thinning away as the camera leaves) is the layer's alpha, set above.
         val world = 1f
-        val fadeIn = smooth(seg(sec, 0f, 0.45f))
+        val fadeIn = smooth(seg(sec, 0f, 0.6f))
         // Behind everything until the reveal: the dark of the room.
         drawRect(Color(0xFF050407), alpha = world)
         withTransform({
@@ -199,12 +217,14 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
                 )
             }
             // The record: falls with gravity (1.1-2.0 s), settles (2.0-2.4 s).
-            val fall = seg(sec, 1.1f, 2.0f)
+            // 2.0.2: lowered onto the spindle, slowing as it nears the mat (ease-out), never a sudden drop.
+            val fall = seg(sec, 1.0f, LAND)
             if (fall > 0f) {
-                val g = fall * fall
-                val settle = seg(sec, 2.0f, 2.4f)
-                val bounce = if (settle > 0f && settle < 1f) kotlin.math.sin(settle * Math.PI.toFloat()) * (1f - settle) * 6f * fit else 0f
-                val startY = sy(SPINDLE_TOP) - 1300f * fit
+                val inv = 1f - fall
+                val g = 1f - inv * inv * inv
+                val settle = seg(sec, LAND, LAND + 0.45f)
+                val bounce = if (settle > 0f && settle < 1f) kotlin.math.sin(settle * Math.PI.toFloat()) * (1f - settle) * 3f * fit else 0f
+                val startY = sy(SPINDLE_TOP) - 800f * fit
                 val planeY = startY + (pivot.y - startY) * g - bounce
                 val labelR = (SPINDLE_R - SPINDLE_L) * fit * 6.9f
                 val recR = labelR / 0.34f
@@ -212,17 +232,17 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
                 // One cache at the landing place; the fall is an offset, so nothing is rebuilt while it moves.
                 val cache = pl.cache(pivot, recR)
                 val drop = Offset(0f, planeY - pivot.y)
-                val rot = (sec - 1.1f).coerceAtLeast(0f) * 12f
+                val rot = (sec - 1.0f).coerceAtLeast(0f) * 12f
                 // True to a camera at the mat: above eye level the record is seen from below (a dark sliver of its
                 // underside), at eye level edge-on, and below it its face opens as it comes down onto the mat.
                 val eye = sy(HORIZON)
                 val face = planeY >= eye
                 val sq = ((kotlin.math.abs(planeY - eye) / labelR) * (MACRO_SQUASH / ((SPINDLE_BASE - HORIZON) * fit / labelR)))
                     .coerceIn(0.012f, MACRO_SQUASH)
-                val sweep = seg(sec, 2.0f, 2.6f)
+                val sweep = seg(sec, LAND, LAND + 0.8f)
                 // A whisper of motion blur while it falls: two faint copies above.
-                if (fall < 1f) {
-                    val v = 2f * fall * (pivot.y - startY) * 0.022f
+                val v = 3f * inv * inv * (pivot.y - startY) * 0.012f
+                if (fall < 1f && v > 2f) {
                     for (i in 1..2) {
                         drawRecord(
                             cache, rot, pl.vinyl, if (face) art else null, null, Color(0xFF1A1210), sq, 30f, 200f, 0f,
@@ -263,7 +283,7 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
                     }
                 }
                 // The landing's light: a brief warm flare at the spindle's foot.
-                val flare = seg(sec, 2.0f, 2.15f) * (1f - seg(sec, 2.15f, 2.7f))
+                val flare = seg(sec, LAND, LAND + 0.15f) * (1f - seg(sec, LAND + 0.15f, LAND + 0.8f))
                 if (flare > 0.01f) {
                     drawCircle(
                         Brush.radialGradient(listOf(Color(0x66FFE2A8), Color.Transparent), center = c, radius = 180f * fit),
@@ -278,7 +298,7 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
             val cam = Offset(pivot.x + dx, pivot.y + dy)
             // Just inside the layer's own sides, and eased in, so no edge of the picture is ever seen.
             val reach = (0.52f * w * k).coerceAtLeast(1f)
-            val edge = 1f - smooth(seg(sec, 2.35f, 2.9f))
+            val edge = 1f - smooth(seg(sec, REVEAL, REVEAL + 0.7f))
             drawRect(
                 Brush.radialGradient(
                     0f to Color.Black,
@@ -297,6 +317,56 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
             }
             drawPath(ring, Color.Black.copy(alpha = 1f - edge), blendMode = androidx.compose.ui.graphics.BlendMode.DstOut)
         }
+    }
+    // 2.0.2: the welcome beat over the landed record, then the room comes up.
+    val tsec = clock.value * OPENING_MS / 1000f
+    val titleA = out.value * smooth(seg(tsec, 3.1f, 3.9f)) * (1f - smooth(seg(tsec, 4.9f, 5.5f)))
+    if (titleA > 0.01f) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(top = 132.dp)
+                .graphicsLayer {
+                    alpha = titleA
+                    translationY = (1f - smooth(seg(tsec, 3.1f, 4.1f))) * 14.dp.toPx()
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "Welcome to",
+                color = Color(0xFFE9DCC2).copy(alpha = 0.85f),
+                fontFamily = skin.displayItalic,
+                fontSize = 20.sp,
+                letterSpacing = 1.5.sp,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "ONDELUNE",
+                color = Color(0xFFF1D79A),
+                fontFamily = skin.display,
+                fontSize = 34.sp,
+                letterSpacing = 9.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+    // A quiet hint that a tap skips it.
+    val hintA = out.value * 0.55f * smooth(seg(tsec, 0.8f, 1.4f)) * (1f - smooth(seg(tsec, 4.4f, 5.0f)))
+    if (hintA > 0.01f) {
+        Text(
+            "tap to skip",
+            color = Color(0xFFE9DCC2),
+            fontFamily = skin.displayItalic,
+            fontSize = 14.sp,
+            letterSpacing = 1.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 56.dp)
+                .graphicsLayer { alpha = hintA },
+        )
+    }
     }
 }
 

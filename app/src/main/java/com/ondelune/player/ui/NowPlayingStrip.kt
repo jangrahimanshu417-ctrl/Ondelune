@@ -84,6 +84,7 @@ fun NowPlayingStrip(
     artistSize: TextUnit = 19.sp,
     showHairline: Boolean = true,
     backing: Boolean = true, // 2.0.1: the unfolded panel shows no dark box behind the revealed details
+    scrubbable: Boolean = true, // 2.0.2: the unfolded panel seeks only on the thin seam line, never here
     onFormat: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -138,7 +139,7 @@ fun NowPlayingStrip(
                             if (!ch.pressed) break
                             val moved = abs(ch.position.x - down.position.x)
                             if (moved > viewConfiguration.touchSlop / 2f) holdJob?.cancel()
-                            if (!scrubbing && reveal.value > 0.35f && moved > viewConfiguration.touchSlop / 2f) {
+                            if (scrubbable && !scrubbing && reveal.value > 0.35f && moved > viewConfiguration.touchSlop / 2f) {
                                 scrubbing = true
                                 view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                             }

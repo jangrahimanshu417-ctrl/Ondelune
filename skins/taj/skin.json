@@ -1,7 +1,7 @@
 {
   "id": "taj",
   "name": "Taj",
-  "version": 13,
+  "version": 14,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -54,8 +54,8 @@
       "y": 0.5396
     },
     "lamp": {
-      "x": 0.184,
-      "y": 0.2949,
+      "x": 0.1868,
+      "y": 0.2881,
       "r": 0.06
     },
     "plinthFrontY": 0.6333,
@@ -92,8 +92,8 @@
     "ambient": [
       {
         "type": "flicker",
-        "x": 0.185,
-        "y": 0.27,
+        "x": 0.1868,
+        "y": 0.2881,
         "r": 0.06,
         "color": "#FFC870",
         "amount": 0.7
@@ -115,8 +115,8 @@
       },
       {
         "type": "stars",
-        "x": 0.184,
-        "y": 0.2949,
+        "x": 0.1868,
+        "y": 0.2881,
         "r": 0.054,
         "count": 18,
         "color": "#FFD27A",
@@ -147,8 +147,8 @@
       "y": 0.618
     },
     "lamp": {
-      "x": 0.184,
-      "y": 0.26,
+      "x": 0.1868,
+      "y": 0.25,
       "r": 0.06
     },
     "plinthFrontY": 0.755,
@@ -185,8 +185,8 @@
     "ambient": [
       {
         "type": "flicker",
-        "x": 0.185,
-        "y": 0.2235,
+        "x": 0.1868,
+        "y": 0.25,
         "r": 0.06,
         "color": "#FFC870",
         "amount": 0.7
