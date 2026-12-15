@@ -356,6 +356,7 @@ fun RoomScreen(
                 state,
                 Modifier.fillMaxSize(),
                 lineFromTop = with(density) { above.toDp() },
+                rest = 0.42f, // 2.0.1: a clearer thin line on the unfolded seam
             ) { up, startY ->
                 // Vertical swipes keep working here: up opens the crate (deck and lower panel), down on the deck opens search.
                 if (up) {

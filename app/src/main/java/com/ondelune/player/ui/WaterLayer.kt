@@ -54,7 +54,11 @@ half4 main(float2 p) {
 
 /** Per deck: one shader per plate picture, and the water areas laid out for the current fit. */
 class WaterCache {
-    private class Entry(val shader: RuntimeShader, val bmpShader: BitmapShader, val paint: Paint)
+    private class Entry(val shader: RuntimeShader, val bmpShader: BitmapShader, val paint: Paint) {
+        var fit: PlateFit? = null
+        var bw = 0
+        var bh = 0
+    }
     private val entries = HashMap<android.graphics.Bitmap, Entry>()
     private val m = Matrix()
     private var fitKey: PlateFit? = null
@@ -115,6 +119,15 @@ class WaterCache {
         m.setScale(fit.dstW / bmp.width, fit.dstH / bmp.height)
         m.postTranslate(fit.ox, fit.oy)
         e.bmpShader.setLocalMatrix(m)
+        // v2.0.1 fix: RuntimeShader keeps the child shader as it was when it was set, so a new local matrix only
+        // takes effect once the child is set again. Without this the water sampled the picture at raw screen
+        // pixels (pieces of the deck, crate and rug showing up in the pool and windows on the unfolded screen).
+        if (e.fit !== fit || e.bw != bmp.width || e.bh != bmp.height) {
+            e.shader.setInputShader("image", e.bmpShader)
+            e.fit = fit
+            e.bw = bmp.width
+            e.bh = bmp.height
+        }
         val unit = fit.dstW / 1080f
         e.shader.setFloatUniform("t", time)
         e.shader.setFloatUniform("unit", max(unit, 0.05f))

@@ -216,7 +216,7 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                         else -> GoldButton(if (d?.error != null) "Try again" else "Download and use", filled = true) { choose(info) }
                     }
                     if (onboarding) {
-                        val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Marine Drive"
+                        val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Midnight"
                         GoldButton("Continue with $chosen") { onDone() }
                     } else {
                         GoldButton("Close") { onDone() }

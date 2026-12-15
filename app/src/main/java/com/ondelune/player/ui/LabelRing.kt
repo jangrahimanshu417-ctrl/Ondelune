@@ -14,7 +14,8 @@ import androidx.compose.ui.graphics.asImageBitmap
  * from the app's assets; a room without a ring (or a picture that cannot be read) keeps the plain label.
  */
 object LabelRings {
-    private val ROOMS = setOf("taj", "riviera", "midnight", "gramophone", "shanghai", "salon")
+    // 2.0.1: the user preferred the classic label, so no room draws a ring (the art stays for a later return).
+    private val ROOMS = emptySet<String>()
 
     @Volatile private var app: Context? = null
     private val cache = HashMap<String, ImageBitmap?>()

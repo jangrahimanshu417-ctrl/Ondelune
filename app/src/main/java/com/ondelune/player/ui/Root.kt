@@ -417,17 +417,11 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     ui.lightsDown = false
                     state.toast("Lights stay up while Android Auto is connected")
                 } else {
-                    // v2.0: the lamp steps the room through Day > Dusk > Night > Day (held, like Settings > Time of day;
-                    // "Clock" there gives the room back to the clock). A tap in the Suite just brings the lights up.
+                    // 2.0.1: back to the 1.0.x lamp. Lights on <-> Suite. In a Classic room that is the Suite lighting;
+                    // in a Signature room (Taj, Riviera) the Suite is the staged evening, one continuous
+                    // Day > Dusk > Night (see Evening), and a second tap brings the day back.
                     SoundFx.play(SoundFx.Kind.LAMP)
-                    if (ui.lampStep > 0) {
-                        ui.lampStep = 0
-                    } else {
-                        val next = DayLight.nextHeld()
-                        DayLight.nextFadeMs = LAMP_PHASE_FADE_MS
-                        runCatching { Prefs.dayLightLock = next }
-                        state.toast(DayLight.heldName(next))
-                    }
+                    ui.lampStep = if (ui.lampStep > 0) 0 else 1
                 }
             },
             onDoubleTap = {

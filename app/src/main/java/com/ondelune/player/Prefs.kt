@@ -28,7 +28,7 @@ object Prefs {
     const val DEFAULT_PORTRAIT = "close"
 
     /** Skins that no longer exist; a saved choice falls back to Midnight. */
-    val RETIRED_SKINS = setOf("walnut", "modern", "studio", "kissa", "study", "noir") // 2.0: last five hidden
+    val RETIRED_SKINS = setOf("walnut", "shanghai") // 2.0.1: the Classic rooms are back; The Bund is withdrawn
 
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
@@ -320,7 +320,14 @@ object Prefs {
 
     /** v2.0: a time of day held regardless of the clock: -1 = follow the clock, 1 = day, 2 = dusk, 4 = night. */
     var dayLightLock: Int
-        get() = sp.getInt("day_light_lock", -1).let { if (it == 1 || it == 2 || it == 4) it else -1 }
+        get() {
+            // 2.0.1: the 2.0 lamp held a time of day on every tap; give the room back to the clock once.
+            if (!sp.getBoolean("lamp_201_reset", false)) {
+                sp.edit().putBoolean("lamp_201_reset", true).putInt("day_light_lock", -1).apply()
+                return -1
+            }
+            return sp.getInt("day_light_lock", -1).let { if (it == 1 || it == 2 || it == 4) it else -1 }
+        }
         set(value) = putInt("day_light_lock", if (value == 1 || value == 2 || value == 4) value else -1)
 
     // ---------- end v0.7 (B) ----------

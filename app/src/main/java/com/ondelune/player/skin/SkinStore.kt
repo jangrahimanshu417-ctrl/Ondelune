@@ -60,19 +60,21 @@ object SkinStore {
     val RETIRED: Set<String> = setOf("walnut", "dj")
 
     /**
-     * 2.0: rooms taken out of the picker: never listed, offered or refreshed, their downloaded files are removed
+     * Rooms taken out of the picker: never listed, offered or refreshed, their downloaded files are removed
      * in [migrate], and a saved choice moves to Midnight (see Prefs). The repository keeps them.
+     * 2.0.1: every Classic room is back; only The Bund (2.0) is withdrawn.
      */
-    val HIDDEN: Set<String> = setOf("modern", "studio", "kissa", "study", "noir")
+    val HIDDEN: Set<String> = setOf("shanghai")
 
     /** 2.0: picker order (Signature first). Rooms not listed keep index order after these. */
-    private val ORDER: List<String> = listOf("taj", "riviera", "midnight", "gramophone", "shanghai", "salon")
+    private val ORDER: List<String> =
+        listOf("taj", "riviera", "midnight", "gramophone", "salon", "modern", "studio", "kissa", "study", "noir")
 
     private val builtInCatalog: List<SkinInfo> = listOf(
-        SkinInfo("midnight", "Marine Drive", "Mumbai's Queen's Necklace at night", listOf(Color(0xFF08122C), Color(0xFFC9A35B), Color(0xFFFFB35C))),
+        SkinInfo("midnight", "Midnight", "Glass, gold and navy velvet", listOf(Color(0xFF08122C), Color(0xFFC9A35B), Color(0xFFFFB35C))),
         SkinInfo("modern", "Modern Audiophile", "Acrylic, chrome and calm", listOf(Color(0xFF1B1D22), Color(0xFFC9CED6), Color(0xFF8FB8FF))),
         SkinInfo("studio", "Studio", "Brushed steel, faders and quiet focus", listOf(Color(0xFF0E0F11), Color(0xFFD9B27A), Color(0xFF8C9099))),
-        SkinInfo("gramophone", "Mayfair Fog", "A London library on a foggy afternoon", listOf(Color(0xFF26120A), Color(0xFFD9A84E), Color(0xFFFF9E4A))),
+        SkinInfo("gramophone", "Gramophone Salon", "Emerald velvet, a brass horn and lamplight", listOf(Color(0xFF26120A), Color(0xFFD9A84E), Color(0xFFFF9E4A))),
         SkinInfo("salon", "Salon Deco", "Ivory lacquer and gilded evenings", listOf(Color(0xFF0E0C0A), Color(0xFFC9A96A), Color(0xFFE6CC92))),
         SkinInfo("kissa", "Kissa", "A Tokyo listening bar after rain", listOf(Color(0xFF120C08), Color(0xFFC8894A), Color(0xFFE6AD6C))),
         SkinInfo("study", "The Study", "Leather, mahogany and a green lamp", listOf(Color(0xFF140A08), Color(0xFFC49A52), Color(0xFFE2BE7A))),
@@ -137,7 +139,7 @@ object SkinStore {
         }
         File(File(context.filesDir, "skins"), "dj.part").deleteRecursively()
         dir(context, "walnut").deleteRecursively()
-        // 2.0: the five hidden rooms give their space back (the repository keeps them).
+        // Hidden rooms give their space back (the repository keeps them). 2.0.1: only The Bund.
         for (id in HIDDEN) {
             dir(context, id).deleteRecursively()
             File(File(context.filesDir, "skins"), "$id.part").deleteRecursively()

@@ -1,7 +1,7 @@
 {
   "id": "gramophone",
-  "name": "Mayfair Fog",
-  "version": 16,
+  "name": "Gramophone Salon",
+  "version": 17,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -399,5 +399,5 @@
     },
     "ink": "#FFE3A0"
   },
-  "tagline": "A London library on a foggy evening"
+  "tagline": "Emerald velvet, a brass horn and lamplight"
 }

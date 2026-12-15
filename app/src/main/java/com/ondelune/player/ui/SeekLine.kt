@@ -52,6 +52,7 @@ fun SeekLine(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     lineFromTop: Dp? = null,
+    rest: Float = 0.22f, // 2.0.1: the line's strength at rest (the unfolded seam uses a clearer line)
     onVerticalSwipe: ((up: Boolean, startY: Float) -> Unit)? = null,
 ) {
     val skin = LocalSkin.current
@@ -137,8 +138,9 @@ fun SeekLine(
             val x0 = size.width * SEEK_INSET
             val x1 = size.width - x0
             val x = x0 + (x1 - x0) * frac
-            val stroke = 1f + (2.dp.toPx() - 1f) * a
-            drawLine(lineColor.copy(alpha = 0.22f + 0.78f * a), Offset(x0, y), Offset(x1, y), stroke, cap = StrokeCap.Round)
+            val restW = if (rest > 0.3f) 1.6f else 1f
+            val stroke = restW + (2.dp.toPx() - restW).coerceAtLeast(0f) * a
+            drawLine(lineColor.copy(alpha = rest + (1f - rest) * a), Offset(x0, y), Offset(x1, y), stroke, cap = StrokeCap.Round)
             if (a > 0.01f && x > x0) {
                 // A soft accent glow under the played part.
                 drawLine(accent.copy(alpha = 0.10f * a), Offset(x0, y), Offset(x, y), 10.dp.toPx(), cap = StrokeCap.Round)

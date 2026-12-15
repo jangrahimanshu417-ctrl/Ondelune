@@ -624,6 +624,7 @@ fun LowerPanel(
                 titleSize = 22.sp,
                 artistSize = 17.sp,
                 showHairline = false,
+                backing = false,
             ) { ui.outputOpen = true }
         }
         // v0.7 (B): Room follows the clock, a very light version on the panel.

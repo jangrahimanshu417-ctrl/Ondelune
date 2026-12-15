@@ -83,6 +83,7 @@ fun NowPlayingStrip(
     titleSize: TextUnit = 26.sp,
     artistSize: TextUnit = 19.sp,
     showHairline: Boolean = true,
+    backing: Boolean = true, // 2.0.1: the unfolded panel shows no dark box behind the revealed details
     onFormat: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -102,7 +103,7 @@ fun NowPlayingStrip(
         modifier.drawBehind {
             // A soft dark backing while the details are revealed over the sleeves.
             val a = reveal.value
-            if (a > 0.01f) {
+            if (backing && a > 0.01f) {
                 drawRoundRect(
                     Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.62f * a), Color.Black.copy(alpha = 0.38f * a))),
                     cornerRadius = CornerRadius(14.dp.toPx()),
