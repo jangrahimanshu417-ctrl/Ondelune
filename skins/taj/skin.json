@@ -1,7 +1,7 @@
 {
   "id": "taj",
   "name": "Taj",
-  "version": 16,
+  "version": 17,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -480,7 +480,7 @@
       "gallery": "Arcade Rail",
       "drawer": "Jewel Casket"
     },
-    "durationMs": 4600,
+    "durationMs": 9000,
     "dusk": {
       "unfolded": "dusk_unfolded.webp",
       "full": "dusk_full.webp",

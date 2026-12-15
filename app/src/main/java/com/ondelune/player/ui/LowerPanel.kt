@@ -578,7 +578,8 @@ fun LowerPanel(
                     onDrawBehind {
                         with(backdrop) { drawBackdrop(art) }
                         if (signature) {
-                            val na = Evening.panelAlpha(motion.night)
+                            // 2.0.3: the panel follows the room: the clock's night as well as the lamp's evening.
+                            val na = max(Evening.panelAlpha(motion.night), DayLight.nightMix)
                             val ni = nightArtState.value
                             if (ni != null && na > 0.002f) {
                                 if (na >= 0.998f) {

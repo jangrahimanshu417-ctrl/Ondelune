@@ -52,6 +52,7 @@ import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 
 @Composable
 fun OndeluneApp(tabletop: Boolean, hingeFraction: Float) {
@@ -308,20 +309,22 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val tileNight = rememberSkinImage(
         spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerNight["${lowerStyle}_tile"] else null, 768, 768,
     )
-    LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id) {
+    // 2.0.3: the night palette (light text) follows the room, so the clock's night counts as well as the lamp's.
+    val clockNightOn by remember { derivedStateOf { DayLight.nightMix >= 0.5f } }
+    LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id, clockNightOn) {
         if (spec.evening?.nightPalette == null) {
             Evening.nightPalette = false
             return@LaunchedEffect
         }
         var waited = 0
         while (waited < 20_000) {
-            val want = motion.night >= 0.5f
+            val want = max(motion.night, DayLight.nightMix) >= 0.5f
             if (Evening.nightPalette != want) Evening.nightPalette = want
             if (motion.night == motion.nightTarget) break
             delay(60)
             waited += 60
         }
-        Evening.nightPalette = motion.nightTarget >= 0.5f
+        Evening.nightPalette = motion.nightTarget >= 0.5f || DayLight.nightMix >= 0.5f
     }
     val vinyl by produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.IO) { SkinStore.vinyl(context, 1024) }
@@ -411,7 +414,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val lampActions = remember(state) {
         LampActions(
             onTap = {
-                view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                view.haptic(HapticFeedbackConstants.CONFIRM) // 2.0.3: a clear tick in every room
                 if (AudioBus.carConnected.value) {
                     // The phone stays plainly lit while Android Auto is connected.
                     ui.lightsDown = false
