@@ -1,7 +1,7 @@
 {
   "id": "taj",
   "name": "Taj",
-  "version": 17,
+  "version": 18,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -47,7 +47,7 @@
     },
     "armBase": {
       "x": 0.6304,
-      "y": 0.5889
+      "y": 0.5518
     },
     "armTop": {
       "x": 0.6304,
@@ -122,7 +122,9 @@
         "color": "#FFD27A",
         "amount": 0.6
       }
-    ]
+    ],
+    "armFront": true,
+    "armTrim": 0.2
   },
   "flex": {
     "plate": "flex.webp",
@@ -140,7 +142,7 @@
     },
     "armBase": {
       "x": 0.6304,
-      "y": 0.69
+      "y": 0.6357
     },
     "armTop": {
       "x": 0.6304,
@@ -206,7 +208,9 @@
         "amp": 2.0,
         "amount": 0.8
       }
-    ]
+    ],
+    "armFront": true,
+    "armTrim": 0.2
   },
   "portrait": {
     "full": {
@@ -225,7 +229,7 @@
       },
       "armBase": {
         "x": 0.6907,
-        "y": 0.605
+        "y": 0.5827
       },
       "armTop": {
         "x": 0.6907,
@@ -299,7 +303,9 @@
           "color": "#FFD27A",
           "amount": 0.6
         }
-      ]
+      ],
+      "armFront": true,
+      "armTrim": 0.2
     },
     "close": {
       "plate": "portrait_close.webp",
@@ -317,7 +323,7 @@
       },
       "armBase": {
         "x": 0.743,
-        "y": 0.605
+        "y": 0.4506
       },
       "armTop": {
         "x": 0.743,
@@ -357,7 +363,9 @@
         "px": 0.2211,
         "py": 0.7503,
         "pr": 0.0052
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "table": {
       "plate": "portrait_table.webp",

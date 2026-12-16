@@ -136,7 +136,8 @@ fun DrawScope.drawPhotoArm(geo: RoomGeo, pos: Float, lift: Float, design: ArmDes
     val ndx = -udy
     val ndy = udx
     val along = ld / ls
-    val across = hypot(sRef.x - p0.x, sRef.y - p0.y) / ls
+    // 2.0.3: a room whose arm plays the near half is sized to the arm's longest look (it only ever foreshortens).
+    val across = if (geo.spec.armFront) geo.armReach / ls else hypot(sRef.x - p0.x, sRef.y - p0.y) / ls
     // M = [ud*along, nd*across] * [us; ns]
     val m00 = udx * along * usx + ndx * across * nsx
     val m01 = udx * along * usy + ndx * across * nsy

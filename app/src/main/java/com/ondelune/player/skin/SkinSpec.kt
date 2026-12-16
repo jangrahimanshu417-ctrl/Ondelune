@@ -107,6 +107,10 @@ data class UnfoldedSpec(
     val etch: EtchSpec? = null,
     /** v2.0: the picture's gentle movements (water, fog, city lights, flames). */
     val ambient: List<AmbientFx> = emptyList(),
+    /** 2.0.3: the arm plays across the half of the record facing the camera (low views), not the far half. */
+    val armFront: Boolean = false,
+    /** 2.0.3: how much shorter than the pivot-to-spindle distance the arm is (record radii); 0 = the usual 3%. */
+    val armTrim: Float = 0f,
 )
 
 /** The album sleeve of the "table" view: centre ([cx] of the width, [cy] of the height), side ([size] of the width), turn. */
@@ -133,6 +137,8 @@ data class HeroSpec(
     val etch: EtchSpec? = null, // v1.0.12
     val ambient: List<AmbientFx> = emptyList(), // v2.0
     val topDown: Boolean = false,
+    val armFront: Boolean = false, // 2.0.3
+    val armTrim: Float = 0f, // 2.0.3
     val plinthFrontY: Float = 0.6f,
     val tabletopTopY: Float = 0.4f,
 ) {
@@ -141,6 +147,7 @@ data class HeroSpec(
         plate = plate ?: "", imageW = imageW, imageH = imageH, platter = platter, spindle = spindle,
         armBase = armBase, armTop = armTop, lamp = lamp, plinthFrontY = plinthFrontY, tabletopTopY = tabletopTopY,
         recordBox = recordBox, volume = volume, jewel = jewel, etch = etch, ambient = ambient,
+        armFront = armFront, armTrim = armTrim,
     )
 }
 
@@ -487,6 +494,8 @@ data class SkinSpec(
                     jewel = jewel(u.optJSONObject("jewel")),
                     etch = etch(u.optJSONObject("etch")),
                     ambient = ambient(u.optJSONArray("ambient")),
+                    armFront = u.optBoolean("armFront", fu.armFront),
+                    armTrim = f(u, "armTrim", fu.armTrim).coerceIn(0f, 0.35f),
                 )
             }
             val unfolded = unfoldedOf(o.optJSONObject("unfolded"), fb.unfolded)
@@ -863,6 +872,8 @@ data class SkinSpec(
                 etch = etch(o.optJSONObject("etch")),
                 ambient = ambient(o.optJSONArray("ambient")),
                 topDown = topDown,
+                armFront = o.optBoolean("armFront", false),
+                armTrim = f(o, "armTrim", 0f).coerceIn(0f, 0.35f),
                 plinthFrontY = f(o, "plinthFrontY", (platter.cy + platter.ry * 1.5f).coerceIn(0.2f, 0.98f)),
                 tabletopTopY = f(o, "tabletopTopY", if (topDown) 0f else (platter.cy - platter.ry * 1.8f).coerceIn(0.05f, 0.9f)),
             )

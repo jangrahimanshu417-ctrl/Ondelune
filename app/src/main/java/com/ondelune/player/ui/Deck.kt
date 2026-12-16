@@ -420,9 +420,10 @@ class ArmSolver(
     val py: Float,
     recordR: Float,
     preferBack: Boolean,
+    trim: Float = 0f, // 2.0.3: a shorter arm (record radii); it must still reach the last groove
 ) {
     val d = hypot(px, py)
-    val length = d * 0.97f
+    val length = if (trim > 0f) max(d - trim, d - recordR * 0.38f) else d * 0.97f
     private val phi = atan2(py, px)
     private val sign: Float
     val rest: Float
@@ -465,7 +466,8 @@ class RoomGeo(val spec: UnfoldedSpec, val fit: PlateFit) {
         (spec.armBase.x - spec.platter.cx) / spec.platter.rx,
         (spec.armBase.y - spec.platter.cy) / spec.platter.ry,
         0.96f,
-        preferBack = true,
+        preferBack = !spec.armFront, // 2.0.3: low views play across the near half, where the grooves are visible
+        trim = spec.armTrim,
     )
     val lamp: Offset? = spec.lamp?.let { fit.pt(it.x, it.y) }
     val lampR: Float = (spec.lamp?.r ?: 0.08f) * fit.dstW
@@ -486,6 +488,21 @@ class RoomGeo(val spec: UnfoldedSpec, val fit: PlateFit) {
     }
 
     fun project(x: Float, y: Float, h: Float): Offset = Offset(center.x + x * platRx, center.y + y * platRy - h)
+
+    /**
+     * 2.0.3: the longest the arm ever looks on screen (pivot top to stylus, from the rest to the last groove). A
+     * photographed arm is sized to this, so as it turns toward the camera it foreshortens like a real one instead
+     * of being stretched beyond its photograph.
+     */
+    val armReach: Float by lazy {
+        val p0 = project(arm.px, arm.py, armH)
+        var best = 1f
+        for (k in 0..16) {
+            val s = project(arm.stylus(arm.angleAt(-1f + k / 8f)).x, arm.stylus(arm.angleAt(-1f + k / 8f)).y, 0f)
+            best = max(best, hypot(s.x - p0.x, s.y - p0.y))
+        }
+        best
+    }
 
     /** Touch point to record-plane coordinates (unit = record radius). */
     fun toRecordPlane(p: Offset): Offset = Offset((p.x - center.x) / recRx, (p.y - center.y) / recRy)
