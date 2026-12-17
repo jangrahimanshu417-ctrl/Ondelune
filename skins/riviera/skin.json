@@ -1,7 +1,7 @@
 {
   "id": "riviera",
   "name": "Riviera",
-  "version": 13,
+  "version": 14,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -261,11 +261,11 @@
       },
       "armBase": {
         "x": 0.735,
-        "y": 0.4705
+        "y": 0.4431
       },
       "armTop": {
         "x": 0.735,
-        "y": 0.397
+        "y": 0.3974
       },
       "lamp": {
         "x": 0.12,
@@ -301,7 +301,9 @@
         "px": 0.4759,
         "py": 0.7459,
         "pr": 0.0098
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "table": {
       "plate": "portrait_table.webp",

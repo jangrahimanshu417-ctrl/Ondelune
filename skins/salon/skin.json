@@ -1,7 +1,7 @@
 {
   "id": "salon",
   "name": "Salon Deco",
-  "version": 12,
+  "version": 13,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -18,11 +18,11 @@
     },
     "armBase": {
       "x": 0.7448,
-      "y": 0.3604
+      "y": 0.3215
     },
     "armTop": {
       "x": 0.7448,
-      "y": 0.2919
+      "y": 0.2935
     },
     "lamp": {
       "x": 0.0622,
@@ -54,7 +54,9 @@
       "x": 0.125,
       "y": 0.5036,
       "h": 0.0192
-    }
+    },
+    "armFront": true,
+    "armTrim": 0.2
   },
   "lower": {
     "shelf": {
@@ -127,11 +129,11 @@
       },
       "armBase": {
         "x": 0.788,
-        "y": 0.4904
+        "y": 0.4286
       },
       "armTop": {
         "x": 0.788,
-        "y": 0.4051
+        "y": 0.4103
       },
       "lamp": {
         "x": 0.1352,
@@ -161,7 +163,9 @@
         "x": 0.1349,
         "y": 0.6324,
         "h": 0.0128
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "close": {
       "plate": "portrait_close.webp",
@@ -179,11 +183,11 @@
       },
       "armBase": {
         "x": 0.713,
-        "y": 0.4808
+        "y": 0.421
       },
       "armTop": {
         "x": 0.713,
-        "y": 0.3718
+        "y": 0.3833
       },
       "lamp": {
         "x": 0.0602,
@@ -213,7 +217,9 @@
         "x": 0.4312,
         "y": 0.8093,
         "h": 0.0264
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "table": {
       "plate": "portrait_table.webp",
@@ -290,11 +296,11 @@
       },
       "armBase": {
         "x": 0.876,
-        "y": 0.537
+        "y": 0.4723
       },
       "armTop": {
         "x": 0.876,
-        "y": 0.446
+        "y": 0.4519
       },
       "lamp": {
         "x": 0.146,
@@ -325,7 +331,9 @@
         "y": 0.65,
         "h": 0.011,
         "skew": 0.09
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     }
   },
   "night": {

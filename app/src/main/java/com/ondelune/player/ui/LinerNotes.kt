@@ -40,14 +40,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
@@ -187,6 +193,12 @@ private fun RainOverlay(on: Boolean) {
 @Composable
 internal fun AwardOverlay(award: EggAward) {
     val skin = LocalSkin.current
+    // 2.0.6: the midnight moon is a photographed crescent (assets/egg_moon.webp, its disc 0.894 of the picture's
+    // half-width), not a drawn disc with a dark disc over it.
+    val ctx = LocalContext.current
+    val moonPic: ImageBitmap? = remember {
+        runCatching { ctx.assets.open("egg_moon.webp").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+    }
     val fade = remember(award) { Animatable(0f) }
     val rise = remember(award) { Animatable(0f) }
     LaunchedEffect(award) {
@@ -209,12 +221,25 @@ internal fun AwardOverlay(award: EggAward) {
                     val r = size.minDimension * 0.06f
                     val c = Offset(size.width * 0.78f, size.height * (0.32f - 0.14f * rise.value))
                     drawCircle(
-                        Brush.radialGradient(listOf(EGG_GOLD_BRIGHT.copy(alpha = 0.22f), Color.Transparent), c, r * 3.2f),
-                        r * 3.2f,
+                        Brush.radialGradient(listOf(EGG_GOLD_BRIGHT.copy(alpha = if (moonPic != null) 0.12f else 0.22f), Color.Transparent), c, r * 2.6f),
+                        r * 2.6f,
                         c,
                     )
-                    drawCircle(Color(0xFFF1E6C8), r, c)
-                    drawCircle(Color(0xFF0E0F14), r * 0.92f, c + Offset(r * 0.45f, -r * 0.18f))
+                    val pic = moonPic
+                    if (pic != null) {
+                        val half = r * 1.15f / 0.894f
+                        drawImage(
+                            pic,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(pic.width, pic.height),
+                            dstOffset = IntOffset((c.x - half).toInt(), (c.y - half).toInt()),
+                            dstSize = IntSize((half * 2f).toInt(), (half * 2f).toInt()),
+                            filterQuality = FilterQuality.High,
+                        )
+                    } else {
+                        drawCircle(Color(0xFFF1E6C8), r, c)
+                        drawCircle(Color(0xFF0E0F14), r * 0.92f, c + Offset(r * 0.45f, -r * 0.18f))
+                    }
                 }
                 Box(
                     Modifier

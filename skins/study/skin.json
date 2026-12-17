@@ -2,7 +2,7 @@
   "id": "study",
   "name": "Library at Midnight",
   "tagline": "Ebony, navy velvet and a green lamp",
-  "version": 14,
+  "version": 15,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -19,11 +19,11 @@
     },
     "armBase": {
       "x": 0.7444,
-      "y": 0.3676
+      "y": 0.3196
     },
     "armTop": {
       "x": 0.7444,
-      "y": 0.2911
+      "y": 0.2919
     },
     "lamp": {
       "x": 0.0638,
@@ -60,7 +60,9 @@
       "px": 0.2409,
       "py": 0.5061,
       "pr": 0.0028
-    }
+    },
+    "armFront": true,
+    "armTrim": 0.2
   },
   "lower": {
     "shelf": {
@@ -132,11 +134,11 @@
       },
       "armBase": {
         "x": 0.8,
-        "y": 0.465
+        "y": 0.4038
       },
       "armTop": {
         "x": 0.8,
-        "y": 0.385
+        "y": 0.3859
       },
       "lamp": {
         "x": 0.14,
@@ -171,7 +173,9 @@
         "px": 0.2535,
         "py": 0.6081,
         "pr": 0.0049
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "close": {
       "plate": "portrait_close.webp",
@@ -189,11 +193,11 @@
       },
       "armBase": {
         "x": 0.695,
-        "y": 0.452
+        "y": 0.3886
       },
       "armTop": {
         "x": 0.695,
-        "y": 0.345
+        "y": 0.35
       },
       "lamp": {
         "x": 0.07,
@@ -228,7 +232,9 @@
         "px": 0.2191,
         "py": 0.8239,
         "pr": 0.0055
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "table": {
       "plate": "portrait_table.webp",
@@ -309,11 +315,11 @@
       },
       "armBase": {
         "x": 0.867,
-        "y": 0.521
+        "y": 0.4489
       },
       "armTop": {
         "x": 0.867,
-        "y": 0.43
+        "y": 0.4295
       },
       "lamp": {
         "x": 0.14,
@@ -348,7 +354,9 @@
         "px": 0.1644,
         "py": 0.6511,
         "pr": 0.0059
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     }
   },
   "night": {

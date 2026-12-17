@@ -1,7 +1,7 @@
 {
   "id": "midnight",
   "name": "Midnight",
-  "version": 11,
+  "version": 12,
   "unfolded": {
     "plate": "plate_unfolded.webp",
     "imageW": 1254,
@@ -18,11 +18,11 @@
     },
     "armBase": {
       "x": 0.8174,
-      "y": 0.3884
+      "y": 0.2703
     },
     "armTop": {
       "x": 0.815,
-      "y": 0.2249
+      "y": 0.2392
     },
     "lamp": {
       "x": 0.0367,
@@ -55,7 +55,9 @@
       "y": 0.4817,
       "h": 0.0138,
       "ink": 0
-    }
+    },
+    "armFront": true,
+    "armTrim": 0.2
   },
   "lower": {
     "shelf": {
@@ -124,11 +126,11 @@
       },
       "armBase": {
         "x": 0.7917,
-        "y": 0.441
+        "y": 0.3974
       },
       "armTop": {
         "x": 0.7917,
-        "y": 0.3718
+        "y": 0.3795
       },
       "lamp": {
         "x": 0.1463,
@@ -160,7 +162,9 @@
         "h": 0.0106,
         "ink": 0,
         "panel": true
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "close": {
       "plate": "portrait_close.webp",
@@ -178,11 +182,11 @@
       },
       "armBase": {
         "x": 0.6963,
-        "y": 0.4423
+        "y": 0.3924
       },
       "armTop": {
         "x": 0.7093,
-        "y": 0.3462
+        "y": 0.3538
       },
       "lamp": {
         "x": 0.0648,
@@ -213,7 +217,9 @@
         "y": 0.7798,
         "h": 0.027,
         "ink": 0
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     },
     "table": {
       "plate": "portrait_table.webp",
@@ -291,11 +297,11 @@
       },
       "armBase": {
         "x": 0.887,
-        "y": 0.54
+        "y": 0.494
       },
       "armTop": {
         "x": 0.887,
-        "y": 0.469
+        "y": 0.4756
       },
       "lamp": {
         "x": 0.19,
@@ -328,7 +334,9 @@
         "skew": 0.1,
         "ink": 0,
         "panel": true
-      }
+      },
+      "armFront": true,
+      "armTrim": 0.2
     }
   },
   "night": {

@@ -52,10 +52,36 @@ object ArmSprites {
     private val S_GOLD = ArmDesign(
         ArmPicture("arms/arm_s_gold.webp", 872.6f, 304.4f, 26.8f, 621.8f),
         ArmPicture("arms/arm_s_gold_top.webp", 870.1f, 118.3f, 6.0f, 197.7f),
+        ArmSide(
+            ArmPicture("arms/arm_s_gold_side.webp", 870.1f, 118.3f, 6.0f, 197.7f),
+            -270.0f,
+            20.6862f,
+            floatArrayOf(
+                -13.6f, -13.6f, -13.6f, -13.6f, -13.8f, -13.1f, -11.7f, -10.1f, -7.9f, -3.4f,
+                1.3f, 3.6f, 7.5f, 9.5f, 10.0f, 8.3f, 5.6f, 4.7f, 1.2f, -2.4f,
+                -5.7f, -10.6f, -15.9f, -21.4f, -27.0f, -32.2f, -36.7f, -40.4f, -42.9f, -44.0f,
+                -43.8f, -42.2f, -39.2f, -35.0f, -29.6f, -23.1f, -15.8f, -8.0f, 0.1f, 8.2f,
+                15.8f, 22.3f, 28.1f, 33.2f, 37.4f, 40.8f, 43.4f, 42.5f, 43.4f, 43.8f,
+                43.4f, 41.5f, 36.2f, 30.8f, 24.1f, 16.4f,
+            ),
+        ),
     )
     private val S_BRASS = ArmDesign(
         ArmPicture("arms/arm_s_brass.webp", 872.6f, 304.4f, 26.8f, 621.8f),
         ArmPicture("arms/arm_s_brass_top.webp", 863.4f, 74.9f, 25.2f, 201.0f),
+        ArmSide(
+            ArmPicture("arms/arm_s_brass_side.webp", 863.4f, 74.9f, 25.2f, 201.0f),
+            -270.0f,
+            20.3206f,
+            floatArrayOf(
+                -28.3f, -28.3f, -28.3f, -28.3f, -27.4f, -25.7f, -24.3f, -21.2f, -15.1f, -9.0f,
+                -5.4f, -2.4f, -0.0f, 2.7f, 2.7f, 1.9f, 4.7f, 7.6f, 11.3f, 13.1f,
+                12.7f, 10.9f, 6.5f, 0.4f, -7.0f, -14.6f, -22.0f, -28.4f, -33.2f, -36.3f,
+                -37.2f, -36.0f, -32.6f, -27.3f, -20.4f, -12.2f, -3.4f, 5.7f, 14.6f, 22.9f,
+                30.6f, 37.4f, 43.1f, 48.4f, 53.1f, 57.7f, 60.1f, 62.3f, 65.2f, 67.0f,
+                67.4f, 65.6f, 63.2f, 60.0f, 55.3f, 50.8f,
+            ),
+        ),
     )
     private val J_GOLD = ArmDesign(
         ArmPicture("arms/arm_j_gold.webp", 790.0f, 372.7f, 47.0f, 572.3f),

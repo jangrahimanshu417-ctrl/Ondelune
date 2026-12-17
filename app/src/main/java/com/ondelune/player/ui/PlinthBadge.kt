@@ -176,12 +176,14 @@ fun etchLayout(
         start = jewelAt
         cap = (jewel?.r ?: 0.007f) * fit.dstW * 1.5f
     }
-    cap = cap.coerceIn(5.2f * density, 9.5f * density)
+    // 2.0.6: an engraving measured against its panel keeps its exact size.
+    val exact = spec?.exact == true
+    if (!exact) cap = cap.coerceIn(5.2f * density, 9.5f * density)
     val w = ETCH_WIDTH * cap
     val rot = spec?.rot ?: 0f
     val sk = spec?.skew ?: 0f
     // v1.0.18: the crescent is the logo's, as tall as the letters, one letter-gap after the word.
-    val pSize = (cap * 1.15f / 0.8f).coerceIn(3.5f * density, 20f * density)
+    val pSize = if (exact) cap * 1.15f / 0.8f else (cap * 1.15f / 0.8f).coerceIn(3.5f * density, 20f * density)
     val d = w + cap * 0.9f + pSize * 0.4f
     val c = cos(Math.toRadians(rot.toDouble())).toFloat()
     val s = sin(Math.toRadians(rot.toDouble())).toFloat()

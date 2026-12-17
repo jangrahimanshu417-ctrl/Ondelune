@@ -36,6 +36,11 @@ data class EtchSpec(
     val px: Float = -1f,
     val py: Float = -1f,
     val pr: Float = 0f,
+    /**
+     * 2.0.6: the skin measured this engraving against its panel ([x] its left inset, [y] the panel's middle, [h] a set
+     * share of the panel's height), so it is drawn at exactly [h], without the usual size limits.
+     */
+    val exact: Boolean = false,
 )
 
 /**
@@ -801,6 +806,7 @@ data class SkinSpec(
                 f(o, "px", -1f).coerceIn(-1f, 1f),
                 f(o, "py", -1f).coerceIn(-1f, 1f),
                 f(o, "pr", 0f).coerceIn(0f, 0.05f),
+                o.optBoolean("exact", false),
             )
         }
 
