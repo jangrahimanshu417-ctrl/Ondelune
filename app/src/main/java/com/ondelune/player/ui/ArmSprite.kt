@@ -22,8 +22,25 @@ import kotlin.math.sin
  */
 class ArmPicture(val asset: String, val bx: Float, val by: Float, val tx: Float, val ty: Float)
 
-/** v2.0: an arm design in one metal: a low front view (rooms seen across the table) and a view from above (tabletop). */
-class ArmDesign(val front: ArmPicture, val top: ArmPicture)
+/**
+ * 2.0.5: a side view of an arm laid out straight, drawn as a ribbon that follows the arm's path in the record's
+ * plane. [line] is the tube's centre across the picture (picture pixels, positive toward the picture's +normal)
+ * sampled every [lineStep] pixels along the pivot-to-stylus axis, starting [lineStart] pixels from the pivot.
+ */
+class ArmSide(val pic: ArmPicture, val lineStart: Float, val lineStep: Float, val line: FloatArray) {
+    fun centre(u: Float): Float {
+        val f = ((u - lineStart) / lineStep).coerceIn(0f, (line.size - 1).toFloat())
+        val i = f.toInt().coerceAtMost(line.size - 2)
+        val t = f - i
+        return line[i] + (line[i + 1] - line[i]) * t
+    }
+}
+
+/**
+ * v2.0: an arm design in one metal: a low front view (rooms seen across the table) and a view from above
+ * (tabletop). 2.0.5: [side], when present, is used by rooms that play across the near half (armFront).
+ */
+class ArmDesign(val front: ArmPicture, val top: ArmPicture, val side: ArmSide? = null)
 
 /**
  * v2.0 photographed arms. Signature rooms (with an evening) get the Jeweller's J-arm in gold; Classic rooms the
@@ -43,6 +60,19 @@ object ArmSprites {
     private val J_GOLD = ArmDesign(
         ArmPicture("arms/arm_j_gold.webp", 790.0f, 372.7f, 47.0f, 572.3f),
         ArmPicture("arms/arm_j_gold_top.webp", 837.0f, 87.2f, 26.6f, 151.4f),
+        ArmSide(
+            ArmPicture("arms/arm_j_gold_side.webp", 837.0f, 87.2f, 26.6f, 151.4f),
+            -270.0f,
+            19.6898f,
+            floatArrayOf(
+        -8.1f, -8.1f, -8.1f, -8.1f, -7.7f, -6.8f, -5.8f, -5.0f, -3.0f, -1.0f,
+        3.3f, 5.5f, 7.2f, 9.6f, 11.7f, 13.2f, 14.4f, 14.5f, 16.3f, 17.6f,
+        18.5f, 18.4f, 17.1f, 15.0f, 12.1f, 8.8f, 5.4f, 2.2f, -0.4f, -2.0f,
+        -2.5f, -1.8f, 0.0f, 2.9f, 6.5f, 10.6f, 14.9f, 19.2f, 23.6f, 27.5f,
+        30.9f, 33.9f, 37.0f, 40.1f, 42.9f, 44.8f, 46.6f, 49.9f, 52.9f, 53.3f,
+        53.1f, 53.0f, 54.0f, 54.5f, 52.4f, 52.9f,
+            ),
+        ),
     )
 
     @Volatile private var app: Context? = null
@@ -97,7 +127,15 @@ class ArmSpritePaints {
     val vals = FloatArray(9)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
+
+    /** 2.0.5: the ribbon arm's mesh (see [drawSideArm]). */
+    val mesh = FloatArray((SIDE_MESH_W + 1) * (SIDE_MESH_H + 1) * 2)
+    val tmp = FloatArray(2)
 }
+
+const val SIDE_MESH_W = 64
+const val SIDE_MESH_H = 8
+private const val SIDE_THICK = 0.85f
 
 /**
  * v2.0: draws a photographed arm on the deck: its pivot foot on the arm tower's top, its stylus on the groove at
@@ -106,6 +144,8 @@ class ArmSpritePaints {
  * the picture is not available, so the caller draws the code arm instead.
  */
 fun DrawScope.drawPhotoArm(geo: RoomGeo, pos: Float, lift: Float, design: ArmDesign, sp: ArmSpritePaints, swayX: Float = 0f): Boolean {
+    val side = design.side
+    if (geo.spec.armFront && side != null && drawSideArm(geo, pos, lift, side, sp, swayX)) return true
     val topDown = geo.platRy / max(geo.platRx, 1f) > 0.5f
     val pic = if (topDown) design.top else design.front
     val bmp = ArmSprites.bitmap(pic) ?: return false
@@ -161,6 +201,109 @@ fun DrawScope.drawPhotoArm(geo: RoomGeo, pos: Float, lift: Float, design: ArmDes
             nc.drawBitmap(sb, sp.ms, sp.shadowPaint)
         }
         nc.drawBitmap(bmp, sp.m, sp.paint)
+    }
+    return true
+}
+
+/**
+ * 2.0.5: draws the arm like a real one turning in 3D. The tube's centre line is laid in the record's plane, turned
+ * to the arm's angle and seen through the room's perspective, so it foreshortens and its bends flatten as a real arm's
+ * do; the tube keeps its true thickness across the line of sight, as a round tube does. The pivot stays on the
+ * tower's top and the stylus on the groove. Returns false when the picture is not available.
+ */
+fun DrawScope.drawSideArm(geo: RoomGeo, pos: Float, lift: Float, side: ArmSide, sp: ArmSpritePaints, swayX: Float): Boolean {
+    val pic = side.pic
+    val bmp = ArmSprites.bitmap(pic) ?: return false
+    val solver = geo.arm
+    val a = solver.angleAt(pos)
+    val px = solver.px
+    val py = solver.py
+    val len = solver.length
+    var usx = pic.tx - pic.bx
+    var usy = pic.ty - pic.by
+    val ls = hypot(usx, usy).coerceAtLeast(1f)
+    usx /= ls
+    usy /= ls
+    val nsx = -usy
+    val nsy = usx
+    val k = len / ls // record radii per picture pixel
+    val dx = cos(a)
+    val dy = sin(a)
+    val nx = -dy
+    val ny = dx
+    val armH = geo.armH
+    val liftH = lift * armH * 0.24f
+    val kx = k * geo.platRx * SIDE_THICK // screen pixels per picture pixel across the tube
+    // The centre line at u (picture pixels from the pivot along the arm), on screen.
+    fun cx(u: Float): Float = geo.center.x + (px + k * (u * dx + side.centre(u) * nx)) * geo.platRx
+    fun cy(u: Float): Float {
+        val t = (u / ls).coerceIn(0f, 1f)
+        return geo.center.y + (py + k * (u * dy + side.centre(u) * ny)) * geo.platRy - (armH + (liftH - armH) * t)
+    }
+    // A picture point (u along the arm, w across it) on screen, before pinning: its spot on the centre line, moved
+    // across the tube's on-screen direction by its true-scale distance from the centre.
+    val tmp = sp.tmp
+    fun ribbon(u: Float, w: Float) {
+        val tx = cx(u + 4f) - cx(u - 4f)
+        val ty = cy(u + 4f) - cy(u - 4f)
+        val tl = hypot(tx, ty).coerceAtLeast(0.001f)
+        val off = (w - side.centre(u)) * kx
+        tmp[0] = cx(u) - ty / tl * off
+        tmp[1] = cy(u) + tx / tl * off
+    }
+    // Pins: the pivot must sit on the tower's top and the stylus on the groove; the difference is shared out
+    // along the arm.
+    val p0 = geo.project(px, py, armH)
+    val st = geo.project(px + len * dx, py + len * dy, liftH)
+    ribbon(0f, 0f)
+    val ox0 = p0.x - tmp[0]
+    val oy0 = p0.y - tmp[1]
+    ribbon(ls, 0f)
+    val oxt = st.x - tmp[0]
+    val oyt = st.y - tmp[1]
+    val v = sp.mesh
+    var idx = 0
+    for (j in 0..SIDE_MESH_H) {
+        val qy = bmp.height * j / SIDE_MESH_H.toFloat()
+        for (i in 0..SIDE_MESH_W) {
+            val qx = bmp.width * i / SIDE_MESH_W.toFloat()
+            val u = (qx - pic.bx) * usx + (qy - pic.by) * usy
+            val w = (qx - pic.bx) * nsx + (qy - pic.by) * nsy
+            ribbon(u, w)
+            val f = (u / ls).coerceIn(0f, 1f)
+            v[idx] = tmp[0] + ox0 * (1f - f) + oxt * f + swayX
+            v[idx + 1] = tmp[1] + oy0 * (1f - f) + oyt * f
+            idx += 2
+        }
+    }
+    // The shadow: the arm's soft shadow on the record, placed along the pivot-to-stylus line.
+    var udx = st.x - p0.x
+    var udy = st.y - p0.y
+    val ld = hypot(udx, udy).coerceAtLeast(1f)
+    udx /= ld
+    udy /= ld
+    val ndx = -udy
+    val ndy = udx
+    val along = ld / ls
+    val m00 = udx * along * usx + ndx * kx * nsx
+    val m01 = udx * along * usy + ndx * kx * nsy
+    val m10 = udy * along * usx + ndy * kx * nsx
+    val m11 = udy * along * usy + ndy * kx * nsy
+    val vals = sp.vals
+    vals[0] = m00; vals[1] = m01; vals[2] = p0.x + swayX - (m00 * pic.bx + m01 * pic.by)
+    vals[3] = m10; vals[4] = m11; vals[5] = p0.y - (m10 * pic.bx + m11 * pic.by)
+    vals[6] = 0f; vals[7] = 0f; vals[8] = 1f
+    sp.m.setValues(vals)
+    drawIntoCanvas { c ->
+        val nc = c.nativeCanvas
+        ArmSprites.shadow(pic)?.let { (sb, off) ->
+            sp.ms.set(sp.m)
+            sp.ms.preTranslate(off.x, off.y)
+            sp.ms.postTranslate(armH * 0.25f, armH * 0.55f * (1f - 0.4f * lift))
+            sp.shadowPaint.alpha = (255f * 0.26f * (1f - 0.6f * lift)).toInt().coerceIn(0, 255)
+            nc.drawBitmap(sb, sp.ms, sp.shadowPaint)
+        }
+        nc.drawBitmapMesh(bmp, SIDE_MESH_W, SIDE_MESH_H, v, 0, null, 0, sp.paint)
     }
     return true
 }
