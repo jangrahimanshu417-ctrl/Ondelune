@@ -1,7 +1,7 @@
 {
  "id": "taj",
  "name": "Taj",
- "version": 20,
+ "version": 21,
  "tagline": "Lapis, marble and moonlight over the Yamuna",
  "palette": {
   "accent": "#B8862F",
@@ -456,8 +456,8 @@
   },
   "carousel": {
    "image": "lower_carousel.webp",
-   "baseY": 0.7328,
-   "arcRise": 0.025
+   "baseY": 0.7375,
+   "arcRise": 0.0312
   }
  },
  "night": {
