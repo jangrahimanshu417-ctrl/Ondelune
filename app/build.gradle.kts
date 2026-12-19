@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 49 // v2.3.0 (includes the held 2.2.0 work)
-        versionName = "2.3.0" // v2.3.0
+        versionCode = 50 // v2.3.1 (wide Recap pictures for the unfolded screen)
+        versionName = "2.3.1" // v2.3.1
 
         ndk {
             abiFilters += listOf("arm64-v8a")
