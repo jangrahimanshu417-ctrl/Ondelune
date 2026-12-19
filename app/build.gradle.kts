@@ -1,3 +1,9 @@
+import java.io.File as JFile
+import java.net.URI as JUri
+import java.net.URLConnection as JConn
+import java.io.InputStream as JIn
+import java.io.OutputStream as JOut
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -100,14 +106,14 @@ val ondeluneFonts = tasks.register("ondeluneFetchFonts") {
             "Caveat.ttf" to "caveat/Caveat%5Bwght%5D.ttf",
         )
         for ((name, rel) in wanted) {
-            val dest = java.io.File(fontDir, name)
+            val dest = JFile(fontDir, name)
             if (dest.length() > 10_000L) continue
             try {
-                val conn = java.net.URI(base + rel).toURL().openConnection()
+                val conn: JConn = JUri(base + rel).toURL().openConnection()
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 60_000
-                val part = java.io.File(fontDir, "$name.part")
-                conn.getInputStream().use { input -> part.outputStream().use { out -> input.copyTo(out) } }
+                val part: JFile = JFile(fontDir, "$name.part")
+                conn.getInputStream().use { input: JIn -> part.outputStream().use { out: JOut -> input.copyTo(out) } }
                 if (part.length() < 10_000L) {
                     part.delete()
                     logger.warn("Ondelune: font $name looked wrong and was skipped")
@@ -116,7 +122,7 @@ val ondeluneFonts = tasks.register("ondeluneFetchFonts") {
                     part.renameTo(dest)
                 }
             } catch (e: Exception) {
-                java.io.File(fontDir, "$name.part").delete()
+                JFile(fontDir, "$name.part").delete()
                 logger.warn("Ondelune: font $name not bundled (${e.message}); the app will fetch it at runtime")
             }
         }
