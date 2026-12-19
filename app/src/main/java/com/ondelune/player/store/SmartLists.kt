@@ -277,12 +277,15 @@ object SmartEngine {
                 rules.any { test(it, t) }
             }
         }
+        // v2.2.0 final: normalise each sort key once per track, not twice per comparison (10k-track libraries)
+        val sortKeys = HashMap<Long, String>()
+        fun sortKey(t: Track, raw: String): String = sortKeys.getOrPut(t.id) { normalize(raw) }
         val sorted = when (list.sort) {
             SmartSort.MOOD_FIT -> if (sortMood != null) matched.sortedByDescending { moodScore(it, sortMood) } else matched
             SmartSort.RANDOM -> matched.shuffled()
-            SmartSort.TITLE -> matched.sortedBy { normalize(it.title) }
-            SmartSort.ARTIST -> matched.sortedWith(compareBy({ normalize(it.artist) }, { it.album }, { it.trackNo }))
-            SmartSort.ALBUM -> matched.sortedWith(compareBy({ normalize(it.album) }, { it.trackNo }))
+            SmartSort.TITLE -> matched.sortedBy { sortKey(it, it.title) }
+            SmartSort.ARTIST -> matched.sortedWith(compareBy({ sortKey(it, it.artist) }, { it.album }, { it.trackNo }))
+            SmartSort.ALBUM -> matched.sortedWith(compareBy({ sortKey(it, it.album) }, { it.trackNo }))
             SmartSort.MOST_PLAYED -> matched.sortedByDescending { (stats[it.id]?.playCount ?: 0) * 10 + if (it.id in favourites) 5 else 0 }
             SmartSort.LEAST_PLAYED -> matched.sortedBy { stats[it.id]?.playCount ?: 0 }
             SmartSort.RECENTLY_PLAYED -> matched.sortedByDescending { stats[it.id]?.lastPlayed ?: 0L }

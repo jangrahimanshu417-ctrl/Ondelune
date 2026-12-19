@@ -23,6 +23,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -409,6 +411,7 @@ private fun CertificateCard(content: CertificateContent) {
                 contentDescription = "Certificate of Pressing: ${content.result}",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
+                    .weight(1f, fill = false) // v2.2.0 final2: the card yields height to the buttons (landscape cover/unfolded pushed Close off screen)
                     .widthIn(max = 560.dp)
                     .heightIn(max = (config.screenHeightDp * 0.78f).dp)
                     .shadow(22.dp, RoundedCornerShape(3.dp)),
@@ -417,7 +420,7 @@ private fun CertificateCard(content: CertificateContent) {
             Canvas(Modifier.size(64.dp)) { drawProgressRing(0.25f, skin.accentBright, skin.accent.copy(alpha = 0.18f), 2.dp.toPx()) }
         }
         Spacer(Modifier.padding(top = 14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) { // v2.2.0 final2: at font 1.3 the cover screen squeezed Close
             GoldButton("Share", enabled = bmp != null) {
                 val b = bitmap ?: return@GoldButton
                 scope.launch {

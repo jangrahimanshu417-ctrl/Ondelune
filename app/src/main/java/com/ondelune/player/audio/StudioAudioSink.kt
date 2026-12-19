@@ -117,6 +117,7 @@ class StudioAudioSink private constructor(inner: AudioSink) : ForwardingAudioSin
     private val eq = EqCore()
     private val ramp = GainRamp()
     private val limiter = SafetyLimiter()
+    private val fadeIn = SeekFadeIn() // v2.3.0 R6: 10 ms fade-in after a flush (seek or manual track change)
     private var frame = FloatArray(8)
 
     private var inBuf: ByteBuffer = ByteBuffer.allocateDirect(4).order(ByteOrder.LITTLE_ENDIAN)
@@ -245,6 +246,7 @@ class StudioAudioSink private constructor(inner: AudioSink) : ForwardingAudioSin
             limiter.configure(outRate)
             limiter.reset()
             ramp.configure(outRate)
+            fadeIn.configure(outRate) // v2.3.0 R6
         }
 
         val outFormat = Format.Builder()
@@ -483,6 +485,7 @@ class StudioAudioSink private constructor(inner: AudioSink) : ForwardingAudioSin
         val eqOn = eq.begin()
         val target = StudioControl.targetGain.coerceIn(0f, 1f)
         val gainOn = !ramp.isUnity(target)
+        val fadeOn = fadeIn.active // v2.3.0 R6
         val fb = stagingFloats
         val fr = frame
         for (f in 0 until n) {
@@ -493,8 +496,13 @@ class StudioAudioSink private constructor(inner: AudioSink) : ForwardingAudioSin
                 val g = ramp.next(target)
                 if (g != 1f) for (k in 0 until ch) fr[k] *= g
             }
+            if (fadeOn) {
+                // v2.3.0 R6: the 10 ms seek fade-in; 1 once it has run.
+                val s = fadeIn.next()
+                if (s != 1f) for (k in 0 until ch) fr[k] *= s
+            }
             val limited = limiter.apply(fr, ch)
-            if (eqOn || gainOn || limited) for (k in 0 until ch) fb.put(b + k, fr[k])
+            if (eqOn || gainOn || fadeOn || limited) for (k in 0 until ch) fb.put(b + k, fr[k])
         }
     }
 
@@ -589,6 +597,7 @@ class StudioAudioSink private constructor(inner: AudioSink) : ForwardingAudioSin
         if (!freshConfig) trimStartLeft = 0
         eq.reset()
         limiter.reset()
+        fadeIn.arm() // v2.3.0 R6
         tailDone = false
         eosDone = false
         StudioControl.leadMs = 0L

@@ -47,6 +47,19 @@ object CarArt {
 
     fun album(albumId: Long): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("album").appendPath(albumId.toString()).build()
 
+    /**
+     * v2.2.0: the playing song's artwork for the lock screen and the Now Bar: with "Lock-screen record" on, the album
+     * pressed as a record (the cover as its label). The path stays album/<id> (album keys and the widget read it);
+     * only a query asks the provider for the record look.
+     */
+    fun nowPlaying(albumId: Long): Uri {
+        val record = runCatching { Prefs.lockRecord }.getOrDefault(false)
+        return if (record) album(albumId).buildUpon().appendQueryParameter(LOOK, LOOK_RECORD).build() else album(albumId)
+    }
+
+    const val LOOK = "look"
+    const val LOOK_RECORD = "record"
+
     fun list(kind: String, id: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(kind).appendPath(id).build()
 
     /** v0.7: the home-screen widget's images (record frames, sleeve, background), in cache/[WIDGET_DIR]. */
@@ -197,7 +210,7 @@ object CarLibrary {
 
     private fun playlistItem(p: Playlist): MediaItem =
         folder("playlist:${p.id}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, extras(STYLE_PLAYABLE to LIST), playable = true,
-            subtitle = "${p.trackIds.size} songs", art = CarArt.list("playlist", p.id))
+            subtitle = countOf(p.trackIds.size, "song"), art = CarArt.list("playlist", p.id)) // v2.2.0 polish: "1 song", not "1 songs"
 
     private fun smartItem(s: SmartList): MediaItem =
         folder("smart:${s.id}", s.name.ifBlank { "Smart list" }, MediaMetadata.MEDIA_TYPE_PLAYLIST, extras(STYLE_PLAYABLE to LIST), playable = true,
@@ -206,6 +219,8 @@ object CarLibrary {
     private fun artistItem(name: String, albums: Int, art: Uri? = null): MediaItem =
         folder("artist:${Uri.encode(name)}", name, MediaMetadata.MEDIA_TYPE_ARTIST, extras(STYLE_BROWSABLE to GRID), playable = true,
             subtitle = if (albums == 1) "1 album" else "$albums albums", art = art)
+
+    private fun countOf(n: Int, one: String): String = if (n == 1) "1 $one" else "$n ${one}s"
 
     private fun artistArt(lib: Library, name: String): Uri? = lib.artistByName[name]?.albums?.firstOrNull()?.let { CarArt.album(it.id) }
 
@@ -219,9 +234,10 @@ object CarLibrary {
         val first = node.tracks.firstOrNull() ?: runCatching { folderTracks(node).firstOrNull() }.getOrNull()
         val subs = node.children.size
         val sub = when {
-            subs > 0 && node.tracks.isNotEmpty() -> "$subs folders · ${node.tracks.size} songs"
-            subs > 0 -> if (subs == 1) "1 folder" else "$subs folders"
-            else -> "${node.totalCount.coerceAtLeast(node.tracks.size)} songs"
+            // v2.2.0 polish: singular counts ("1 folder · 1 song") on the car's folder rows.
+            subs > 0 && node.tracks.isNotEmpty() -> countOf(subs, "folder") + " · " + countOf(node.tracks.size, "song")
+            subs > 0 -> countOf(subs, "folder")
+            else -> countOf(node.totalCount.coerceAtLeast(node.tracks.size), "song")
         }
         return folder(folderId(node.path), node.name.ifBlank { "Storage" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
             extras(STYLE_BROWSABLE to LIST, STYLE_PLAYABLE to LIST), playable = true, subtitle = sub,
@@ -476,11 +492,11 @@ object CarLibrary {
         val phMark = File(dir, "${kind}_$id.ph")
         synchronized(artLock) {
             val age = System.currentTimeMillis() - file.lastModified()
-            val fresh = file.exists() && (if (kind == "album") !phMark.exists() || age < 10L * 60_000L else age < 6L * 3_600_000L)
+            val fresh = file.exists() && (if (kind == "album" || kind == "record") !phMark.exists() || age < 10L * 60_000L else age < 6L * 3_600_000L)
             if (fresh) return file
             madePlaceholder = false
             val bmp = runCatching { makeArt(context, kind, id) }.getOrNull() ?: return if (file.exists()) file else null
-            if (kind == "album") {
+            if (kind == "album" || kind == "record") {
                 if (madePlaceholder) runCatching { phMark.createNewFile() } else phMark.delete()
             }
             val tmp = File(dir, "${kind}_$id.tmp")
@@ -503,6 +519,15 @@ object CarLibrary {
     private var madePlaceholder = false
 
     private fun makeArt(context: Context, kind: String, id: String): Bitmap? {
+        if (kind == "record") {
+            // v2.2.0: the album pressed as a record (the provider's "?look=record"); placeholder rules as for the album.
+            val cover = makeArt(context, "album", id) ?: return null
+            return try {
+                pressed(context, cover)
+            } finally {
+                if (!cover.isRecycled) cover.recycle()
+            }
+        }
         val lib = library(context)
         if (kind == "album") {
             val albumId = id.toLongOrNull() ?: return null
@@ -575,6 +600,84 @@ object CarLibrary {
         return out
     }
 
+    /**
+     * v2.2.0 Lock-screen record: [cover] as the label of a black vinyl record (the room's top-down record photo when
+     * available), over a softly blurred, darkened copy of the cover. Square, [ART_ALBUM] px.
+     */
+    private fun pressed(context: Context, cover: Bitmap): Bitmap {
+        val n = ART_ALBUM
+        val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val side = minOf(cover.width, cover.height).coerceAtLeast(1)
+        val sx = (cover.width - side) / 2
+        val sy = (cover.height - side) / 2
+        val src = Rect(sx, sy, sx + side, sy + side)
+        val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        // The backdrop: the cover blurred (down to 24 px and back) and darkened.
+        val tiny = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        Canvas(tiny).drawBitmap(cover, src, Rect(0, 0, 24, 24), smooth)
+        c.drawBitmap(tiny, null, Rect(0, 0, n, n), smooth)
+        tiny.recycle()
+        c.drawColor(android.graphics.Color.argb(150, 0, 0, 0))
+        val cx = n / 2f
+        val r = n * 0.46f
+        // A soft shadow under the record.
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
+        shadow.shader = android.graphics.RadialGradient(cx, cx + n * 0.012f, r * 1.06f, intArrayOf(0x99000000.toInt(), 0x00000000), floatArrayOf(0.9f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cx + n * 0.012f, r * 1.06f, shadow)
+        val vinyl = runCatching {
+            com.ondelune.player.skin.SkinStore.readCommon(context, "vinyl_topdown.png")?.let { b -> android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size) }
+        }.getOrNull()
+        if (vinyl != null) {
+            c.save()
+            val clip = android.graphics.Path()
+            clip.addCircle(cx, cx, r, android.graphics.Path.Direction.CW)
+            c.clipPath(clip)
+            c.drawBitmap(vinyl, null, android.graphics.RectF(cx - r, cx - r, cx + r, cx + r), smooth)
+            c.restore()
+            vinyl.recycle()
+        } else {
+            val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+            disc.shader = android.graphics.RadialGradient(cx, cx, r, intArrayOf(0xFF1C1C1F.toInt(), 0xFF0E0E10.toInt(), 0xFF060607.toInt()), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cx, r, disc)
+            val groove = Paint(Paint.ANTI_ALIAS_FLAG)
+            groove.style = Paint.Style.STROKE
+            groove.strokeWidth = 1.2f
+            groove.color = android.graphics.Color.argb(26, 255, 255, 255)
+            var gr = r * 0.48f
+            while (gr < r * 0.97f) { c.drawCircle(cx, cx, gr, groove); gr += r * 0.022f }
+        }
+        // A still light sheen across the grooves.
+        val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+        sheen.shader = android.graphics.SweepGradient(
+            cx, cx,
+            intArrayOf(0x00FFFFFF, 0x2EFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.04f, 0.09f, 0.5f, 0.54f, 0.59f, 1f),
+        )
+        c.drawCircle(cx, cx, r * 0.985f, sheen)
+        // The label: the cover, round, with a thin dark ring and the spindle hole.
+        val lr = r * 0.44f
+        c.save()
+        val lclip = android.graphics.Path()
+        lclip.addCircle(cx, cx, lr, android.graphics.Path.Direction.CW)
+        c.clipPath(lclip)
+        c.drawBitmap(cover, src, android.graphics.RectF(cx - lr, cx - lr, cx + lr, cx + lr), smooth)
+        c.restore()
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG)
+        ring.style = Paint.Style.STROKE
+        ring.strokeWidth = n * 0.004f
+        ring.color = android.graphics.Color.argb(150, 0, 0, 0)
+        c.drawCircle(cx, cx, lr, ring)
+        val hole = Paint(Paint.ANTI_ALIAS_FLAG)
+        hole.color = android.graphics.Color.rgb(12, 12, 14)
+        c.drawCircle(cx, cx, n * 0.012f, hole)
+        hole.style = Paint.Style.STROKE
+        hole.strokeWidth = n * 0.003f
+        hole.color = android.graphics.Color.argb(200, 0xC9, 0xA3, 0x5B)
+        c.drawCircle(cx, cx, n * 0.012f, hole)
+        return out
+    }
+
     /** No cover: a navy and gold record drawn in code. */
     private fun placeholder(seed: String): Bitmap {
         val out = Bitmap.createBitmap(ART, ART, Bitmap.Config.ARGB_8888)
@@ -634,7 +737,11 @@ class CarArtProvider : ContentProvider() {
             if (!f.isFile) throw FileNotFoundException(uri.toString())
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
         }
-        val file = CarLibrary.artFile(ctx, kind, id) ?: throw FileNotFoundException(uri.toString())
+        // v2.2.0: album/<id>?look=record is the Lock-screen record (cached separately as "record_<id>").
+        // Android Auto keeps the flat cover (its browse lists show covers too).
+        val car = runCatching { callingPackage }.getOrNull() == "com.google.android.projection.gearhead"
+        val look = if (!car && kind == "album" && runCatching { uri.getQueryParameter(CarArt.LOOK) }.getOrNull() == CarArt.LOOK_RECORD) "record" else kind
+        val file = CarLibrary.artFile(ctx, look, id) ?: throw FileNotFoundException(uri.toString())
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 }

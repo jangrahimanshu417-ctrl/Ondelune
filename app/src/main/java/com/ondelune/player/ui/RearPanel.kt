@@ -44,6 +44,7 @@ import com.ondelune.player.lyrics.LyricsRepo
 import com.ondelune.player.mood.MoodScheduler
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -204,9 +205,11 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
             }
         }
         SettingRow(RowIcon.VIEW, "View", "Phones, the cover screen and split screen") {
-            val cur = remember(prefsVersion) { Prefs.portraitHero }
-            RotaryDial(Prefs.PORTRAIT_LABELS, Prefs.PORTRAIT_VIEWS.indexOf(cur).coerceAtLeast(0)) {
-                Prefs.portraitHero = Prefs.PORTRAIT_VIEWS[it]
+            // v2.2.0: only the views this room offers (a room may hide Close-up).
+            val viewChoices = remember(skin.spec) { portraitViewChoices(skin.spec) }
+            val cur = remember(prefsVersion, skin.spec) { effectivePortraitView(skin.spec, Prefs.portraitHero) }
+            RotaryDial(viewChoices.map { Prefs.PORTRAIT_LABELS[it] }, viewChoices.indexOfFirst { Prefs.PORTRAIT_VIEWS[it] == cur }.coerceAtLeast(0)) {
+                viewChoices.getOrNull(it)?.let { i -> Prefs.portraitHero = Prefs.PORTRAIT_VIEWS[i] }
             }
         }
         SettingRow(RowIcon.SHELF, "Shelf", "The lower panel, unfolded and on phones") {
@@ -259,6 +262,18 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
         SettingRow(RowIcon.TILT, "Room movement", "City lights, water, fog and flames move gently. Never affects the sound") {
             val amb = remember(prefsVersion) { Prefs.ambientMotion }
             MetalToggle(amb) { Prefs.ambientMotion = it }
+        }
+        // v2.2.0: the Nightstand, a full-screen turning record that stays over the lock screen.
+        SettingRow(RowIcon.VIEW, "Nightstand", "A turning record and a quiet clock. Lock the phone from it and it stays on the lock screen") {
+            GoldButton("Open") {
+                ui.rearOpen = false
+                ui.nightstandOpen = true
+            }
+        }
+        // v2.2.0: the album as a record on the lock screen (from the next song or queue).
+        SettingRow(RowIcon.VIEW, "Lock-screen record", "The lock screen, Now Bar and notification show the album as a record, its cover the label (Android Auto keeps the cover). From the next song") {
+            val lr = remember(prefsVersion) { Prefs.lockRecord }
+            MetalToggle(lr) { Prefs.lockRecord = it }
         }
         SettingRow(RowIcon.HAPTIC, "Haptics", "Soft ticks and detents · strength follows the phone's touch vibration setting") {
             MetalToggle(haptics) {
@@ -373,7 +388,8 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
         }
         SettingRow(RowIcon.SYNC, "Sync", syncHint) {
             GoldButton(if (sync.running) "Syncing…" else "Sync", enabled = !sync.running) {
-                scope.launch {
+                // v2.2.0 final2: leaving the page mid-sync cancelled it and left "Syncing…" stuck (running never cleared); it now finishes on its own.
+                scope.launch(NonCancellable) {
                     LibrarySync.sync(context)
                     state.libraryVersion++
                 }
@@ -490,18 +506,21 @@ private fun CareSection(state: AppState) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                        Store.importAll(JSONObject(text))
-                    }.getOrDefault(false)
+                // v2.2.0 final3: leaving the Care page mid-restore no longer skips the refresh (engine, fade, lists, toast).
+                withContext(NonCancellable) {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                            Store.importAll(JSONObject(text))
+                        }.getOrDefault(false)
+                    }
+                    if (ok) {
+                        AudioBus.fadeSec.value = Prefs.fadeSec
+                        AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
+                        state.libraryVersion++
+                    }
+                    state.toast(if (ok) "Everything is restored" else "That file is not an Ondelune backup")
                 }
-                if (ok) {
-                    AudioBus.fadeSec.value = Prefs.fadeSec
-                    AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
-                    state.libraryVersion++
-                }
-                state.toast(if (ok) "Everything is restored" else "That file is not an Ondelune backup")
             }
         }
     }

@@ -1,7 +1,10 @@
 {
  "id": "taj",
  "name": "Taj",
- "version": 21,
+ "hideViews": [
+  "close"
+ ],
+ "version": 22,
  "tagline": "Lapis, marble and moonlight over the Yamuna",
  "palette": {
   "accent": "#B8862F",
@@ -439,7 +442,11 @@
  "lower": {
   "shelf": {
    "image": "lower_shelf.webp",
-   "baseY": 0.6202
+   "baseY": 0.6384,
+   "tile": "shelf_tile.webp",
+   "tileAspect": 0.7701,
+   "tileFill": 0.72,
+   "tileStand": 1.0
   },
   "drawer": {
    "image": "lower_drawer.webp",
@@ -506,7 +513,8 @@
    "gallery": "night_lower_gallery.webp",
    "drawer": "night_lower_drawer.webp",
    "gallery_tile": "night_gallery_tile.webp",
-   "carousel": "night_lower_carousel.webp"
+   "carousel": "night_lower_carousel.webp",
+   "shelf_tile": "night_shelf_tile.webp"
   },
   "nightPalette": {
    "accent": "#D9A951",
@@ -519,6 +527,10 @@
    "panelText": "#F4ECDD",
    "panelTextDim": "#B8AC98",
    "panelAccent": "#F3C76A"
+  },
+  "lowerDusk": {
+   "shelf": "dusk_lower_shelf.webp",
+   "shelf_tile": "dusk_shelf_tile.webp"
   }
  },
  "browse": {

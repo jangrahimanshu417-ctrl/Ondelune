@@ -282,7 +282,7 @@ private fun rememberSummaries(state: AppState, prefsVersion: Int): List<String> 
         } else {
             (if (samsung) "Android + Samsung · " else "Android · ") + (if (engine == AndroidEngine.CLASSIC) "Classic" else "Studio")
         }
-        val view = Prefs.PORTRAIT_LABELS.getOrElse(Prefs.PORTRAIT_VIEWS.indexOf(Prefs.portraitHero)) { "Close-up" }
+        val view = Prefs.PORTRAIT_LABELS.getOrElse(Prefs.PORTRAIT_VIEWS.indexOf(effectivePortraitView(skin.spec, Prefs.portraitHero))) { "Close-up" } // v2.2.0
         val shownLower = skin.spec.lowerStyleFor(Prefs.lowerStyle) // v1.0.9: a Signature room's own style names
         val shelf = lowerChoices(skin.spec).firstOrNull { it.first == shownLower }?.second ?: "Gallery Rail"
         val room = "${skin.spec.name} · $view · $shelf"
@@ -993,9 +993,13 @@ fun SettingGroup(title: String, first: Boolean = false, content: @Composable Col
 @Composable
 fun SettingRow(icon: RowIcon, label: String, hint: String? = null, control: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        EngravedRowIcon(icon, Modifier.size(24.dp))
-        Spacer(Modifier.width(14.dp))
-        SettingLabel(label, hint, Modifier.weight(1f).padding(end = 12.dp))
+        // v2.2.0 polish: the icon sits beside the label's first line, not adrift in the middle of a long hint.
+        // v2.2.0 final: icon+label share their own row, so a label-only row stays centred against the 44 dp toggle (Top alone dropped the icon 10 dp above its label).
+        Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            EngravedRowIcon(icon, Modifier.align(Alignment.Top).size(24.dp))
+            Spacer(Modifier.width(14.dp))
+            SettingLabel(label, hint, Modifier.weight(1f))
+        }
         control()
     }
 }
@@ -1005,7 +1009,7 @@ fun SettingRow(icon: RowIcon, label: String, hint: String? = null, control: @Com
 fun SettingStack(icon: RowIcon, label: String, hint: String? = null, control: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            EngravedRowIcon(icon, Modifier.size(24.dp))
+            EngravedRowIcon(icon, Modifier.align(Alignment.Top).size(24.dp)) // v2.2.0 polish: beside the label's first line, as in SettingRow
             Spacer(Modifier.width(14.dp))
             SettingLabel(label, hint, Modifier.weight(1f))
         }

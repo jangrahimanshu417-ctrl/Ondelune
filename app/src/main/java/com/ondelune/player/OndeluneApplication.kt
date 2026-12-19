@@ -31,6 +31,7 @@ class OndeluneApplication : Application() {
         DirectEngine.init(this)
         runCatching { SkinStore.migrate(this) }
         SkinStore.refresh(this)
+        runCatching { SkinStore.fetchFonts(this) } // v2.3.0: the rooms' and the Recap's open-licence typefaces, fetched once
         SoundFx.init(this)
         runCatching { com.ondelune.player.ui.ArmSprites.init(this) } // v2.0: the photographed tonearms
         runCatching { com.ondelune.player.ui.LabelRings.init(this) } // v2.0: the rooms' label rings

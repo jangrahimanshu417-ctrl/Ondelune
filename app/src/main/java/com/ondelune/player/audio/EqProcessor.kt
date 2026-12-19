@@ -6,10 +6,13 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToLong
+import kotlin.math.sin
 
 /**
  * The graphic and parametric EQ in floating point (double inside), shared by the Studio sink and the
@@ -27,6 +30,9 @@ class EqCore {
     // Per filter, per channel: x1, x2, y1, y2
     private var state: Array<DoubleArray> = emptyArray()
     private var preGain = 1.0
+    // v2.2.0 final: the pre-gain glides (~10 ms) to a new curve's value instead of stepping (no zipper click on a slider drag).
+    private var preGainTarget = 1.0
+    private var preGlide = 1.0
 
     /** Total pre-gain in dB (pre-amp plus automatic headroom) of the active curve. */
     @Volatile
@@ -41,6 +47,7 @@ class EqCore {
     fun configure(sampleRate: Int, channelCount: Int) {
         rate = sampleRate
         channels = channelCount.coerceAtLeast(1)
+        preGlide = if (sampleRate > 0) 1.0 - exp(-1.0 / (0.01 * sampleRate)) else 1.0
         appliedVersion = -1
         state = emptyArray()
     }
@@ -49,6 +56,8 @@ class EqCore {
     fun begin(): Boolean {
         val snap = EqEngine.snapshot
         if (snap.settings.isFlat() || rate <= 0) {
+            // v2.2.0: clear the filter memory so turning the EQ back on starts clean (no stale transient).
+            if (active) reset()
             active = false
             return false
         }
@@ -59,6 +68,10 @@ class EqCore {
 
     /** One sample of channel [c] through the pre-gain and every filter. Never returns NaN or infinity. */
     fun sample(x: Double, c: Int): Double {
+        if (c == 0 && preGain != preGainTarget) {
+            val d = preGainTarget - preGain
+            preGain = if (abs(d) < 1e-7) preGainTarget else preGain + d * preGlide
+        }
         var y = x * preGain
         val o = c * 4
         for (f in coeffs.indices) {
@@ -87,7 +100,10 @@ class EqCore {
         coeffs = newCoeffs
         val db = EqMath.preampDb(snap.settings).toDouble() + EqMath.autoPreGainDb(snap.settings, rate)
         preGainDb = db
-        preGain = 10.0.pow(db / 20.0)
+        preGainTarget = 10.0.pow(db / 20.0)
+        // A fresh start (after configure or a flat EQ) begins at the target; only a live curve change glides.
+        // v2.2.0 final: glide only when headroom is given back; a lower target snaps at once so a bigger boost never plays at the old, higher pre-gain.
+        if (appliedVersion == -1 || !active || preGainTarget < preGain) preGain = preGainTarget
         appliedVersion = snap.version
         appliedRate = rate
     }
@@ -99,13 +115,16 @@ class EqCore {
 
 /**
  * Fade and sleep gain as a smooth per-frame ramp toward [StudioControl.targetGain]: each new target is
- * reached by a straight line over 100 ms of audio (the service's tick), so its 100 ms steps join into one
- * continuous, unstepped curve. At unity nothing is multiplied.
+ * reached over 100 ms of audio (the service's tick), so its 100 ms steps join into one continuous,
+ * unstepped curve. At unity nothing is multiplied.
+ * v2.3.0 R6: each ramp is equal-power shaped (a quarter sine rising, a quarter cosine falling) over the same
+ * 100 ms; a new target mid-ramp restarts the curve from the gain reached so far.
  */
 class GainRamp {
     private var current = 1f
     private var aimed = 1f
-    private var step = 0f
+    private var from = 1f // v2.3.0 R6: the gain this ramp started from
+    private var pos = 0 // v2.3.0 R6: frames into this ramp
     private var glideFrames = 4800f
 
     fun configure(sampleRate: Int) {
@@ -118,18 +137,63 @@ class GainRamp {
         val c = current
         if (target != aimed) {
             aimed = target
-            step = abs(target - c) / glideFrames
+            from = c
+            pos = 0
         }
         if (c == target) return c
-        val d = target - c
-        current = if (abs(d) <= step) target else c + (if (d > 0f) step else -step)
+        pos++
+        val p = pos / glideFrames.toDouble()
+        // v2.3.0 R6: the frame count, not the step size, ends the ramp, so it always lands exactly on target
+        // (this keeps the v2.2.0 final3 guarantee; a flat start of the cosine must not snap early).
+        if (p >= 1.0) {
+            current = target
+            return target
+        }
+        val w = p * (PI / 2.0)
+        val nc = if (target > from) {
+            from + (target - from) * sin(w).toFloat()
+        } else {
+            target + (from - target) * cos(w).toFloat()
+        }
+        current = nc.coerceIn(minOf(from, target), maxOf(from, target))
         return current
     }
 
     fun snapTo(target: Float) {
         current = target
         aimed = target
-        step = 0f
+        from = target // v2.3.0 R6
+        pos = 0
+    }
+}
+
+/**
+ * v2.3.0 R6: a 10 ms fade-in from silence after a flush (a seek or a manual track change), for Studio and
+ * Classic only. While it runs the caller takes its processing path; afterwards it returns 1 and goes idle.
+ */
+class SeekFadeIn {
+    private var frames = 480
+    private var pos = 480
+
+    val active: Boolean
+        get() = pos < frames
+
+    fun configure(sampleRate: Int) {
+        val wasActive = pos < frames
+        frames = (sampleRate.coerceAtLeast(100) / 100).coerceAtLeast(1)
+        pos = if (wasActive) 0 else frames
+    }
+
+    fun arm() {
+        pos = 0
+    }
+
+    /** The gain for the next frame: 0 on the first, rising linearly to 1. */
+    fun next(): Float {
+        val p = pos
+        if (p >= frames) return 1f
+        pos = p + 1
+        return p.toFloat() / frames
     }
 }
 
@@ -166,8 +230,9 @@ class SafetyLimiter {
         if (g < 1f) {
             for (c in 0 until ch) frame[c] *= g
             changed = true
-            g += (1f - g) * release
-            if (g > 0.999999f) g = 1f
+            // v2.2.0 final3: in float32 the release stalls at 0.99988556; snap to 1 once a step cannot move g.
+            val ng = g + (1f - g) * release
+            g = if (ng > 0.999999f || ng == g) 1f else ng
         }
         gain = g
         return changed
@@ -182,6 +247,8 @@ class SafetyLimiter {
  * Classic 16-bit (compatibility): the v0.4.1 integer chain's processor. With a flat EQ and no fade every
  * byte is copied unchanged; otherwise 16-bit samples go through [EqCore], the fade ramp and the safety
  * limiter in floating point and are rounded back to 16 bits. It is never used in Ondelune Direct.
+ * v2.3.0 R6: frames the EQ, a fade, the 10 ms seek fade-in or the limiter actually change get TPDF dither
+ * (±1 LSB) before that rounding; untouched frames, and the flat-EQ copy path, stay bit-exact.
  */
 @OptIn(UnstableApi::class)
 class EqProcessor : BaseAudioProcessor() {
@@ -189,6 +256,9 @@ class EqProcessor : BaseAudioProcessor() {
     private val core = EqCore()
     private val ramp = GainRamp()
     private val limiter = SafetyLimiter()
+    private val fadeIn = SeekFadeIn() // v2.3.0 R6
+    private var drained = false // v2.3.0 R6: end of stream queued (a gapless hand-over), so the next flush is no seek
+    private var seed = 0x2545F491 // v2.3.0 R6: xorshift32 state for the dither, never 0
     private var channels = 1
     private var frame = FloatArray(8)
 
@@ -199,6 +269,7 @@ class EqProcessor : BaseAudioProcessor() {
         core.configure(inputAudioFormat.sampleRate, channels)
         ramp.configure(inputAudioFormat.sampleRate)
         limiter.configure(inputAudioFormat.sampleRate)
+        fadeIn.configure(inputAudioFormat.sampleRate) // v2.3.0 R6
         return inputAudioFormat
     }
 
@@ -209,7 +280,8 @@ class EqProcessor : BaseAudioProcessor() {
         val eqOn = core.begin()
         val target = StudioControl.targetGain.coerceIn(0f, 1f)
         val gainOn = !ramp.isUnity(target)
-        if (!eqOn && !gainOn) {
+        val fadeOn = fadeIn.active // v2.3.0 R6
+        if (!eqOn && !gainOn && !fadeOn) {
             out.put(inputBuffer)
             out.flip()
             return
@@ -225,12 +297,28 @@ class EqProcessor : BaseAudioProcessor() {
                 val x = inputBuffer.getShort(i + 2 * c) / 32768.0
                 fr[c] = (if (eqOn) core.sample(x, c) else x).toFloat()
             }
+            var altered = eqOn // v2.3.0 R6: only frames that are really changed get dither
             if (gainOn) {
                 val g = ramp.next(target)
-                if (g != 1f) for (c in 0 until ch) fr[c] *= g
+                if (g != 1f) {
+                    for (c in 0 until ch) fr[c] *= g
+                    altered = true
+                }
             }
-            limiter.apply(fr, ch)
-            for (c in 0 until ch) out.putShort(toPcm16(fr[c]))
+            if (fadeOn) {
+                // v2.3.0 R6: the 10 ms seek fade-in.
+                val s = fadeIn.next()
+                if (s != 1f) {
+                    for (c in 0 until ch) fr[c] *= s
+                    altered = true
+                }
+            }
+            if (limiter.apply(fr, ch)) altered = true
+            if (altered) {
+                for (c in 0 until ch) out.putShort(toPcm16Dithered(fr[c]))
+            } else {
+                for (c in 0 until ch) out.putShort(toPcm16(fr[c]))
+            }
             i += frameBytes
         }
         // Copy any trailing partial frame unchanged.
@@ -244,13 +332,39 @@ class EqProcessor : BaseAudioProcessor() {
 
     private fun toPcm16(x: Float): Short = (x * 32768.0).roundToLong().coerceIn(-32768L, 32767L).toInt().toShort()
 
+    // v2.3.0 R6: TPDF dither, the sum of two independent uniforms of ±0.5 LSB, before rounding to 16 bits.
+    private fun toPcm16Dithered(x: Float): Short {
+        val d = uniform() + uniform() - 1.0
+        return (x * 32768.0 + d).roundToLong().coerceIn(-32768L, 32767L).toInt().toShort()
+    }
+
+    // v2.3.0 R6: xorshift32, a uniform in [0, 1) from its top 24 bits; no allocation.
+    private fun uniform(): Double {
+        var s = seed
+        s = s xor (s shl 13)
+        s = s xor (s ushr 17)
+        s = s xor (s shl 5)
+        seed = s
+        return (s ushr 8) * (1.0 / 16777216.0)
+    }
+
+    override fun onQueueEndOfStream() {
+        drained = true // v2.3.0 R6
+    }
+
     override fun onFlush() {
         core.reset()
+        // v2.3.0 R6: a flush after a drained end of stream is a gapless hand-over; any other flush is a seek
+        // or a manual track change and gets the 10 ms fade-in.
+        if (!drained) fadeIn.arm()
+        drained = false
     }
 
     override fun onReset() {
         core.configure(0, 1)
         limiter.reset()
         ramp.snapTo(1f)
+        drained = false // v2.3.0 R6
+        fadeIn.arm() // v2.3.0 R6
     }
 }

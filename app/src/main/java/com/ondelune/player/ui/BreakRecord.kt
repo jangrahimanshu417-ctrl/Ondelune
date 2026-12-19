@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -194,6 +196,7 @@ fun BreakRecordOverlay(state: AppState) {
                 .background(Brush.verticalGradient(listOf(Color(0xFF15161C), Color(0xFF0A0B0F))))
                 .border(1.dp, skin.accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
                 .pointerInput(Unit) { detectTapGestures { } }
+                .verticalScroll(rememberScrollState()) // v2.2.0 final: in landscape on the cover screen (~369 dp tall) the card was cut off below the record, hiding "Hold to break"
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

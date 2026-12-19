@@ -3,6 +3,7 @@ package com.ondelune.player.library
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
+import android.provider.MediaStore // v2.3.0 R6
 import com.ondelune.player.Prefs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,23 @@ object LibrarySync {
     suspend fun sync(context: Context) = withContext(Dispatchers.IO) {
         if (state.value.running) return@withContext
         state.value = SyncState(running = true, message = "Looking through your folders…")
+        // v2.2.0 final2: leaving Settings mid-sync cancels this; without the finally the button stayed "Syncing…" for good
+        try {
+            scanAll(context)
+        } finally {
+            if (state.value.running) state.value = SyncState()
+        }
+    }
+
+    /**
+     * v2.3.0 R6: a fingerprint of Android's media index (version, plus the primary volume's generation). It changes
+     * whenever MediaStore's contents change; null when it cannot be read. Does I/O; call it off the main thread.
+     */
+    fun mediaStamp(context: Context): String? = runCatching {
+        "${MediaStore.getVersion(context)}:${MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)}"
+    }.getOrNull()
+
+    private suspend fun scanAll(context: Context) {
         val root = Environment.getExternalStorageDirectory()
         val roots: List<File> = if (Prefs.sourceMode == "folders" && Prefs.chosenFolders.isNotEmpty()) {
             Prefs.chosenFolders.map { File(root, it.trim('/')) }

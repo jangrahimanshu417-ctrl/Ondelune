@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -858,7 +859,10 @@ private fun AlphabetRail(
     val letters = remember(index) { index.keys.toList() }
     if (letters.size < 2) return
     val lastLetter = remember { intArrayOf(-1) }
-    Column(
+    // v2.2.0 final2: one letter's slot (the theme's 24 sp line, scaled by font size) so the rail never overflows its height
+    val lineH = LocalTextStyle.current.lineHeight
+    val slotDp = with(LocalDensity.current) { max(if (lineH.isSp) lineH.toDp().value else 0f, 10.sp.toDp().value * 1.25f) }
+    BoxWithConstraints(
         modifier
             .pointerInput(letters, index) {
                 fun jump(y: Float) {
@@ -888,13 +892,20 @@ private fun AlphabetRail(
                     scope.launch { if (reduce) pos.snapTo(target) else pos.animateTo(target, tween(260, easing = FastOutSlowInEasing)) }
                 }
             },
-        verticalArrangement = Arrangement.SpaceEvenly,
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        for (c in letters) {
-            Box {
-                Text(c.toString(), color = Color.Black.copy(alpha = 0.55f), fontSize = 10.sp, fontFamily = skin.body, modifier = Modifier.offset(y = 1.dp))
-                Text(c.toString(), color = ink, fontSize = 10.sp, fontFamily = skin.body)
+        // v2.2.0 final2: a Latin + Devanagari library has 60+ initials; they ran past the rail over the crate and off the touch map, so show an even sample (each where a touch lands)
+        val cap = (maxHeight.value / slotDp).toInt().coerceAtLeast(2)
+        val shown = if (letters.size <= cap) letters else List(cap) { j -> letters[(((j + 0.5f) * letters.size) / cap).toInt().coerceIn(0, letters.size - 1)] }
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceEvenly,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            for (c in shown) {
+                Box {
+                    Text(c.toString(), color = Color.Black.copy(alpha = 0.55f), fontSize = 10.sp, fontFamily = skin.body, modifier = Modifier.offset(y = 1.dp))
+                    Text(c.toString(), color = ink, fontSize = 10.sp, fontFamily = skin.body)
+                }
             }
         }
     }

@@ -7,6 +7,7 @@
     android:layout_height="match_parent"
     android:background="#FF05070F"
     android:clipToOutline="true">
+    <!-- v2.3.0 R6: the frames are drawn at the widget box shape and shown whole (fitCenter, never cropped). -->
 
     <ImageView
         android:id="@+id/widget_bg"
@@ -28,84 +29,84 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f1"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f2"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f3"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f4"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f5"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f6"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f7"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f8"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f9"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f10"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
         <ImageView
             android:id="@+id/widget_f11"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@drawable/widget_bg" />
     </ViewFlipper>
 

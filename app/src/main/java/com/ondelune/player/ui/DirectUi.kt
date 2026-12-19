@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +95,8 @@ fun BoxScope.DirectOverlays(state: AppState) {
                 },
             )
             Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // v2.2.0 final: in a Row the card's 273 dp on the cover squeezed "Noise" to nothing; stacked like the DAC card.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (s.phase) {
                     SafePhase.ASK -> {
                         GoldButton("Play the chime", filled = true) { DirectEngine.playChime() }
@@ -138,7 +141,8 @@ fun BoxScope.DirectOverlays(state: AppState) {
         Spacer(Modifier.height(8.dp))
         CardText("Turn on Dolby Atmos or Adapt Sound in Samsung's Sound quality and effects. They apply to the Android path only.")
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // v2.2.0 final: "Open sound settings" + "Not now" (≈300 dp) clipped "Not now" in the cover's 273 dp card; stacked.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GoldButton("Open sound settings", filled = true) {
                 if (!SoundPath.openSoundSettings(context)) state.toast("Sound settings could not be opened")
                 closeSamsungCard(state)
@@ -230,6 +234,7 @@ private fun BoxScope.ClassyCard(visible: Boolean, onOutside: () -> Unit, content
                 .background(Brush.verticalGradient(listOf(Color(0xF51A1E2A), Color(0xFC07090F))))
                 .border(1.dp, skin.accent.copy(alpha = 0.35f), shape)
                 .pointerInput(Unit) { detectTapGestures { } }
+                .verticalScroll(rememberScrollState()) // v2.2.0 final2: on the cover in landscape (and font 1.3) the DAC / chime cards were taller than the screen and their buttons were cut off
                 .padding(horizontal = 24.dp, vertical = 22.dp),
         ) {
             Canvas(Modifier.size(width = 120.dp, height = 14.dp)) {

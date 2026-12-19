@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +62,9 @@ import com.ondelune.player.eggs.EggAward
 import com.ondelune.player.eggs.Eggs
 import com.ondelune.player.history.ListenHistory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import kotlin.random.Random
 
@@ -139,7 +142,7 @@ fun EggsLayer(state: AppState) {
         }
     }
 
-    val covered = ui.rearOpen || ui.crateOpen || ui.eggOpen || ui.lookOpen || ui.wallOpen || Eggs.linerOpen
+    val covered = ui.rearOpen || ui.crateOpen || ui.eggOpen || ui.lookOpen || ui.wallOpen || Eggs.linerOpen || HallUi.open || MondayUi.open
     RainOverlay(rain && !covered)
     if (Eggs.linerOpen) LinerNotesPage()
     // Drawn over the Liner notes page, so the maker's mark found there is seen (it never takes touches).
@@ -196,8 +199,13 @@ internal fun AwardOverlay(award: EggAward) {
     // 2.0.6: the midnight moon is a photographed crescent (assets/egg_moon.webp, its disc 0.894 of the picture's
     // half-width), not a drawn disc with a dark disc over it.
     val ctx = LocalContext.current
-    val moonPic: ImageBitmap? = remember {
-        runCatching { ctx.assets.open("egg_moon.webp").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+    // v2.2.0 final2: decoded off the main thread, and only for the moon (it was decoded on the UI thread for every award).
+    val moonPic: ImageBitmap? by produceState<ImageBitmap?>(null, award.kind) {
+        if (award.kind == Eggs.MIDNIGHT) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { ctx.assets.open("egg_moon.webp").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+            }
+        }
     }
     val fade = remember(award) { Animatable(0f) }
     val rise = remember(award) { Animatable(0f) }
@@ -295,7 +303,7 @@ internal fun AwardOverlay(award: EggAward) {
             ) {
                 Embossed(award.text, 17, skin.displayItalic)
             }
-            else -> GoldDiscPlaque(award.text)
+            else -> if (isHallAward(award.kind)) HallAwardPlaque(award.kind, award.text) else GoldDiscPlaque(award.text)
         }
     }
 }

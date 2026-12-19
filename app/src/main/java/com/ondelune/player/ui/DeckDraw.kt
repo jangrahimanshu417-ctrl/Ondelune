@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.IntSize
 import com.ondelune.player.skin.Palette
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -230,6 +231,17 @@ class RecordCache(val center: Offset, val r: Float, accent: Color, warmth: Color
         glintCenter,
         r * 0.42f,
     )
+    // v2.2.0 final: the art-less label's gradient was rebuilt every frame (60-120 Hz); cached per colour.
+    private var plainLabelColor: Color = Color.Unspecified
+    private var plainLabelBrush: Brush? = null
+    fun plainLabel(color: Color): Brush {
+        val b = plainLabelBrush
+        if (b != null && color == plainLabelColor) return b
+        val nb = Brush.radialGradient(listOf(color, color.shade(0.7f)), center, r * 0.34f)
+        plainLabelColor = color
+        plainLabelBrush = nb
+        return nb
+    }
 }
 
 /** Draws a record with rotating texture and label, a fixed sheen and an edge rim. [ySquash] tilts it into perspective. */
@@ -276,17 +288,10 @@ fun DrawScope.drawRecord(
             if (art != null) {
                 clipPath(cache.labelClip) {
                     val side = min(art.width, art.height)
-                    drawImage(
-                        image = art,
-                        srcOffset = IntOffset((art.width - side) / 2, (art.height - side) / 2),
-                        srcSize = IntSize(side, side),
-                        dstOffset = IntOffset((c.x - r * 0.34f).roundToInt(), (c.y - r * 0.34f).roundToInt()),
-                        dstSize = IntSize((r * 0.68f).roundToInt(), (r * 0.68f).roundToInt()),
-                        filterQuality = FilterQuality.High,
-                    )
+                    drawSpun(art, IntOffset((art.width - side) / 2, (art.height - side) / 2), IntSize(side, side), c, r * 0.34f)
                 }
             } else {
-                drawCircle(Brush.radialGradient(listOf(labelColor, labelColor.shade(0.7f)), c, r * 0.34f), r * 0.336f, c)
+                drawCircle(cache.plainLabel(labelColor), r * 0.336f, c) // v2.2.0 final: cached, no per-frame Brush
                 drawCircle(cache.accentRing, r * 0.26f, c, style = Stroke(max(1f, r * 0.006f)))
                 drawCircle(cache.accentRing, r * 0.018f, c + Offset(0f, -r * 0.22f))
             }
@@ -294,27 +299,14 @@ fun DrawScope.drawRecord(
             if (overArt != null && overAlpha > 0.01f && overArt.isAlive()) {
                 clipPath(cache.labelClip) {
                     val side = min(overArt.width, overArt.height)
-                    drawImage(
-                        image = overArt,
-                        srcOffset = IntOffset((overArt.width - side) / 2, (overArt.height - side) / 2),
-                        srcSize = IntSize(side, side),
-                        dstOffset = IntOffset((c.x - r * 0.34f).roundToInt(), (c.y - r * 0.34f).roundToInt()),
-                        dstSize = IntSize((r * 0.68f).roundToInt(), (r * 0.68f).roundToInt()),
+                    drawSpun(
+                        overArt, IntOffset((overArt.width - side) / 2, (overArt.height - side) / 2), IntSize(side, side), c, r * 0.34f,
                         alpha = overAlpha.coerceIn(0f, 1f),
-                        filterQuality = FilterQuality.High,
                     )
                 }
             }
             if (vinyl != null) {
-                drawImage(
-                    image = vinyl,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(vinyl.width, vinyl.height),
-                    dstOffset = IntOffset((c.x - r).roundToInt(), (c.y - r).roundToInt()),
-                    dstSize = IntSize((r * 2).roundToInt(), (r * 2).roundToInt()),
-                    filterQuality = FilterQuality.High,
-                    colorFilter = tint,
-                )
+                drawSpun(vinyl, IntOffset.Zero, IntSize(vinyl.width, vinyl.height), c, r, colorFilter = tint)
             } else {
                 clipPath(cache.annulus) {
                     drawCircle(cache.body, r, c)
@@ -332,27 +324,14 @@ fun DrawScope.drawRecord(
             }
             // v0.9 B: the scuffs turn with the record (rendered once per level, see RecordWear.kt).
             if (worn > 0 && wearArt != null && wearArt.isAlive()) {
-                drawImage(
-                    image = wearArt,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(wearArt.width, wearArt.height),
-                    dstOffset = IntOffset((c.x - r).roundToInt(), (c.y - r).roundToInt()),
-                    dstSize = IntSize((r * 2).roundToInt(), (r * 2).roundToInt()),
-                    alpha = 0.55f + 0.15f * worn,
-                    filterQuality = FilterQuality.Low,
+                drawSpun(
+                    wearArt, IntOffset.Zero, IntSize(wearArt.width, wearArt.height), c, r,
+                    alpha = 0.55f + 0.15f * worn, filterQuality = FilterQuality.Low,
                 )
             }
             // v2.0: the room's ring frames the label (its outer edge is the label's edge).
             if (ring != null) {
-                drawImage(
-                    image = ring,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(ring.width, ring.height),
-                    dstOffset = IntOffset((c.x - r * 0.34f).roundToInt(), (c.y - r * 0.34f).roundToInt()),
-                    dstSize = IntSize((r * 0.68f).roundToInt(), (r * 0.68f).roundToInt()),
-                    filterQuality = FilterQuality.High,
-                    colorFilter = tint,
-                )
+                drawSpun(ring, IntOffset.Zero, IntSize(ring.width, ring.height), c, r * 0.34f, colorFilter = tint)
             }
             if (etched) drawRunoutEtch(cache, ySquash, rotation, tint)
         }
@@ -378,6 +357,41 @@ fun DrawScope.drawRecord(
         // v0.9 B: a much-played label is a little glossier, from the hands.
         if (worn > 0) clipPath(cache.labelClip) { drawCircle(cache.labelGloss, r * 0.3f, c - Offset(r * 0.12f, r * 0.14f), alpha = 0.06f * worn) }
         drawCircle(cache.spindle, r * 0.024f, c)
+    }
+}
+
+/**
+ * A square image of half-size [half] centred exactly on [c] inside the record's rotation. The destination is whole
+ * pixels, so the sub-pixel remainder is a translate: rounding the corner and the size separately left the label and
+ * the vinyl up to half a pixel off the spindle, and they wobbled as they turned.
+ */
+private fun DrawScope.drawSpun(
+    image: ImageBitmap,
+    srcOffset: IntOffset,
+    srcSize: IntSize,
+    c: Offset,
+    half: Float,
+    alpha: Float = 1f,
+    filterQuality: FilterQuality = FilterQuality.High,
+    colorFilter: ColorFilter? = null,
+) {
+    // v2.2.0 final2: exact centring on the spindle (no eccentric wobble of the label art / grooves while spinning)
+    val side = (half * 2f).roundToInt().coerceAtLeast(1)
+    val x0 = c.x - side / 2f
+    val y0 = c.y - side / 2f
+    val ix = floor(x0).toInt()
+    val iy = floor(y0).toInt()
+    translate(x0 - ix, y0 - iy) {
+        drawImage(
+            image = image,
+            srcOffset = srcOffset,
+            srcSize = srcSize,
+            dstOffset = IntOffset(ix, iy),
+            dstSize = IntSize(side, side),
+            alpha = alpha,
+            colorFilter = colorFilter,
+            filterQuality = filterQuality,
+        )
     }
 }
 

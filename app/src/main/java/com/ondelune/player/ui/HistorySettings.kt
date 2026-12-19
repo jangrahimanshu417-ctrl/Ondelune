@@ -30,6 +30,14 @@ fun OndeluneYearRow(state: AppState) {
     SettingRow(RowIcon.MOOD, "The Ondelune Year", "Your listening, pressed into a few quiet scenes. Any time of the year") {
         GoldButton("Open", filled = true) { openRecap(state) }
     }
+    // v2.2.0: the Hall of Records, next to the Year.
+    SettingRow(RowIcon.REPLAY, "Hall of Records", "A framed disc for every album you keep coming back to: gold at 50 plays, platinum at 100, diamond at 250") {
+        GoldButton("Open", filled = true) { openHall(state) }
+    }
+    // v2.2.0: The Monday Selection.
+    SettingRow(RowIcon.SHELF, "The Monday Selection", "Every Monday at 6 am, seven albums you have not heard in six months or more, laid in a case") {
+        GoldButton("Open", filled = true) { openMonday(state) }
+    }
 }
 
 /** Settings › Room: the small paper note naming the next track. */

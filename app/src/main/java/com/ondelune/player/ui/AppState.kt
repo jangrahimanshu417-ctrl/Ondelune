@@ -147,6 +147,9 @@ class UiState {
     var outputOpen by mutableStateOf(false)
     var galleryOpen by mutableStateOf(false)
 
+    /** v2.2.0: the Nightstand (a full-screen turning record that stays over the lock screen). */
+    var nightstandOpen by mutableStateOf(false)
+
     /** 2.0: bumped by Settings > Once more > "Replay the opening" to run the Opening again. */
     var openingRequest by mutableIntStateOf(0)
     var eqScreen by mutableStateOf<EqScreen?>(null)

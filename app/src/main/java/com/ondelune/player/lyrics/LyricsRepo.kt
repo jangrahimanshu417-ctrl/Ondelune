@@ -96,12 +96,13 @@ object LyricsRepo {
             val name = "$base.$ext"
             if (dir != null) {
                 val f = File(dir, name)
-                val text = runCatching { if (f.canRead()) f.readText() else null }.getOrNull()
+                // v2.2.0 final3: BOM / UTF-16 (Notepad "Unicode") / non-UTF-8 sidecars decoded like playlists
+                val text = runCatching { if (f.canRead()) com.ondelune.player.playlistio.PlaylistParsers.decode(f.readBytes(), false) else null }.getOrNull()
                 if (!text.isNullOrBlank()) return text
             }
             val bytes = Saf.readSibling(context, track, name, 512 * 1024)
             if (bytes != null) {
-                val text = String(bytes, Charsets.UTF_8)
+                val text = com.ondelune.player.playlistio.PlaylistParsers.decode(bytes, false) // v2.2.0 final3: BOM / UTF-16 aware
                 if (text.isNotBlank()) return text
             }
         }

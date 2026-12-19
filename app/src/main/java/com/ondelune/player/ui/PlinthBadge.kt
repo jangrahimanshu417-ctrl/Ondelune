@@ -396,8 +396,9 @@ fun PlinthEtch(
         // The word itself is the touch area (the pilot light right after it keeps its own).
         val t = layout.textRect
         val b = Rect(t.left - layout.cap, t.top - layout.cap, t.right + layout.cap * 0.3f, t.bottom + layout.cap)
-        val minW = with(dens) { 44f * density }
-        val minH = with(dens) { 36f * density }
+        // v2.2.0 polish: the invisible touch area is at least 48 dp (it was 44 x 36).
+        val minW = with(dens) { 48f * density }
+        val minH = with(dens) { 48f * density }
         val bw = max(minW, b.width)
         val bh = max(minH, b.height)
         val wDp = with(dens) { bw.toDp() }

@@ -70,7 +70,8 @@ fun OutputPanel(state: AppState) {
             Spacer(Modifier.height(16.dp))
             OutputFacts(showCeiling = true)
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // v2.2.0 final: at font scale 1.3 the two pills outgrow the cover sheet and "Signal path" clipped; scrolls like PathChoice.
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GoldButton("Sound report") {
                     SoundReport.copyAndShare(context)
                     state.toast("Sound report copied")

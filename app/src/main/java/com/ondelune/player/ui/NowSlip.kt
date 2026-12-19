@@ -198,6 +198,8 @@ fun NowSlipLayer(state: AppState, spot: Offset?, dimmed: () -> Float = { 0f }) {
     val at = lastSpot[0] ?: return
     if (vis <= 0.001f && !show) return
     val wPx = with(dens) { SLIP_W.toPx() }
+    // v2.2.0 polish: the paper is a fixed 52 dp; at font scale 1.3 the artist line was cut off, so its text grows at most 10%.
+    val fk = (1.1f / dens.fontScale).coerceAtMost(1f)
     Box(
         Modifier
             .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
@@ -259,8 +261,8 @@ fun NowSlipLayer(state: AppState, spot: Offset?, dimmed: () -> Float = { 0f }) {
                 "Next · " + t.title,
                 color = INK,
                 fontFamily = skin.hand,
-                fontSize = 16.sp,
-                lineHeight = 18.sp,
+                fontSize = (16f * fk).sp,
+                lineHeight = (18f * fk).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -269,8 +271,8 @@ fun NowSlipLayer(state: AppState, spot: Offset?, dimmed: () -> Float = { 0f }) {
                 color = INK_SOFT,
                 fontFamily = skin.displayItalic,
                 fontStyle = FontStyle.Italic,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
+                fontSize = (12f * fk).sp,
+                lineHeight = (14f * fk).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

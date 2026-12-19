@@ -335,15 +335,19 @@ fun Modifier.volumeGestures(ctrl: VolumeController?, enabled: () -> Boolean): Mo
             down.consume()
             var frac = ctrl.begin(down.position)
             var last = down.position
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val ch = event.changes.firstOrNull { it.id == down.id } ?: break
-                event.changes.forEach { it.consume() }
-                if (!ch.pressed) break
-                frac = ctrl.move(frac, last, ch.position)
-                last = ch.position
+            // v2.2.0 polish: a cancelled gesture (fold, rotation, screen change) must still end, or the knob stays "dragging" and never resyncs.
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                    event.changes.forEach { it.consume() }
+                    if (!ch.pressed) break
+                    frac = ctrl.move(frac, last, ch.position)
+                    last = ch.position
+                }
+            } finally {
+                ctrl.end()
             }
-            ctrl.end()
         }
     }
 }

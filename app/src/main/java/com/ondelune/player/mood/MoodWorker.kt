@@ -26,7 +26,18 @@ data class MoodProgress(val running: Boolean = false, val done: Int = 0, val tot
 /** Listens to the library while the phone charges, a batch at a time, saving after every track. */
 class MoodWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    // v2.2.0 final3: one analysis at a time per process (PERIODIC/ONCE/_next/_now may start together); a run that
+    // finds one going simply succeeds and leaves the progress to it (the running one schedules continueLater).
+    override suspend fun doWork(): Result {
+        if (!busy.compareAndSet(false, true)) return Result.success()
+        try {
+            return work()
+        } finally {
+            busy.set(false)
+        }
+    }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return@withContext Result.success()
@@ -57,6 +68,7 @@ class MoodWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     companion object {
         const val BATCH = 400
+        private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }
 

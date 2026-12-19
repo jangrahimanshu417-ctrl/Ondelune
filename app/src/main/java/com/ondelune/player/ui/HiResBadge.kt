@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -114,7 +115,8 @@ private fun HrMark(bright: Color) {
         Text(
             "HR",
             color = Color(0xFF241806),
-            style = TextStyle(fontFamily = skin.body, fontSize = 6.5.sp, letterSpacing = 0.4.sp, fontWeight = FontWeight.Bold),
+            // v2.2.0 polish: stamped into a fixed 15x10 dp lozenge, so it does not grow with font scale (it spilled out at 1.3).
+            style = TextStyle(fontFamily = skin.body, fontSize = with(LocalDensity.current) { 6.5.dp.toSp() }, letterSpacing = 0.4.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
         )
     }

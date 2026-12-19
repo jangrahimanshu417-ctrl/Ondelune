@@ -185,7 +185,9 @@ fun LookOverlay(
         val navBottom = with(dens) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
         fun cycle(dir: Int) {
-            val list = SkinStore.catalog.map { it.id }.filter { it in installed }
+            // v2.2.0 polish: read the live set (the swipe gesture keeps the first composition's copy, so new downloads were skipped).
+            val have = SkinStore.installed.value
+            val list = SkinStore.catalog.map { it.id }.filter { it in have }
             if (list.size <= 1) {
                 state.toast("Download more skins below")
                 return

@@ -8,7 +8,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager // v2.3.0 R6
+import android.os.Build // v2.3.0 R6
 import android.os.PowerManager
+import android.view.Surface // v2.3.0 R6
+import android.view.WindowManager // v2.3.0 R6
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,11 +88,27 @@ fun TiltSensor(motion: DeckMotion, enabled: Boolean) {
     }
     val active = enabled && !reduce && foreground && !saver && !motion.roomHidden
     val listener = remember(motion) { TiltListener(motion) }
+    // v2.3.0 R6: follow the display rotation (landscape, reverse landscape, Fold inner screen); a 180° flip has no
+    // configuration change, so a DisplayListener keeps it current too.
+    DisposableEffect(listener, context) {
+        listener.setRotation(displayRotation(context))
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                listener.setRotation(displayRotation(context))
+            }
+        }
+        val ok = dm != null && runCatching { dm.registerDisplayListener(displayListener, null) }.isSuccess
+        onDispose { if (ok) runCatching { dm?.unregisterDisplayListener(displayListener) } }
+    }
     DisposableEffect(active) {
         val sm = if (active) context.getSystemService(SensorManager::class.java) else null
         val rotation = sm?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
         val sensor = rotation ?: sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         listener.reset(rotation != null)
+        listener.setRotation(displayRotation(context)) // v2.3.0 R6: fresh rotation on each registration
         if (sm != null && sensor != null) sm.registerListener(listener, sensor, TILT_SAMPLE_US)
         onDispose { sm?.unregisterListener(listener) }
     }
@@ -141,6 +161,13 @@ fun TrackRoomCover(motion: DeckMotion, state: AppState) {
     SideEffect { if (motion.roomHidden != hidden) motion.roomHidden = hidden }
 }
 
+/** v2.3.0 R6: the current display rotation (Surface.ROTATION_*), ROTATION_0 when it cannot be read. */
+@Suppress("DEPRECATION")
+private fun displayRotation(context: Context): Int = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.display?.rotation
+    else (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.rotation
+}.getOrNull() ?: Surface.ROTATION_0
+
 private fun isPowerSave(context: Context): Boolean =
     runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false)
 
@@ -160,6 +187,16 @@ private class TiltListener(private val motion: DeckMotion) : SensorEventListener
 
     @Volatile
     var ready = false
+
+    // v2.3.0 R6: display rotation used to turn sensor axes into screen axes; a change re-primes the resting pose.
+    @Volatile
+    private var displayRotation = Surface.ROTATION_0
+
+    fun setRotation(r: Int) {
+        if (r == displayRotation) return
+        displayRotation = r
+        primed = false
+    }
 
     fun reset(rotation: Boolean) {
         rotationVector = rotation
@@ -193,8 +230,17 @@ private class TiltListener(private val motion: DeckMotion) : SensorEventListener
             gy = event.values[1]
             gz = event.values[2]
         }
-        val roll = Math.toDegrees(atan2(gx.toDouble(), sqrt((gy * gy + gz * gz).toDouble()))).toFloat()
-        val pitch = Math.toDegrees(atan2(gy.toDouble(), gz.toDouble())).toFloat()
+        // v2.3.0 R6: device axes -> screen axes for the current display rotation (no allocation).
+        val sx: Float
+        val sy: Float
+        when (displayRotation) {
+            Surface.ROTATION_90 -> { sx = -gy; sy = gx }
+            Surface.ROTATION_180 -> { sx = -gx; sy = -gy }
+            Surface.ROTATION_270 -> { sx = gy; sy = -gx }
+            else -> { sx = gx; sy = gy }
+        }
+        val roll = Math.toDegrees(atan2(sx.toDouble(), sqrt((sy * sy + gz * gz).toDouble()))).toFloat() // v2.3.0 R6: screen axes
+        val pitch = Math.toDegrees(atan2(sy.toDouble(), gz.toDouble())).toFloat()
         val dt = if (lastNs == 0L) 0f else ((event.timestamp - lastNs) / 1_000_000_000f).coerceIn(0f, 0.2f)
         lastNs = event.timestamp
         if (!primed) {

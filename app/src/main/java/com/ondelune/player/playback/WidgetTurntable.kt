@@ -57,6 +57,7 @@ class WidgetTurntable : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle) {
+        // v2.3.0 R6: a resize changes the box size in the scene key, so this push redraws the frames at the new shape.
         WidgetState.push(context.applicationContext, null)
     }
 
@@ -115,8 +116,12 @@ object WidgetState {
         }
         if (ids(context).isEmpty()) return
         val show = now ?: last ?: loadLast(context)
-        worker.execute { runCatching { render(context, show) } }
+        // v2.2.0 final2: a newer push supersedes a queued one, so fast skipping never renders a backlog of 24-frame sets.
+        val gen = pushGen.incrementAndGet()
+        worker.execute { if (gen == pushGen.get()) runCatching { render(context, show) } }
     }
+
+    private val pushGen = java.util.concurrent.atomic.AtomicInteger(0)
 
     private fun saveLast(context: Context, n: WidgetNow) {
         context.getSharedPreferences("ondelune_widget", Context.MODE_PRIVATE).edit()
@@ -150,8 +155,11 @@ object WidgetState {
         val night = lampNight || runCatching { com.ondelune.player.ui.DayLight.nightMix > 0.5f }.getOrDefault(false)
         // 2.0 Royal Room Window: the song is set into the picture, so the frames follow the song too.
         val songKey = Integer.toHexString((n.title + "\u0001" + n.artist).hashCode())
-        val key = "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}_$songKey"
-        val scenes = runCatching { royalScenes(context, key, n, skinId, night, pal) }.getOrNull()
+        // v2.3.0 R6: frames are drawn at the widget's real box (px); the size is in the key so a resize redraws.
+        val box = runCatching { boxPx(context, ids) }.getOrNull()
+        val boxKey = box?.let { "${it.first}x${it.second}" } ?: "def"
+        val key = "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}_${songKey}_$boxKey"
+        val scenes = runCatching { royalScenes(context, key, n, skinId, night, pal, box) }.getOrNull()
             ?: runCatching { ensureScenes(context, "${n.albumId ?: -1L}_${skinKey}_${if (night) "n" else "d"}", n.albumId, skinId, night, pal) }.getOrNull()
 
         val open = PendingIntent.getActivity(
@@ -212,6 +220,33 @@ object WidgetState {
         val w = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
         if (w <= 0) return responsive
         return if (w >= 200) wide else small
+    }
+
+    // v2.3.0 R6: the widget's box in pixels from the launcher's options (portrait: min width x max height;
+    // landscape: max width x min height), scaled down to stay under BOX_MAX_PX pixels (about 1.5 MB as ARGB_8888)
+    // and BOX_MAX_SIDE per side; null when the options carry no size (the fixed 2:1 / square frames are used then).
+    private const val BOX_MAX_PX = 380_000f
+    private const val BOX_MAX_SIDE = 1400f
+
+    private fun boxPx(context: Context, ids: IntArray): Pair<Int, Int>? {
+        val m = AppWidgetManager.getInstance(context) ?: return null
+        val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        for (id in ids) {
+            val opts = runCatching { m.getAppWidgetOptions(id) }.getOrNull() ?: continue
+            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            val maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            val wDp = (if (landscape) maxW else minW).takeIf { it > 0 } ?: max(minW, maxW)
+            val hDp = (if (landscape) minH else maxH).takeIf { it > 0 } ?: max(minH, maxH)
+            if (wDp <= 0 || hDp <= 0) continue
+            val w = wDp * density
+            val h = hDp * density
+            val sc = minOf(1f, kotlin.math.sqrt(BOX_MAX_PX / (w * h)), BOX_MAX_SIDE / max(w, h))
+            return Pair(max(64, (w * sc).toInt()), max(64, (h * sc).toInt()))
+        }
+        return null
     }
 
     // ------------------------------------------------------------------ Images (files served by CarArtProvider)
@@ -316,7 +351,7 @@ object WidgetState {
      * keeps the record and arm, centred. Twelve turning frames per song, room and lamp; null on any failure (the
      * v1.0.5 window is used then).
      */
-    private fun royalScenes(context: Context, key: String, n: WidgetNow, skinId: String, night: Boolean, pal: Palette): Scenes? {
+    private fun royalScenes(context: Context, key: String, n: WidgetNow, skinId: String, night: Boolean, pal: Palette, box: Pair<Int, Int>? = null): Scenes? {
         if (key == scenesKey) scenesCached?.let { return it }
         val d = dir(context)
         val wideNames = List(FRAMES) { "w${it}_$key.png" }
@@ -340,15 +375,23 @@ object WidgetState {
                 val plate = decodePlate(context, skinId, if (night) "night_full.webp" else null, spec.portrait.full?.plate ?: "portrait_full.webp", 900)
                     ?: decodePlate(context, skinId, if (night) "night_unfolded.webp" else null, spec.unfolded.plate, 1000)
                     ?: return null
-                wideBg = royalBackground(plate, ROYAL_W, ROYAL_H, 0.16f, true, n, display, pal)
-                smallBg = royalBackground(plate, ROYAL_Q, ROYAL_Q, 0.10f, false, n, display, pal)
+                // v2.3.0 R6: both sets at the box's shape when known (else 2:1 and square, as before); the record's
+                // radius is bounded by the width too so it never leaves the frame. Identical to before at 2:1 / 1:1.
+                val ww = box?.first ?: ROYAL_W
+                val wh = box?.second ?: ROYAL_H
+                val qw = box?.first ?: ROYAL_Q
+                val qh = box?.second ?: ROYAL_Q
+                wideBg = royalBackground(plate, ww, wh, 0.16f, true, n, display, pal)
+                smallBg = royalBackground(plate, qw, qh, 0.10f, false, n, display, pal)
                 plate.recycle()
+                val wr = minOf(wh * 0.39f, ww * 0.195f)
+                val qr = minOf(qw, qh) * 0.35f
                 for (i in 0 until FRAMES) {
                     val angle = i * 360f / FRAMES
-                    val a = royalFrame(wideBg, ROYAL_W * 0.25f, ROYAL_H * 0.5f, ROYAL_H * 0.39f, vinyl, art, ring, arm, armPic, angle, pal)
+                    val a = royalFrame(wideBg, ww * 0.25f, wh * 0.5f, wr, vinyl, art, ring, arm, armPic, angle, pal)
                     save(a, File(d, wideNames[i]))
                     a.recycle()
-                    val b = royalFrame(smallBg, ROYAL_Q * 0.45f, ROYAL_Q * 0.5f, ROYAL_Q * 0.35f, vinyl, art, ring, arm, armPic, angle, pal)
+                    val b = royalFrame(smallBg, qw * 0.45f, qh * 0.5f, qr, vinyl, art, ring, arm, armPic, angle, pal)
                     save(b, File(d, smallNames[i]))
                     b.recycle()
                 }
@@ -399,13 +442,17 @@ object WidgetState {
         c.drawBitmap(mid, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), fp)
         tiny.recycle()
         mid.recycle()
+        // v2.3.0 R6: sizes follow u (the height of the 2:1 band, or the square's side) and the frame follows the
+        // shorter side, so any box shape keeps the same proportions; at 2:1 / 1:1 these equal h as before.
+        val u = if (withText) minOf(h.toFloat(), w / 2f) else minOf(w, h).toFloat()
+        val yOff = (h - u) / 2f
         val dim = Paint()
         dim.color = 0x52000000
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dim)
         // A warm pool where the turntable sits.
         val pool = Paint(Paint.ANTI_ALIAS_FLAG)
         val pcx = if (withText) w * 0.25f else w * 0.45f
-        pool.shader = RadialGradient(pcx, h * 0.5f, h * 0.62f, intArrayOf(0x2EFFD9A0, 0x00000000), null, Shader.TileMode.CLAMP)
+        pool.shader = RadialGradient(pcx, h * 0.5f, u * 0.62f, intArrayOf(0x2EFFD9A0, 0x00000000), null, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), pool)
         if (withText) {
             val shade = Paint()
@@ -420,40 +467,41 @@ object WidgetState {
             val gold = 0xFFD9B26A.toInt()
             val mark = Paint(Paint.ANTI_ALIAS_FLAG)
             mark.typeface = display
-            mark.textSize = h * 0.046f
+            mark.textSize = u * 0.046f
             mark.letterSpacing = 0.32f
             mark.color = gold
-            val my = h * 0.17f
-            drawCrescent(c, x0 + h * 0.017f, my - h * 0.015f, h * 0.019f, gold)
-            c.drawText("ONDELUNE", x0 + h * 0.05f, my, mark)
+            val my = yOff + u * 0.17f
+            drawCrescent(c, x0 + u * 0.017f, my - u * 0.015f, u * 0.019f, gold)
+            c.drawText("ONDELUNE", x0 + u * 0.05f, my, mark)
             // The title (up to two lines) and the artist, in the room's serif; ivory and gold, with a soft shadow.
             val tp = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
             tp.typeface = display
-            tp.textSize = h * 0.092f
+            tp.textSize = u * 0.092f
             tp.color = 0xFFF4E9CF.toInt()
-            tp.setShadowLayer(h * 0.012f, 0f, h * 0.004f, 0xCC000000.toInt())
+            tp.setShadowLayer(u * 0.012f, 0f, u * 0.004f, 0xCC000000.toInt())
             val title = android.text.StaticLayout.Builder.obtain(n.title, 0, n.title.length, tp, colW)
                 .setMaxLines(2).setEllipsize(android.text.TextUtils.TruncateAt.END).setLineSpacing(0f, 0.95f).build()
             c.save()
-            c.translate(x0, h * 0.25f)
+            c.translate(x0, yOff + u * 0.25f)
             title.draw(c)
             c.restore()
             val ap = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
             ap.typeface = display
-            ap.textSize = h * 0.056f
+            ap.textSize = u * 0.056f
             ap.letterSpacing = 0.06f
             ap.color = gold
-            ap.setShadowLayer(h * 0.01f, 0f, h * 0.003f, 0xCC000000.toInt())
+            ap.setShadowLayer(u * 0.01f, 0f, u * 0.003f, 0xCC000000.toInt())
             val artist = android.text.TextUtils.ellipsize(n.artist, ap, colW.toFloat(), android.text.TextUtils.TruncateAt.END).toString()
-            c.drawText(artist, x0, h * 0.25f + title.height + h * 0.085f, ap)
+            c.drawText(artist, x0, yOff + u * 0.25f + title.height + u * 0.085f, ap)
         }
         // The gold hairline frame.
         val fr = Paint(Paint.ANTI_ALIAS_FLAG)
         fr.style = Paint.Style.STROKE
-        fr.strokeWidth = max(1.5f, h * 0.006f)
+        val fs = minOf(w, h).toFloat()
+        fr.strokeWidth = max(1.5f, fs * 0.006f)
         fr.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(0xFF8A6A2F.toInt(), 0xFFF2D58C.toInt(), 0xFF9C7A38.toInt(), 0xFFE8C778.toInt()), null, Shader.TileMode.CLAMP)
-        val ins = h * 0.022f
-        c.drawRoundRect(RectF(ins, ins, w - ins, h - ins), h * 0.07f, h * 0.07f, fr)
+        val ins = fs * 0.022f
+        c.drawRoundRect(RectF(ins, ins, w - ins, h - ins), fs * 0.07f, fs * 0.07f, fr)
         return out
     }
 

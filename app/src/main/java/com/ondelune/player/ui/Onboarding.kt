@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +51,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -199,14 +203,20 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
 @Composable
 private fun StepCard(title: String, body: String, buttons: @Composable () -> Unit) {
     val skin = LocalSkin.current
-    Column(Modifier.widthIn(max = 520.dp).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // v2.2.0 polish: scrolls when it cannot fit (cover screen in landscape, font scale 1.3) instead of clipping its buttons.
+    Column(Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(54.dp)) { drawPath(crescentPath(Offset(size.width / 2, size.height / 2), size.minDimension * 0.42f), skin.accentBright) }
         Spacer(Modifier.height(18.dp))
         Text(title, color = skin.text, fontFamily = skin.display, fontSize = 32.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Text(body, color = skin.text.copy(alpha = 0.8f), fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 18.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(26.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+        // v2.2.0 final2: "Whole phone" + "Choose folders" (≈350 dp at font 1.3) clipped the second pill on the 369 dp cover; stack when narrow for the font size.
+        if (LocalConfiguration.current.screenWidthDp < 360f * LocalDensity.current.fontScale) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+        }
     }
 }
 
@@ -361,7 +371,7 @@ private fun ViewStep(onFinish: () -> Unit) {
     val skin = LocalSkin.current
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var chosen by remember { mutableStateOf(Prefs.portraitHero) }
+    var chosen by remember { mutableStateOf(effectivePortraitView(skin.spec, Prefs.portraitHero)) } // v2.2.0: a hidden view is never the pick
     val lower = remember(skin.spec.evening) { skin.spec.lowerStyleFor(Prefs.lowerStyle) } // v1.0.9: a Signature room's own style
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),

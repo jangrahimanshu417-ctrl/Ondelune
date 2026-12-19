@@ -24,6 +24,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf // v2.3.0 R6
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,10 +38,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.LibraryRepository
+import com.ondelune.player.library.LibrarySync // v2.3.0 R6
 import com.ondelune.player.library.SearchIndex
 import com.ondelune.player.library.rememberAlbumArt
 import com.ondelune.player.lyrics.Lyrics
@@ -99,6 +103,28 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.READ_MEDIA_AUDIO] == true) granted = true
     }
+    // v2.3.0 R6: the media index stamp of the last completed library load, and how many loads are running.
+    val libStamp = remember { arrayOfNulls<String>(1) }
+    val libLoading = remember { intArrayOf(0) }
+    val resumeSeen = remember { booleanArrayOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) } // v2.3.0 R6
+    // v2.2.0 final3: a grant made in Android's App info (after "Not now" / auto-denial) does not restart the app;
+    // pick it up on return. Only flips denied -> granted, which re-keys the library effect below (no new prompt).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (!granted && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            granted = true
+        }
+        // v2.3.0 R6: the first resume is the launch itself (its own load covers it); later ones check the index.
+        if (resumeSeen[0]) resumeTick++
+        resumeSeen[0] = true
+    }
+    // v2.3.0 R6: back in the foreground, reload the library (the Rescan path) only if MediaStore actually changed.
+    LaunchedEffect(resumeTick) {
+        if (resumeTick == 0 || !granted || libLoading[0] > 0) return@LaunchedEffect
+        val last = libStamp[0] ?: return@LaunchedEffect
+        val nowStamp = withContext(Dispatchers.IO) { LibrarySync.mediaStamp(context) } ?: return@LaunchedEffect
+        if (nowStamp != last && libLoading[0] == 0) state.libraryVersion++
+    }
     fun askPermission() {
         val wanted = mutableListOf(Manifest.permission.READ_MEDIA_AUDIO)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -114,9 +140,20 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
 
     // ---------- Library ----------
     LaunchedEffect(granted, state.libraryVersion) {
-        if (!granted) return@LaunchedEffect
-        val lib = withContext(Dispatchers.IO) { runCatching { LibraryRepository.load(context) }.getOrNull() }
+        if (!granted) {
+            // v2.2.0 final3: re-check at the moment of a load / Rescan; flipping granted re-keys this effect, which then loads.
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) granted = true
+            return@LaunchedEffect
+        }
+        // v2.3.0 R6: stamp taken before the load, so a change made while it runs is still seen on the next resume.
+        libLoading[0]++
+        val (stamp, lib) = try {
+            withContext(Dispatchers.IO) { LibrarySync.mediaStamp(context) to runCatching { LibraryRepository.load(context) }.getOrNull() }
+        } finally {
+            libLoading[0]--
+        }
         if (lib != null) {
+            if (stamp != null) libStamp[0] = stamp // v2.3.0 R6
             state.index = withContext(Dispatchers.Default) { SearchIndex(lib) }
             state.library = lib
             // Playlist files in the music folders become playlists (new or changed files only).
@@ -309,6 +346,14 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val tileNight = rememberSkinImage(
         spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerNight["${lowerStyle}_tile"] else null, 768, 768,
     )
+    // v2.2.0: the panel's own dusk (art and tile), so the lower panel turns with the room's dusk plate.
+    val lowerDuskArt = rememberSkinImage(
+        spec.id, if (evening != null && nightWanted) evening.lowerDusk[lowerStyle] else null,
+        maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
+    )
+    val tileDusk = rememberSkinImage(
+        spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerDusk["${lowerStyle}_tile"] else null, 768, 768,
+    )
     // 2.0.3: the night palette (light text) follows the room, so the clock's night counts as well as the lamp's.
     val clockNightOn by remember { derivedStateOf { DayLight.nightMix >= 0.5f } }
     LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id, clockNightOn) {
@@ -326,6 +371,10 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         }
         Evening.nightPalette = motion.nightTarget >= 0.5f || DayLight.nightMix >= 0.5f
     }
+    // v2.3.0 R6: decode this room's tonearm pictures ahead of the first swing (the draw path still decodes if not ready).
+    LaunchedEffect(spec) {
+        withContext(Dispatchers.Default) { runCatching { ArmSprites.prewarm(spec) } }
+    }
     val vinyl by produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.IO) { SkinStore.vinyl(context, 1024) }
     }
@@ -334,15 +383,19 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     var lyricsLoading by remember { mutableStateOf(false) }
     // "Search online" asks once for this track, past the recent-miss marker and on any network.
     var searchFor by remember { mutableStateOf<Long?>(null) }
-    val lyrics by produceState<Lyrics?>(null, track?.id, prefsVersion, searchFor) {
+    // v2.3.0 R6: key the load on the settings lyrics actually read, not on every save (which blanked them to "loading").
+    val lyricsPrefs = remember(prefsVersion) { Triple(Prefs.lyricsOnline, Prefs.preferLrc, Prefs.treeUris) }
+    val lyrics by produceState<Lyrics?>(null, track?.id, lyricsPrefs, searchFor) {
         val t = track
         if (t == null) {
             value = null
+            lyricsLoading = false // v2.2.0 final: a load cancelled by the queue emptying left "loading" showing
             return@produceState
         }
         val force = searchFor == t.id
         lyricsLoading = true
-        val found = runCatching { LyricsRepo.load(context, t, force) }.getOrNull()
+        // v2.2.0 final: let a track change cancel the old load instead of it writing null/not-loading over the new one
+        val found = try { LyricsRepo.load(context, t, force) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
         value = found
         lyricsLoading = false
         if (force) {
@@ -496,6 +549,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     LocalDuskPlate provides duskPlate,
                     LocalLowerNightArt provides lowerNightArt,
                     LocalLowerTiles provides (tileDay to tileNight),
+                    LocalLowerDusk provides (lowerDuskArt to tileDusk),
                 ) {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
                         if (isCompact) {
@@ -544,9 +598,13 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             CertificateOverlay(state) // v0.7 (B)
             SignalPathOverlay(state) // v0.9.5 T10: Signal Path card G
             RecapOverlay(state) // v0.9 B: The Ondelune Year
+            HallOverlay(state) // v2.2.0: the Hall of Records
+            MondayOverlay(state) // v2.2.0: The Monday Selection
+            HallWatcher(state) // v2.2.0: a new gold, platinum or diamond disc is announced once
             Toast(ui.toast)
             FrameMeterLayer(state) // v0.9.5 T1: hidden frame meter (no cost when off)
             EggsLayer(state) // v0.9.5 T8: hidden easter eggs + Liner notes (hold the Settings coin)
+            NightstandOverlay(state) // v2.2.0: the bedside record, over the lock screen while open
 
             if (onboarding && !showIntro) {
                 Onboarding(state, granted, onAskPermission = { askPermission() }) {

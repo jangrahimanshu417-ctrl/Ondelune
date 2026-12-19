@@ -100,8 +100,9 @@ fun QueueDrawer(state: AppState) {
                 Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("The stack", color = skin.text, fontFamily = skin.display, fontSize = 26.sp)
+                        // v2.2.0 polish: "1 records" read wrong; the count now agrees with its noun.
                         Text(
-                            if (ids.isEmpty()) "Nothing queued" else "${ids.size} records · hold to move, swipe to lift off",
+                            if (ids.isEmpty()) "Nothing queued" else "${ids.size} record${if (ids.size == 1) "" else "s"} · hold to move, swipe to lift off",
                             color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
                         )
                     }

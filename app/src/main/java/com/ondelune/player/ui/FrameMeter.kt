@@ -38,6 +38,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -626,7 +629,8 @@ fun FrameMeterLayer(state: AppState) {
             color = Color.White.copy(alpha = 0.45f),
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.padding(top = 28.dp, end = 10.dp),
+            // v2.2.0 polish: kept clear of the status bar and the cutout (sideways too) instead of a fixed 28 dp.
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 4.dp, end = 10.dp),
         )
     }
 }

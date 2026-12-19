@@ -188,8 +188,10 @@ private fun NicheTiles(
     seamless: Boolean,
     pal: Palette,
     modifier: Modifier,
+    dusk: ImageBitmap? = null,
 ) {
     val nightState = rememberUpdatedState(night)
+    val duskState = rememberUpdatedState(dusk)
     Spacer(
         modifier.drawWithCache {
             val s = geo.sleeve
@@ -217,16 +219,25 @@ private fun NicheTiles(
                 if (items.isEmpty()) return@onDrawBehind
                 val src = tileBounds(d)
                 val aspect = src.width.toFloat() / src.height.coerceAtLeast(1)
-                val wN = if (seamless) pitch else min(max(hN * aspect, min(pitch * 0.97f, hN * aspect * 1.08f)), pitch * 0.99f)
+                // v2.2.0: a bay is exactly one pitch wide, its stand line on the row's base line.
+                val bayH = pitch / aspect.coerceAtLeast(0.05f)
+                val wN = if (seamless || geo.bays) pitch else min(max(hN * aspect, min(pitch * 0.97f, hN * aspect * 1.08f)), pitch * 0.99f)
+                val tileTop = if (geo.bays) railY - geo.bayStand * bayH else top
+                val tileH = if (geo.bays) bayH else hN
                 val n = nightState.value?.takeIf { it.isAlive() }
-                val na = if (n != null) Evening.panelAlpha(motion.night) else 0f
+                // v2.2.0: a dusk tile follows the room's plate exactly (same dusk and night ramps as the plate).
+                val du = duskState.value?.takeIf { it.isAlive() }
+                val na = if (n == null) 0f else if (du != null) max(Evening.nightAlpha(motion.night), DayLight.nightMix) else Evening.panelAlpha(motion.night)
+                val da = if (du != null && na < 0.998f) max(Evening.duskAlpha(motion.night), DayLight.duskMix) else 0f
+                val duSrc = if (du != null) tileBounds(du) else null
                 val nSrc = if (n != null) tileBounds(n) else null
                 val start = info.viewportStartOffset
-                val dstSize = IntSize(wN.roundToInt().coerceAtLeast(1), hN.roundToInt().coerceAtLeast(1))
+                val dstSize = IntSize(wN.roundToInt().coerceAtLeast(1), tileH.roundToInt().coerceAtLeast(1))
                 fun one(cx: Float) {
                     if (cx + wN / 2f < 0f || cx - wN / 2f > size.width) return
-                    val dst = IntOffset((cx - wN / 2f).roundToInt(), top.roundToInt())
+                    val dst = IntOffset((cx - wN / 2f).roundToInt(), tileTop.roundToInt())
                     if (na < 0.998f) drawImage(d, src.topLeft, src.size, dst, dstSize, filterQuality = FilterQuality.High)
+                    if (du != null && duSrc != null && da > 0.002f) drawImage(du, duSrc.topLeft, duSrc.size, dst, dstSize, alpha = da, filterQuality = FilterQuality.High)
                     if (n != null && nSrc != null && na > 0.002f) drawImage(n, nSrc.topLeft, nSrc.size, dst, dstSize, alpha = na, filterQuality = FilterQuality.High)
                 }
                 for (it in items) one(it.offset - start + it.size / 2f)
@@ -432,6 +443,9 @@ fun SleeveRow(
         val tiles = LocalLowerTiles.current
         if (geo.style == "gallery" && tiles.first != null) {
             NicheTiles(listState, geo, tiles.first, tiles.second, state.motion, skin.spec.lower.gallery.tileAspect > 0.1f, pal, Modifier.fillMaxSize())
+        } else if (geo.bays && tiles.first != null) {
+            // v2.2.0: shelf/glass bays (the Taj's glowing jali), one per sleeve, moving with the row; with the room's dusk.
+            NicheTiles(listState, geo, tiles.first, tiles.second, state.motion, false, pal, Modifier.fillMaxSize(), LocalLowerDusk.current.second)
         }
         LazyRow(
             state = listState,
@@ -504,8 +518,12 @@ private fun StandingSleeve(item: RowItem, geo: LowerGeo, listState: LazyListStat
     val art = rememberAlbumArt(item.artId, item.artTrack)
     val px = geo.sleeve
     val reflect = geo.style == "glass"
-    val pivotY = (px / geo.rowH).coerceIn(0.5f, 1f)
-    val extraDp = (rowHDp - sleeveDp).coerceAtLeast(0.dp)
+    // v2.2.0: in bays the row box starts at the bays' top, so the sleeve sits geo.sleeveY lower; every sleeve keeps its size.
+    val bays = geo.bays
+    val topPx = if (bays) geo.sleeveY.coerceAtLeast(0f) else 0f
+    val topDp = with(LocalDensity.current) { topPx.toDp() }
+    val pivotY = ((topPx + px) / geo.rowH).coerceIn(0.5f, 1f)
+    val extraDp = (rowHDp - topDp - sleeveDp).coerceAtLeast(0.dp)
     Box(
         Modifier
             .width(sleeveDp)
@@ -513,12 +531,13 @@ private fun StandingSleeve(item: RowItem, geo: LowerGeo, listState: LazyListStat
             .graphicsLayer {
                 val d = centerDistance(listState, index)
                 transformOrigin = TransformOrigin(0.5f, pivotY)
-                val s = 1f - 0.3f * d
+                val s = if (bays) 1f else 1f - 0.3f * d
                 scaleX = s
                 scaleY = s
-                alpha = 1f - 0.25f * d
+                alpha = if (bays) 1f else 1f - 0.25f * d
             }
-            .tapAndHold(item.onTap, item.onLongPress),
+            .tapAndHold(item.onTap, item.onLongPress)
+            .padding(top = topDp),
     ) {
         // Soft contact shadow where the sleeve meets the surface.
         Spacer(

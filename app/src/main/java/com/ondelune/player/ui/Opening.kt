@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -319,17 +320,18 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
         }
     }
     // 2.0.2: the welcome beat over the landed record, then the room comes up.
-    val tsec = clock.value * OPENING_MS / 1000f
-    val titleA = out.value * smooth(seg(tsec, 3.1f, 3.9f)) * (1f - smooth(seg(tsec, 4.9f, 5.5f)))
-    if (titleA > 0.01f) {
+    // v2.2.0 final2: the clock is read in the layers (redraw only); composition reads just when the texts show
+    val showTitle by remember(request) { derivedStateOf { openingTitleAlpha(clock.value, out.value) > 0.01f } }
+    val showHint by remember(request) { derivedStateOf { openingHintAlpha(clock.value, out.value) > 0.01f } }
+    if (showTitle) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .padding(top = 132.dp)
                 .graphicsLayer {
-                    alpha = titleA
-                    translationY = (1f - smooth(seg(tsec, 3.1f, 4.1f))) * 14.dp.toPx()
+                    alpha = openingTitleAlpha(clock.value, out.value)
+                    translationY = (1f - smooth(seg(clock.value * OPENING_MS / 1000f, 3.1f, 4.1f))) * 14.dp.toPx()
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -353,8 +355,7 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
         }
     }
     // A quiet hint that a tap skips it.
-    val hintA = out.value * 0.55f * smooth(seg(tsec, 0.8f, 1.4f)) * (1f - smooth(seg(tsec, 4.4f, 5.0f)))
-    if (hintA > 0.01f) {
+    if (showHint) {
         Text(
             "tap to skip",
             color = Color(0xFFE9DCC2),
@@ -364,7 +365,7 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 56.dp)
-                .graphicsLayer { alpha = hintA },
+                .graphicsLayer { alpha = openingHintAlpha(clock.value, out.value) },
         )
     }
     }
@@ -389,6 +390,18 @@ private class OpeningPlates(val spindle: ImageBitmap, val cut: ImageBitmap?, val
 private fun seg(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
 
 private fun smooth(x: Float): Float = x * x * (3f - 2f * x)
+
+/** The welcome title's alpha at clock [c] (0..1 of the opening) under the skip fade [o]. */
+private fun openingTitleAlpha(c: Float, o: Float): Float {
+    val t = c * OPENING_MS / 1000f
+    return o * smooth(seg(t, 3.1f, 3.9f)) * (1f - smooth(seg(t, 4.9f, 5.5f)))
+}
+
+/** The "tap to skip" hint's alpha at clock [c] under the skip fade [o]. */
+private fun openingHintAlpha(c: Float, o: Float): Float {
+    val t = c * OPENING_MS / 1000f
+    return o * 0.55f * smooth(seg(t, 0.8f, 1.4f)) * (1f - smooth(seg(t, 4.4f, 5.0f)))
+}
 
 /** The room the opening frames the record with. */
 private fun AppState.skinIdForOpening(): String = runCatching { Prefs.skinId }.getOrDefault("midnight")

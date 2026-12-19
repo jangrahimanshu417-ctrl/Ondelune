@@ -83,7 +83,14 @@ fun RecapShareSheet(
         if (job != null) return
         job = scope.launch {
             try {
-                val bmp = capture(shape)
+                // v2.2.0 polish: a failed capture (e.g. out of memory) is a toast, never a crash or a stuck Save/Share.
+                val bmp = try {
+                    capture(shape)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    null
+                }
                 if (bmp == null) {
                     state.toast(if (saving) "The picture could not be saved" else "The picture could not be shared")
                 } else if (saving) {

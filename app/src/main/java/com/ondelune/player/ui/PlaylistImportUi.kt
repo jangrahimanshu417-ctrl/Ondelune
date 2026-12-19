@@ -91,14 +91,18 @@ fun rememberPlaylistExportAll(state: AppState): () -> Unit {
 @Composable
 fun ImportResultSheet(state: AppState) {
     val ui = state.ui
-    val results = ui.importResults
+    val live = ui.importResults
+    // v2.2.0 final2: keep the last cards through the sheet's fade-out (the list emptied and the title flipped to plural).
+    val held = remember { arrayOfNulls<List<ImportCandidate>>(1) }
+    if (live != null) held[0] = live
+    val results = held[0]
     val skin = LocalSkin.current
     val view = LocalView.current
     fun remove(c: ImportCandidate) {
         val left = (ui.importResults ?: emptyList()).filter { it.key != c.key }
         ui.importResults = left.ifEmpty { null }
     }
-    GlassSheet(results != null, onDismiss = { ui.importResults = null }, heightFraction = 0.82f) {
+    GlassSheet(live != null, onDismiss = { ui.importResults = null }, heightFraction = 0.82f) {
         SheetTitle(
             if ((results?.size ?: 0) == 1) "Imported playlist" else "Imported playlists",
             "Keep what you like; nothing is saved until you do.",
@@ -151,6 +155,7 @@ fun ImportResultSheet(state: AppState) {
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         GoldButton("Keep", filled = true, enabled = c.trackIds.isNotEmpty()) {
+                            if (ui.importResults?.any { it.key == c.key } != true) return@GoldButton // v2.2.0 final2: a held card (fading out) must not be kept twice
                             view.haptic(HapticFeedbackConstants.CONFIRM)
                             PlaylistIo.keep(c)
                             state.toast("“${c.name}” is in your playlists")

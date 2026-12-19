@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding // v2.3.0 R6
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -258,7 +260,9 @@ fun GlyphIcon(
 ) {
     val view = LocalView.current
     val m = if (onClick != null) {
-        modifier.size(size + 20.dp).tap {
+        // v2.3.0 R6: touch box is at least 48 x 48 dp; the glyph itself stays `size`, centred.
+        val touch = if (size + 20.dp < 48.dp) 48.dp else size + 20.dp
+        modifier.size(touch).tap {
             view.haptic()
             onClick()
         }
@@ -307,6 +311,7 @@ fun GlassSheet(
                     .border(1.dp, skin.accent.copy(alpha = 0.18f), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .pointerInput(Unit) { detectTapGestures { } }
                     .navigationBarsPadding()
+                    .imePadding() // v2.3.0 R6: lift sheet content above the keyboard (no-op without one; overlaps nav-bar inset, not added twice)
                     .padding(horizontal = 22.dp, vertical = 12.dp),
             ) {
                 Box(
@@ -328,7 +333,7 @@ fun SheetTitle(title: String, subtitle: String? = null) {
     val skin = LocalSkin.current
     Text(title, color = skin.text, fontFamily = skin.display, fontSize = 26.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (subtitle != null) {
-        Text(subtitle, color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 2)
+        Text(subtitle, color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: a long subtitle was cut mid-word
     }
     Spacer(Modifier.height(12.dp))
 }
@@ -604,6 +609,9 @@ fun Engraved(text: String, modifier: Modifier = Modifier, size: TextUnit = 10.sp
 @Composable
 fun BoxScope.Toast(text: String?) {
     val skin = LocalSkin.current
+    // v2.2.0 final2: keep the last words while it fades out (it shrank to an empty pill for the 500 ms fade)
+    val last = remember { arrayOf("") }
+    if (text != null) last[0] = text
     AnimatedVisibility(
         text != null,
         enter = fadeIn(tween(300)),
@@ -611,7 +619,7 @@ fun BoxScope.Toast(text: String?) {
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp),
     ) {
         Text(
-            text ?: "",
+            text ?: last[0],
             color = skin.text,
             fontFamily = skin.displayItalic,
             fontStyle = FontStyle.Italic,

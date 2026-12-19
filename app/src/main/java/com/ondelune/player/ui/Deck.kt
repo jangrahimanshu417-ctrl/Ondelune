@@ -214,7 +214,8 @@ fun DeckDriver(
                 continue
             }
             withFrameNanos { now ->
-                val dt = if (last == 0L) 0f else ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                // v2.2.0 final2: a gap over 250 ms means frames were paused (app/screen off): restart at 0, no 50 ms lurch on resume
+                val dt = if (last == 0L || now - last > 250_000_000L) 0f else ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = now
                 motion.time += dt
 

@@ -141,12 +141,15 @@ class PlaylistMatcher(private val lib: Library) {
     }
 
     companion object {
-        private val DIACRITICS = Regex("\\p{Mn}+")
+        // v2.2.0 final3: strip only Latin accents (NFD U+0300–036F) and Devanagari spelling variants (candrabindu/anusvara, nukta);
+        // Devanagari vowel signs ु ू ृ े ै and virama are \p{Mn} too and distinguish words ("जाने" vs "जान").
+        private val DIACRITICS = Regex("[\\u0300-\\u036f\\u0900-\\u0902\\u093c]+")
         private val FEAT = Regex("\\s*[(\\[]?\\s*\\b(feat\\.?|ft\\.?|featuring)\\s+[^)\\]]*[)\\]]?", RegexOption.IGNORE_CASE)
         private val TAG_WORDS = "remaster|remastered|live|version|edit|mono|stereo|deluxe|bonus|demo|acoustic|single|explicit|clean|radio|anniversary|expanded|bit|khz"
         private val BRACKET_TAG = Regex("[(\\[][^)\\]]*\\b($TAG_WORDS)\\b[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
         private val DASH_TAG = Regex("\\s[-–—]\\s[^-–—]*\\b($TAG_WORDS)\\b.*$", RegexOption.IGNORE_CASE)
-        private val PUNCT = Regex("[^\\p{L}\\p{N}]+")
+        // v2.2.0 final: keep Devanagari vowel signs (\p{Mc}); stripping them made "दिल", "दल" and "दाल" one title
+        private val PUNCT = Regex("[^\\p{L}\\p{M}\\p{N}]+")
         private val ARTIST_SPLIT = Regex("\\s*(,|;|/|&|\\+|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bfeaturing\\b|\\bwith\\b|\\bx\\b|\\band\\b)\\s*", RegexOption.IGNORE_CASE)
 
         fun stripAccents(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(DIACRITICS, "")

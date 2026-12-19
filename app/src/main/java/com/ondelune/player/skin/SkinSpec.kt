@@ -283,6 +283,15 @@ data class LowerArt(
     val tileAspect: Float = 0f,
     /** v1.0.10: how much of the drawer's floor depth a sleeve fills (drawer only; 0.98 is the classic full drawer). */
     val fill: Float = 0.98f,
+    /**
+     * v2.2.0: lay this style's slot out as another style ("gallery", "drawer", "carousel", "shelf" or "glass"),
+     * e.g. a room's glass slot drawn as a second curved shelf; null: the slot's own layout.
+     */
+    val layout: String? = null,
+    /** v2.2.0: shelf/glass with a [tile] (one bay per sleeve, e.g. the Taj's jali): the sleeve's width / the bay's width. */
+    val tileFill: Float = 0.62f,
+    /** v2.2.0: shelf/glass bays: where the sleeves stand, as a fraction of the bay tile's height from its top. */
+    val tileStand: Float = 0.96f,
 )
 
 data class LowerSpec(
@@ -392,6 +401,8 @@ data class EveningSpec(
     val dusk: Map<String, String> = emptyMap(),
     val lowerNight: Map<String, String> = emptyMap(),
     val nightPalette: Palette? = null,
+    /** v2.2.0: the lower panel's dusk art per style (and "<style>_tile"), so the panel turns with the room; empty: none. */
+    val lowerDusk: Map<String, String> = emptyMap(),
 ) {
     /** The dusk plate of a view: "unfolded" or a portrait hero view; null when the room has none. */
     fun duskPlate(view: String): String? = dusk[view]
@@ -430,6 +441,8 @@ data class SkinSpec(
     val wide: UnfoldedSpec? = null,
     /** v2.0: the table seen from above, wide, for a phone or tablet held sideways in the Tabletop view; null: none. */
     val wideTable: UnfoldedSpec? = null,
+    /** v2.2.0: portrait views this room leaves out (Prefs.PORTRAIT_VIEWS ids, e.g. "close"); a saved one plays as "full". */
+    val hideViews: Set<String> = emptySet(),
 ) {
     /** v1.0.10: the room as drawn in the given posture (the flex room replaces the unfolded one in tabletop). */
     fun forPosture(tabletop: Boolean): SkinSpec =
@@ -591,6 +604,10 @@ data class SkinSpec(
                 flex = flex,
                 wide = wide,
                 wideTable = wideTable,
+                hideViews = runCatching {
+                    val hv = o.optJSONArray("hideViews")
+                    if (hv == null) emptySet() else (0 until hv.length()).map { hv.optString(it).lowercase() }.filter { it.isNotBlank() && it != "full" }.toSet()
+                }.getOrDefault(emptySet()),
             )
         }
 
@@ -642,6 +659,7 @@ data class SkinSpec(
                 dusk = dusk,
                 lowerNight = names(o.optJSONObject("lowerNight")),
                 nightPalette = nightPalette,
+                lowerDusk = names(o.optJSONObject("lowerDusk")),
             )
         }
 
@@ -902,6 +920,10 @@ data class SkinSpec(
                 tile = o.optString("tile", "").trim().takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: def.tile,
                 tileAspect = f(o, "tileAspect", def.tileAspect).coerceIn(0f, 3f),
                 fill = f(o, "fill", def.fill).coerceIn(0.4f, 1f),
+                layout = o.optString("layout", "").trim().lowercase()
+                    .takeIf { it in setOf("gallery", "drawer", "carousel", "shelf", "glass") } ?: def.layout,
+                tileFill = f(o, "tileFill", def.tileFill).coerceIn(0.3f, 0.95f),
+                tileStand = f(o, "tileStand", def.tileStand).coerceIn(0.5f, 1f),
             )
         }
 

@@ -13,8 +13,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 47 // v2.1.0
-        versionName = "2.1.0" // v2.1.0
+        versionCode = 49 // v2.3.0 (includes the held 2.2.0 work)
+        versionName = "2.3.0" // v2.3.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -80,3 +80,46 @@ dependencies {
 
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 }
+
+// v2.3.0: bundle the rooms' and the Recap's open-licence typefaces (SIL OFL, Google Fonts) into the app at build
+// time, so the real Cormorant Garamond / Jost / Playfair / IM Fell / Caveat are there from the first launch, offline.
+// The build machine downloads them; a failed download only logs a warning (the app then fetches them at runtime).
+val ondeluneFonts = tasks.register("ondeluneFetchFonts") {
+    val fontDir = file("src/main/assets/fonts")
+    doLast {
+        fontDir.mkdirs()
+        val base = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
+        val wanted = listOf(
+            "CormorantGaramond.ttf" to "cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf",
+            "CormorantGaramond-Italic.ttf" to "cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf",
+            "Jost.ttf" to "jost/Jost%5Bwght%5D.ttf",
+            "PlayfairDisplay.ttf" to "playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf",
+            "PlayfairDisplay-Italic.ttf" to "playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf",
+            "IMFellEnglish.ttf" to "imfellenglish/IMFeENrm28P.ttf",
+            "IMFellEnglish-Italic.ttf" to "imfellenglish/IMFeENit28P.ttf",
+            "Caveat.ttf" to "caveat/Caveat%5Bwght%5D.ttf",
+        )
+        for ((name, rel) in wanted) {
+            val dest = java.io.File(fontDir, name)
+            if (dest.length() > 10_000L) continue
+            try {
+                val conn = java.net.URI(base + rel).toURL().openConnection()
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 60_000
+                val part = java.io.File(fontDir, "$name.part")
+                conn.getInputStream().use { input -> part.outputStream().use { out -> input.copyTo(out) } }
+                if (part.length() < 10_000L) {
+                    part.delete()
+                    logger.warn("Ondelune: font $name looked wrong and was skipped")
+                } else {
+                    dest.delete()
+                    part.renameTo(dest)
+                }
+            } catch (e: Exception) {
+                java.io.File(fontDir, "$name.part").delete()
+                logger.warn("Ondelune: font $name not bundled (${e.message}); the app will fetch it at runtime")
+            }
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(ondeluneFonts) }

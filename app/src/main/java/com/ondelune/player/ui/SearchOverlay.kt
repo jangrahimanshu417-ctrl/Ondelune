@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -125,6 +126,7 @@ fun SearchOverlay(state: AppState) {
                 .background(Brush.verticalGradient(listOf(Color(0xF5050710), Color(0xFA0A0D18))))
                 .tap { }
                 .statusBarsPadding()
+                .navigationBarsPadding() // v2.2.0 polish: in landscape the side nav bar covered the close button and the last results
                 .imePadding(),
         ) {
             Column(Modifier.fillMaxSize()) {
@@ -251,7 +253,7 @@ fun SearchOverlay(state: AppState) {
                                 Rising("l${h.track.id}_$query", i) {
                                     Column(Modifier.fillMaxWidth().tapAndHold({ play(list, i) }, { ui.menu = MenuTarget(h.track, null) }).padding(vertical = 8.dp)) {
                                         Text("“${h.line}”", color = skin.accentBright, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text("${h.track.title} · ${h.track.artist}", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body, maxLines = 1)
+                                        Text("${h.track.title} · ${h.track.artist}", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: long titles cut off without an ellipsis
                                         WhyTag("lyric line")
                                     }
                                 }

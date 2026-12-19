@@ -392,7 +392,7 @@ fun Track.toMediaItem(): MediaItem =
                 .setAlbumTitle(album)
                 .setAlbumArtist(albumArtist ?: artist)
                 // Served by Ondelune's own artwork provider, so Android Auto and the notification can read it.
-                .setArtworkUri(com.ondelune.player.playback.CarArt.album(albumId))
+                .setArtworkUri(com.ondelune.player.playback.CarArt.nowPlaying(albumId)) // v2.2.0: the Lock-screen record when on
                 .build(),
         )
         .build()

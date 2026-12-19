@@ -214,6 +214,7 @@ internal fun BrowseTopBar(state: AppState, look: SettingsLook, title: String, mo
         }
         SmallCaps(title, look.gold, Modifier.align(Alignment.Center), size = 10.sp, spacing = 3.4.sp)
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            MondayCrescent(state) // v2.2.0: this week's selection is waiting
             Box(
                 Modifier
                     .size(40.dp)
@@ -1081,6 +1082,7 @@ private fun SleevePull(state: AppState, album: Album, look: SettingsLook, pull: 
         }
         Row(
             Modifier
+                .fillMaxWidth(0.5f) // v2.2.0 final: a long (multi-artist) name ellipsizes before the Now playing tag instead of running under it
                 .statusBarsPadding()
                 .padding(start = 4.dp, top = 4.dp)
                 .graphicsLayer { alpha = pull.value },

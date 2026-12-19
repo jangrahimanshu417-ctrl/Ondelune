@@ -38,7 +38,8 @@ data class SearchResults(
     val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && folders.isEmpty() && lyrics.isEmpty()
 }
 
-private val SPLIT = Regex("[^\\p{L}\\p{N}]+")
+// v2.2.0 final: keep spacing vowel signs (Devanagari ि ा ी ो are \p{Mc}) inside words; "दिल" no longer splits to "द","ल"
+private val SPLIT = Regex("[^\\p{L}\\p{M}\\p{N}]+")
 
 /** A prebuilt lowercase index for diacritic-insensitive, typo-tolerant search. */
 class SearchIndex(private val library: Library) {

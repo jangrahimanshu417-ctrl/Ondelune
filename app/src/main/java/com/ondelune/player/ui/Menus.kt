@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +49,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -89,9 +93,13 @@ private fun MenuItem(text: String, glyph: Glyph? = null, onClick: () -> Unit) {
 @Composable
 fun TrackMenuSheet(state: AppState) {
     val ui = state.ui
-    val target = ui.menu
+    val live = ui.menu
+    // v2.2.0 final2: keep the song/album through the sheet's slide-out (it emptied to a blank header and three bare actions).
+    val held = remember { arrayOfNulls<MenuTarget>(1) }
+    if (live != null) held[0] = live
+    val target = held[0]
     val skin = LocalSkin.current
-    GlassSheet(visible = target != null, onDismiss = { ui.menu = null }, maxWidth = 560.dp, heightFraction = 0.8f) {
+    GlassSheet(visible = live != null, onDismiss = { ui.menu = null }, maxWidth = 560.dp, heightFraction = 0.8f) {
         val t = target?.track
         val a = target?.album ?: t?.let { state.library?.albumOf(it) }
         val tracks = when {
@@ -104,11 +112,20 @@ fun TrackMenuSheet(state: AppState) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(t?.title ?: a?.title ?: "", color = skin.text, fontFamily = skin.display, fontSize = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(t?.artist ?: a?.artist ?: "", color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1)
+                Text(t?.artist ?: a?.artist ?: "", color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: long artist names cut off without an ellipsis
             }
         }
         Spacer(Modifier.height(10.dp))
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                // v2.2.0 final2: the held song stays visible while the sheet slides out; swallow taps then so nothing runs twice.
+                .pointerInput(live == null) {
+                    if (live == null) awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                },
+        ) {
             if (t == null && a != null) {
                 MenuItem("Play", Glyph.PLAY) {
                     state.play(a.tracks, 0, albumContext(a))
@@ -229,7 +246,7 @@ fun AddToPlaylistSheet(state: AppState) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = skin.text, fontFamily = skin.display, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${p.trackIds.size} songs", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
+                        Text("${p.trackIds.size} song${if (p.trackIds.size == 1) "" else "s"}", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body) // v2.2.0 final2: "1 songs"
                     }
                 }
             }
@@ -322,7 +339,11 @@ fun SleepDial(state: AppState, anchor: Offset?) {
     val skin = LocalSkin.current
     val view = LocalView.current
     val sleep by AudioBus.sleep.collectAsState()
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // v2.2.0 final2: the dial (260 dp wide, ~430 dp tall) is kept on screen; under a low or right-hand lamp it ran off the edge.
+        val boxW = constraints.maxWidth
+        val boxH = constraints.maxHeight
+        val dialH = remember { mutableIntStateOf(0) }
         AnimatedVisibility(ui.sleepDial, enter = fadeIn(tween(200)), exit = fadeOut(tween(300))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).pointerInput(Unit) { detectTapGestures { ui.sleepDial = false } })
         }
@@ -331,7 +352,11 @@ fun SleepDial(state: AppState, anchor: Offset?) {
             enter = scaleIn(tween(260), initialScale = 0.6f) + fadeIn(tween(200)),
             exit = scaleOut(tween(220), targetScale = 0.7f) + fadeOut(tween(200)),
             modifier = if (anchor != null) {
-                Modifier.offset { androidx.compose.ui.unit.IntOffset((anchor.x - 40.dp.toPx()).toInt().coerceAtLeast(8), (anchor.y + 30.dp.toPx()).toInt()) }
+                Modifier.offset {
+                    val x = (anchor.x - 40.dp.toPx()).toInt().coerceAtMost(boxW - 260.dp.roundToPx() - 8).coerceAtLeast(8)
+                    val y = (anchor.y + 30.dp.toPx()).toInt().coerceAtMost(boxH - dialH.intValue - 8).coerceAtLeast(8)
+                    androidx.compose.ui.unit.IntOffset(x, y)
+                }
             } else {
                 Modifier.align(Alignment.Center)
             },
@@ -339,6 +364,7 @@ fun SleepDial(state: AppState, anchor: Offset?) {
             Column(
                 Modifier
                     .width(260.dp)
+                    .onSizeChanged { dialH.intValue = it.height }
                     .clip(RoundedCornerShape(22.dp))
                     .background(Brush.verticalGradient(listOf(Color(0xF0161A26), Color(0xF8090B12))))
                     .border(1.dp, skin.accent.copy(alpha = 0.35f), RoundedCornerShape(22.dp))

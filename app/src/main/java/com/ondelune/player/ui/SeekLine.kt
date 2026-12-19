@@ -33,6 +33,21 @@ import kotlin.math.abs
 private const val SEEK_INSET = 0.06f
 private const val SEEK_ANIM_MS = 180
 
+/** A time label that is formatted again only when its whole second changes. */
+private class TimeLabel(private val prefix: String) {
+    private var key = Long.MIN_VALUE
+    private var text = ""
+
+    fun of(ms: Long): String {
+        val k = ms.coerceAtLeast(0L) / 1000L
+        if (k != key) {
+            key = k
+            text = prefix + formatTime(ms)
+        }
+        return text
+    }
+}
+
 /**
  * The seek line. At rest: a 1 px line in the panel text colour at about 22%, the played part in the accent
  * at about 45%, no thumb, and tiny elapsed / remaining times just above each end (body font, 10 sp, about
@@ -68,6 +83,10 @@ fun SeekLine(
     val paint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
     }
+    // v2.2.0 final2: the times redraw every frame while playing; String.format only when the second changes.
+    val elapsedLabel = remember { TimeLabel("") }
+    val remainLabel = remember { TimeLabel("−") }
+    val previewLabel = remember { TimeLabel("") }
     val swipe by rememberUpdatedState(onVerticalSwipe)
     val on by rememberUpdatedState(enabled)
     Box(
@@ -93,7 +112,8 @@ fun SeekLine(
                     val ch = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!ch.pressed) {
                         // A tap seeks where it landed; a horizontal drag seeks on release.
-                        if (!vertical && dur > 0L) {
+                        // v2.2.0 final2: a cancelled touch (system back swipe, fold) arrives as a consumed "up"; it must not seek (it restarted the song from the edge).
+                        if (!vertical && dur > 0L && !ch.isConsumed) {
                             ch.consume()
                             val target = drag
                             if (target != null) state.seekTo((target * dur).toLong())
@@ -156,15 +176,17 @@ fun SeekLine(
                 paint.color = lineColor.copy(alpha = 0.30f + 0.70f * a).toArgb()
                 val base = y - 6.dp.toPx()
                 paint.textAlign = android.graphics.Paint.Align.LEFT
-                nc.drawText(formatTime(pos), x0, base, paint)
+                nc.drawText(elapsedLabel.of(pos), x0, base, paint)
                 paint.textAlign = android.graphics.Paint.Align.RIGHT
-                nc.drawText("−" + formatTime((dur - pos).coerceAtLeast(0L)), x1, base, paint)
+                nc.drawText(remainLabel.of((dur - pos).coerceAtLeast(0L)), x1, base, paint)
                 if (drag != null && a > 0.05f) {
                     paint.textAlign = android.graphics.Paint.Align.CENTER
                     paint.textSize = 11.sp.toPx()
                     paint.color = accent.copy(alpha = a).toArgb()
-                    val half = paint.measureText("00:00") / 2f
-                    nc.drawText(formatTime(pos), x.coerceIn(half, size.width - half), y - 16.dp.toPx(), paint)
+                    // v2.2.0 polish: measure the real label (an hour-long track's "1:02:03" was clipped at the ends) and never let the clamp invert.
+                    val preview = previewLabel.of(pos)
+                    val half = (paint.measureText(preview) / 2f).coerceAtMost(size.width / 2f)
+                    nc.drawText(preview, x.coerceIn(half, size.width - half), y - 16.dp.toPx(), paint)
                 }
             }
         }

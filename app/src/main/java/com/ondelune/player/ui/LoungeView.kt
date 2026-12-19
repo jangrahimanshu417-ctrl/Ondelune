@@ -66,13 +66,15 @@ import kotlin.math.roundToInt
 fun hasLounge(spec: SkinSpec): Boolean = false
 
 /** The view actually shown: the Lounge falls back to the full deck in a room without its art. */
-fun effectivePortraitView(spec: SkinSpec, view: String): String = if (view == "lounge" && !hasLounge(spec)) "full" else view
+// v2.2.0: a view the room hides (skin.json "hideViews") also plays as the full deck; the saved choice is kept for other rooms.
+fun effectivePortraitView(spec: SkinSpec, view: String): String =
+    if ((view == "lounge" && !hasLounge(spec)) || view in spec.hideViews) "full" else view
 
 /** The portrait views a room can offer, in menu order (index into Prefs.PORTRAIT_VIEWS / PORTRAIT_LABELS). */
 fun portraitViewChoices(spec: SkinSpec): List<Int> {
     val out = ArrayList<Int>()
     com.ondelune.player.Prefs.PORTRAIT_VIEWS.forEachIndexed { i, id ->
-        if (id != "lounge" || hasLounge(spec)) out.add(i)
+        if ((id != "lounge" || hasLounge(spec)) && id !in spec.hideViews) out.add(i)
     }
     return out
 }

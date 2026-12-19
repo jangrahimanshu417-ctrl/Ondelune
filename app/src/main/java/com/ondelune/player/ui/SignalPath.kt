@@ -1,5 +1,6 @@
 package com.ondelune.player.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.audio.AndroidEngine
@@ -95,6 +97,8 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
     val skin = LocalSkin.current
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
     val visible = SignalPathUi.open
+    // v2.2.0 final: Back closed the panel underneath (or left the app) and left the plaque floating; it closes the plaque now.
+    BackHandler(enabled = visible) { SignalPathUi.open = false }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible, enter = fadeIn(tween(260)), exit = fadeOut(tween(260))) {
@@ -285,7 +289,8 @@ private fun WaxSeal(text: String, shaped: Boolean) {
                     .background(Brush.verticalGradient(listOf(BrassBright, Brass, Color(0xFF9A7738))))
                     .padding(start = 38.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
             ) {
-                Text(text, color = Color(0xFF2A1A08), fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1)
+                // v2.2.0 polish: on the cover screen (and at font scale 1.3) one line was cut off mid-word; allow two.
+                Text(text, color = Color(0xFF2A1A08), fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Canvas(Modifier.size(60.dp)) {
                 val cx = size.width / 2f

@@ -280,15 +280,16 @@ object Store {
     /** Writes every dirty file now. Safe to call from any thread. */
     fun flush() {
         if (!loaded) return
-        val pending = synchronized(lock) {
-            val out = HashMap<String, String>()
-            if (MAIN in dirty) out[MAIN] = mainJson().toString()
-            if (STATS in dirty) out[STATS] = statsJson().toString()
-            if (MOODS in dirty) out[MOODS] = moodsJson().toString()
-            dirty.clear()
-            out
-        }
+        // v2.2.0 final: snapshot inside writeLock so a slower, older flush can never overwrite a newer file
         synchronized(writeLock) {
+            val pending = synchronized(lock) {
+                val out = HashMap<String, String>()
+                if (MAIN in dirty) out[MAIN] = mainJson().toString()
+                if (STATS in dirty) out[STATS] = statsJson().toString()
+                if (MOODS in dirty) out[MOODS] = moodsJson().toString()
+                dirty.clear()
+                out
+            }
             for ((name, text) in pending) {
                 runCatching {
                     val tmp = File(dir, "$name.tmp")

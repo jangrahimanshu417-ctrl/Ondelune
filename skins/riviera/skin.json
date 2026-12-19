@@ -1,7 +1,10 @@
 {
  "id": "riviera",
  "name": "Riviera",
- "version": 15,
+ "hideViews": [
+  "close"
+ ],
+ "version": 16,
  "tagline": "Ivory, gold and a Mediterranean afternoon",
  "signature": true,
  "palette": {
@@ -381,7 +384,9 @@
   },
   "glass": {
    "image": "lower_glass.webp",
-   "baseY": 0.6202
+   "layout": "carousel",
+   "baseY": 0.7297,
+   "arcRise": -0.1047
   },
   "carousel": {
    "image": "lower_carousel.webp",
@@ -419,7 +424,7 @@
   ],
   "styleNames": {
    "shelf": "Ivory Console",
-   "glass": "Infinity Pool",
+   "glass": "Indoor Pool",
    "carousel": "Lacquer Crescent"
   },
   "durationMs": 9000,

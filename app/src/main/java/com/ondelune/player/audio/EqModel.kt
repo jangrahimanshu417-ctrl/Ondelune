@@ -171,14 +171,14 @@ object EqMath {
         if (s.graphicOn) {
             for (i in GRAPHIC_FREQS.indices) {
                 val g = s.graphic.getOrElse(i) { 0f }
-                if (abs(g) < 0.01f) continue
+                // v2.2.0: a 0 dB band stays in (it passes sound unchanged) so the filter count, and every
+                // other band's filter memory, survive a slider dragged through 0 (no click).
                 coefficients(FilterType.PK, GRAPHIC_FREQS[i], g, GRAPHIC_Q, fs)?.let { out += it }
             }
         }
         if (s.paramOn) {
             for (b in s.bands) {
                 if (!b.enabled) continue
-                if (b.type.hasGain && abs(b.gain) < 0.01f) continue
                 coefficients(b.type, b.freq, b.gain, b.q, fs)?.let { out += it }
             }
         }

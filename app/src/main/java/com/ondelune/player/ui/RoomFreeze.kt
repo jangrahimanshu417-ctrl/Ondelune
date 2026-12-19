@@ -38,7 +38,8 @@ private class FrozenRoom {
 fun Modifier.roomFreeze(state: AppState): Modifier = composed {
     val ui = state.ui
     // v0.9.9: + the listening room's wall (opaque over the room: the room behind was still animating under it).
-    val covered = (ui.crateOpen || ui.rearOpen || ui.wallOpen) && !ui.lookOpen
+    // v2.2.0 final2: Hall of Records, The Monday Selection and the Nightstand are opaque too; the room kept animating every frame under them.
+    val covered = (ui.crateOpen || ui.rearOpen || ui.wallOpen || ui.nightstandOpen || HallUi.open || MondayUi.open) && !ui.lookOpen
     val prefsVersion by Prefs.version.collectAsState()
     val holder = remember { FrozenRoom() }
     val layer = rememberGraphicsLayer()

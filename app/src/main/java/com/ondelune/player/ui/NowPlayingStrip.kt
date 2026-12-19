@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -85,6 +87,9 @@ fun NowPlayingStrip(
     showHairline: Boolean = true,
     backing: Boolean = true, // 2.0.1: the unfolded panel shows no dark box behind the revealed details
     scrubbable: Boolean = true, // 2.0.2: the unfolded panel seeks only on the thin seam line, never here
+    // v2.3.0 R6: when set (the landscape bar), the artist may take at most this share of the line, so the song
+    // title keeps the rest and the artist is the one cut short.
+    artistMaxFraction: Float? = null,
     onFormat: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -133,10 +138,15 @@ fun NowPlayingStrip(
                             state.ui.menu = MenuTarget(holdFor, null)
                         }
                         var scrubbing = false
+                        var cancelled = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val ch = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) break
+                            if (!ch.pressed) {
+                                // v2.2.0 final2: a cancelled touch (system back swipe, fold) arrives as a consumed "up"; it must not seek.
+                                cancelled = ch.isConsumed
+                                break
+                            }
                             val moved = abs(ch.position.x - down.position.x)
                             if (moved > viewConfiguration.touchSlop / 2f) holdJob?.cancel()
                             if (scrubbable && !scrubbing && reveal.value > 0.35f && moved > viewConfiguration.touchSlop / 2f) {
@@ -150,7 +160,7 @@ fun NowPlayingStrip(
                         }
                         holdJob?.cancel()
                         val target = scrub
-                        if (scrubbing && target != null && now.durationMs > 0) {
+                        if (scrubbing && !cancelled && target != null && now.durationMs > 0) {
                             state.seekTo((target * now.durationMs).toLong())
                             view.haptic(HapticFeedbackConstants.CONFIRM)
                         }
@@ -163,6 +173,13 @@ fun NowPlayingStrip(
                 },
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 10.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // v2.3.0 R6: the artist's cap (140 dp, or its share of the line in the landscape bar).
+                val artistCap = if (artistMaxFraction == null) {
+                    140.dp
+                } else {
+                    minOf(140.dp, ((maxWidth - 16.dp) * artistMaxFraction.coerceIn(0.1f, 1f)).coerceAtLeast(40.dp))
+                }
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         title,
@@ -183,29 +200,34 @@ fun NowPlayingStrip(
                         letterSpacing = 1.2.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 2.dp),
+                        // v2.2.0 polish: a long artist name no longer squeezes the title to nothing on the 369 dp cover screen.
+                        modifier = Modifier.widthIn(max = artistCap).padding(bottom = 2.dp),
                     )
                     if (track != null && track.qualityLabel() != null) {
                         Spacer(Modifier.width(10.dp))
                         HiResBadge(track, Modifier.padding(bottom = 6.dp), small = true)
                     }
                 }
+                } // BoxWithConstraints
                 if (shown) {
                     Column(Modifier.fillMaxWidth().graphicsLayer { alpha = reveal.value }) {
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ElapsedText(state.motion, now.durationMs, scrub)
                             Spacer(Modifier.width(14.dp))
-                            Text(
-                                formatBadge(track, status),
-                                color = if (status.directActive) LampGreen else skin.accent,
-                                fontFamily = skin.body,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.6.sp,
-                                maxLines = 1,
-                                modifier = Modifier.tap(onFormat),
-                            )
-                            Spacer(Modifier.weight(1f))
+                            // v2.2.0 polish: the long Direct badge takes the free space and ellipsizes, never pushing the heart/plus off screen.
+                            Box(Modifier.weight(1f)) {
+                                Text(
+                                    formatBadge(track, status),
+                                    color = if (status.directActive) LampGreen else skin.accent,
+                                    fontFamily = skin.body,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.6.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.tap(onFormat),
+                                )
+                            }
                             if (track != null) {
                                 val storeVersion by Store.version.collectAsState()
                                 val fav = remember(track.id, storeVersion) { Store.isFavourite(track.id) }
@@ -256,9 +278,11 @@ fun NowPlayingStrip(
 @Composable
 private fun ElapsedText(motion: DeckMotion, durationMs: Long, scrub: Float?) {
     val skin = LocalSkin.current
-    val pos = if (scrub != null) (scrub * durationMs).toLong() else motion.positionMs
+    // v2.2.0 final2: positionMs changes every frame; derive the text so this recomposes once a second, not every frame.
+    val live by remember(motion, durationMs) { derivedStateOf { "${formatTime(motion.positionMs)}  ·  −${formatTime(durationMs - motion.positionMs)}" } }
+    val pos = if (scrub != null) (scrub * durationMs).toLong() else 0L
     Text(
-        "${formatTime(pos)}  ·  −${formatTime(durationMs - pos)}",
+        if (scrub != null) "${formatTime(pos)}  ·  −${formatTime(durationMs - pos)}" else live,
         color = if (scrub != null) skin.accentBright else skin.text.copy(alpha = 0.8f),
         fontFamily = skin.body,
         fontSize = 12.sp,

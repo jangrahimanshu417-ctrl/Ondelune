@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +65,10 @@ fun SmartListEditor(state: AppState) {
     val editing = ui.smartEdit
     AnimatedVisibility(editing != null, enter = fadeIn(tween(280)), exit = fadeOut(tween(280))) {
         val skin = LocalSkin.current
-        val start = remember(editing?.id) { editing ?: SmartList.blank() }
+        // v2.2.0 final: hold the last list through the fade-out, so Save/Delete taps then don't act on a fresh blank list.
+        val held = remember { arrayOfNulls<SmartList>(1) }
+        if (editing != null) held[0] = editing
+        val start = remember(held[0]?.id) { held[0] ?: SmartList.blank() }
         var name by remember(start.id) { mutableStateOf(start.name) }
         var matchAll by remember(start.id) { mutableStateOf(start.matchAll) }
         val rules = remember(start.id) { start.rules.toMutableStateList() }
@@ -179,7 +184,9 @@ private fun RuleRow(
             .border(1.dp, skin.accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
             .padding(12.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // v2.2.0 final2: long labels ("Date added" + "not in the last (days)") pushed the remove X off a phone; the chips scroll, the X stays.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Chip(rule.field.label, true) {
                 val fields = RuleField.entries
                 pick("Field", fields.map { it.label }, rule.field.ordinal) { idx ->
@@ -204,7 +211,7 @@ private fun RuleRow(
                 val ops = rule.field.operators
                 pick("Condition", ops.map { it.label }, ops.indexOf(rule.op).coerceAtLeast(0)) { idx -> onChange(rule.copy(op = ops[idx])) }
             }
-            Spacer(Modifier.weight(1f))
+            }
             GlyphIcon(Glyph.CLOSE, skin.textDim, 14.dp) { onRemove() }
         }
         when (rule.field.kind) {

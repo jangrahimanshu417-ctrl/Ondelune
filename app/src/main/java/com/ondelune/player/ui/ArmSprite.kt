@@ -120,29 +120,53 @@ object ArmSprites {
         else -> null
     }
 
-    @Synchronized
+    // v2.3.0 R6: decode outside the lock so a background prewarm never makes the draw path wait on it; a picture
+    // not yet cached is decoded right here as before, and whichever decode lands first is the one kept.
     fun bitmap(p: ArmPicture): Bitmap? {
-        if (bitmaps.containsKey(p.asset)) return bitmaps[p.asset]
+        synchronized(this) { if (bitmaps.containsKey(p.asset)) return bitmaps[p.asset] }
         val ctx = app
         val b = if (ctx == null) null else runCatching {
             ctx.assets.open(p.asset).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }) }
         }.getOrNull()
-        bitmaps[p.asset] = b
-        return b
+        return synchronized(this) {
+            if (bitmaps.containsKey(p.asset)) bitmaps[p.asset] else {
+                bitmaps[p.asset] = b
+                b
+            }
+        }
     }
 
     /** A soft shadow of the picture (its alpha, blurred), and where its top-left sits relative to the picture's. */
-    @Synchronized
+    // v2.3.0 R6: same lock pattern as [bitmap]: blur outside the lock, first result kept.
     fun shadow(p: ArmPicture): Pair<Bitmap, Offset>? {
-        if (shadows.containsKey(p.asset)) return shadows[p.asset]
+        synchronized(this) { if (shadows.containsKey(p.asset)) return shadows[p.asset] }
         val b = bitmap(p)
         val s = if (b == null) null else runCatching {
             val off = IntArray(2)
             val blur = Paint().apply { maskFilter = BlurMaskFilter(14f, BlurMaskFilter.Blur.NORMAL) }
             b.extractAlpha(blur, off) to Offset(off[0].toFloat(), off[1].toFloat())
         }.getOrNull()
-        shadows[p.asset] = s
-        return s
+        return synchronized(this) {
+            if (shadows.containsKey(p.asset)) shadows[p.asset] else {
+                shadows[p.asset] = s
+                s
+            }
+        }
+    }
+
+    /**
+     * v2.3.0 R6: decodes the room's arm pictures and their shadows ahead of the first swing, so the first move does
+     * not stutter. Blocking; call it off the main thread. Pictures already cached are skipped.
+     */
+    fun prewarm(spec: SkinSpec) {
+        val design = forSpec(spec) ?: return
+        val pics = ArrayList<ArmPicture>(3)
+        val side = design.side
+        // v2.3.0 R6 review: armFront lives on UnfoldedSpec (per room plate), not SkinSpec; warm the side view whenever present.
+        if (side != null) pics += side.pic
+        pics += design.front
+        pics += design.top
+        for (p in pics) runCatching { shadow(p) }
     }
 }
 

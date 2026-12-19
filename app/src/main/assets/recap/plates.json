@@ -1,280 +1,512 @@
 {
- "version": 6,
- "plate": {
-  "w": 1080,
-  "h": 2340
- },
- "colors": {
-  "title": "#E9D3A0",
-  "tap": "#CDAE6E",
-  "gold": "#D9B26A",
-  "dashOff": "#8C8C8C",
-  "ink": "#101424",
-  "cream": "#F2E6C8"
- },
- "intro": {
-  "dashes": {
-   "y": 0.052,
-   "x0": 0.24,
-   "x1": 0.755,
-   "gap": 0.028,
-   "stroke": 0.0035
+  "version": 6,
+  "plate": {
+    "w": 1080,
+    "h": 2340
   },
-  "title": {
-   "x": 0.5,
-   "y": 0.186,
-   "width": 0.88,
-   "size": 0.0732,
-   "tracking": 0.28,
-   "fit": true
+  "colors": {
+    "title": "#E9D3A0",
+    "tap": "#CDAE6E",
+    "gold": "#EECE7C",
+    "dashOff": "#8C8C8C",
+    "ink": "#101424",
+    "cream": "#F2E6C8"
   },
-  "whisper": {
-   "x": 0.5,
-   "y": 0.222,
-   "size": 0.036
+  "intro": {
+    "dashes": {
+      "y": 0.0406,
+      "x0": 0.2824,
+      "x1": 0.7157,
+      "gap": 0.0148,
+      "stroke": 0.0028
+    },
+    "title": {
+      "x": 0.5,
+      "y": 0.186,
+      "width": 0.88,
+      "size": 0.0732,
+      "tracking": 0.28,
+      "fit": true
+    },
+    "whisper": {
+      "x": 0.5,
+      "y": 0.222,
+      "size": 0.036
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.922,
+      "size": 0.046
+    },
+    "lamp": {
+      "x": 0.455,
+      "y": 0.214,
+      "radius": 0.42,
+      "glow": 0.22
+    },
+    "beam": {
+      "top": 0.25,
+      "bottom": 0.46,
+      "halfTop": 0.18,
+      "halfBottom": 0.3,
+      "count": 46
+    },
+    "pushIn": 0.025,
+    "press": {
+      "patch": {
+        "x": 0.012962962962962963,
+        "y": 0.38632478632478634,
+        "w": 0.9657407407407408,
+        "h": 0.2876068376068376
+      },
+      "head": {
+        "x": 0.05277777777777778,
+        "y": 0.4153846153846154,
+        "w": 0.8842592592592593,
+        "h": 0.20683760683760682
+      },
+      "drop": 0.04487179487179487,
+      "glow": {
+        "cx": 0.5,
+        "cy": 0.6888888888888889,
+        "rx": 0.46,
+        "ry": 0.06
+      },
+      "steam": {
+        "y": 0.6205128205128205,
+        "xl": 0.075,
+        "xr": 0.925
+      },
+      "timing": {
+        "start": 0.9,
+        "fall": 0.62,
+        "hold": 1.15,
+        "lift": 1.5
+      }
+    }
   },
-  "tap": {
-   "x": 0.5,
-   "y": 0.922,
-   "size": 0.046
+  "hours": {
+    "dashes": {
+      "y": 0.0406,
+      "x0": 0.2824,
+      "x1": 0.7157,
+      "gap": 0.0148,
+      "stroke": 0.0028
+    },
+    "title": {
+      "x": 0.5,
+      "y": 0.131,
+      "width": 0.8,
+      "size": 0.06,
+      "tracking": 0.28,
+      "fit": true
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.925,
+      "size": 0.046
+    },
+    "groove": {
+      "cx": 0.0816,
+      "cy": 0.2008,
+      "radius": 0.9728,
+      "angle": 68.0,
+      "span": 80.0,
+      "size": 0.1,
+      "reveal": 1.2
+    },
+    "etch": {
+      "x0": 0.2141,
+      "y0": 0.6504,
+      "cx": 0.4458,
+      "cy": 0.6171,
+      "x1": 0.6774,
+      "y1": 0.5618,
+      "ux": -0.017,
+      "uy": -0.034,
+      "ref": "142 hours",
+      "stretch": 1.35,
+      "scale": 0.8,
+      "asc": 0.0733
+    }
   },
-  "lamp": {
-   "x": 0.455,
-   "y": 0.214,
-   "radius": 0.42,
-   "glow": 0.22
+  "album": {
+    "dashes": {
+      "y": 0.058,
+      "x0": 0.22,
+      "x1": 0.78,
+      "gap": 0.028,
+      "stroke": 0.0035
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.925,
+      "size": 0.046
+    },
+    "slots": [
+      {
+        "text": "RECORD {ofWhat}",
+        "x": 0.5,
+        "y": 0.131,
+        "size": 0.05,
+        "width": 0.8,
+        "font": "caps",
+        "color": "#E9D3A0",
+        "tracking": 0.28
+      },
+      {
+        "text": "{album}",
+        "x": 0.5,
+        "y": 0.8,
+        "size": 0.075,
+        "width": 0.86,
+        "font": "serif",
+        "color": "#E9D3A0"
+      },
+      {
+        "text": "{albumArtist} \u00b7 {albumPlays}",
+        "x": 0.5,
+        "y": 0.84,
+        "size": 0.045,
+        "width": 0.86,
+        "font": "italic",
+        "color": "#CDAE6E"
+      }
+    ]
   },
-  "beam": {
-   "top": 0.25,
-   "bottom": 0.46,
-   "halfTop": 0.18,
-   "halfBottom": 0.3,
-   "count": 46
+  "clock": {
+    "dashes": {
+      "y": 0.058,
+      "x0": 0.22,
+      "x1": 0.78,
+      "gap": 0.028,
+      "stroke": 0.0035
+    },
+    "tap": {
+      "x": 0.5,
+      "y": 0.925,
+      "size": 0.046
+    },
+    "slots": [
+      {
+        "text": "WHEN YOU LISTEN",
+        "x": 0.5,
+        "y": 0.131,
+        "size": 0.05,
+        "width": 0.8,
+        "font": "caps",
+        "color": "#E9D3A0",
+        "tracking": 0.28
+      },
+      {
+        "text": "{listener}",
+        "x": 0.5,
+        "y": 0.8,
+        "size": 0.07,
+        "width": 0.86,
+        "font": "italic",
+        "color": "#E9D3A0"
+      },
+      {
+        "text": "{mood}",
+        "x": 0.5,
+        "y": 0.84,
+        "size": 0.04,
+        "width": 0.86,
+        "font": "italic",
+        "color": "#CDAE6E"
+      }
+    ]
   },
-  "pushIn": 0.025,
-  "press": {
-   "patch": {
-    "x": 0.012962962962962963,
-    "y": 0.38632478632478634,
-    "w": 0.9657407407407408,
-    "h": 0.2876068376068376
-   },
-   "head": {
-    "x": 0.05277777777777778,
-    "y": 0.4153846153846154,
-    "w": 0.8842592592592593,
-    "h": 0.20683760683760682
-   },
-   "drop": 0.04487179487179487,
-   "glow": {
-    "cx": 0.5,
-    "cy": 0.6888888888888889,
-    "rx": 0.46,
-    "ry": 0.06
-   },
-   "steam": {
-    "y": 0.6205128205128205,
-    "xl": 0.075,
-    "xr": 0.925
-   },
-   "timing": {
-    "start": 0.9,
-    "fall": 0.62,
-    "hold": 1.15,
-    "lift": 1.5
-   }
+  "moons": {
+    "_note": "v2.3.0 R5: measured on recap-new-C-twelve-moons.png (1080x2340). discs: cx,cy (plate fractions), rx,ry (fractions of plate width) for January..December. Faces are painted from disc \"source\" (the full December moon).",
+    "dashes": {
+      "y": 0.0406,
+      "x0": 0.2824,
+      "x1": 0.7157,
+      "gap": 0.0148,
+      "stroke": 0.0028
+    },
+    "title": {
+      "text": "TWELVE MOONS",
+      "x": 0.5,
+      "base": 0.0897,
+      "cap": 0.0287,
+      "width": 0.4963,
+      "spaced": true
+    },
+    "tap": {
+      "text": "Tap to continue",
+      "x": 0.5,
+      "base": 0.9479,
+      "cap": 0.0222,
+      "width": 0.213,
+      "spaced": false
+    },
+    "titleColor": "#F9D07B",
+    "tapColor": "#EFC774",
+    "gold": "#EECE7C",
+    "discs": [
+      0.2926,
+      0.3415,
+      0.0833,
+      0.0602,
+      0.5208,
+      0.3457,
+      0.0829,
+      0.0602,
+      0.7731,
+      0.3491,
+      0.0796,
+      0.0639,
+      0.2593,
+      0.4329,
+      0.0806,
+      0.062,
+      0.4986,
+      0.4355,
+      0.0792,
+      0.0602,
+      0.7644,
+      0.44,
+      0.0856,
+      0.0671,
+      0.2398,
+      0.5241,
+      0.0852,
+      0.0681,
+      0.4903,
+      0.5306,
+      0.0856,
+      0.0662,
+      0.7579,
+      0.5333,
+      0.0829,
+      0.0657,
+      0.2157,
+      0.6246,
+      0.0852,
+      0.0681,
+      0.4787,
+      0.6295,
+      0.088,
+      0.0694,
+      0.75,
+      0.6333,
+      0.0889,
+      0.0713
+    ],
+    "faces": {
+      "source": 11,
+      "sample": 0.78,
+      "faceX": 0.865,
+      "faceY": 0.84,
+      "nudge": 0.00185,
+      "soft": 0.42,
+      "power": 1.3,
+      "darkScale": 0.1,
+      "darkAdd": "#050609",
+      "minLit": 0.06
+    }
+  },
+  "song": {
+    "_note": "v2.3.0 R5: measured on recap-new-A-song-that-stayed.png (1080x2340). Quads are TL,TR,BR,BL as plate fractions; line and wheel positions are in the face units w x h.",
+    "dashes": {
+      "y": 0.0406,
+      "x0": 0.2824,
+      "x1": 0.7157,
+      "gap": 0.0148,
+      "stroke": 0.0028
+    },
+    "title": {
+      "text": "THE SONG THAT STAYED",
+      "x": 0.5028,
+      "base": 0.0932,
+      "cap": 0.0278,
+      "width": 0.7685,
+      "spaced": true
+    },
+    "tap": {
+      "text": "Tap to continue",
+      "x": 0.5,
+      "base": 0.9419,
+      "cap": 0.0222,
+      "width": 0.213,
+      "spaced": false
+    },
+    "titleColor": "#F9D07B",
+    "tapColor": "#EFC774",
+    "gold": "#EECE7C",
+    "nameplate": {
+      "quad": [
+        0.50157,
+        0.59145,
+        0.89898,
+        0.60816,
+        0.87213,
+        0.67,
+        0.4462,
+        0.64821
+      ],
+      "w": 440,
+      "h": 140,
+      "ink": "#281B0F",
+      "line1": {
+        "u": 0.5015,
+        "v": 0.437,
+        "cap": 35,
+        "maxw": 0.8
+      },
+      "line2": {
+        "u": 0.5015,
+        "v": 0.724,
+        "cap": 22.5,
+        "maxw": 0.7
+      }
+    },
+    "counter": {
+      "quad": [
+        0.56574,
+        0.50256,
+        0.81574,
+        0.50897,
+        0.80833,
+        0.56538,
+        0.56574,
+        0.55812
+      ],
+      "w": 270,
+      "h": 130,
+      "wheels": [
+        0.2175,
+        0.5495,
+        0.8817
+      ],
+      "v": 0.487,
+      "cap": 47,
+      "color": "#ECBA6E"
+    }
+  },
+  "voice": {
+    "_note": "v2.3.0 R5: measured on recap-new-B-voice-of-your-year.png (1080x2340). Medallion: centre cx,cy (plate fractions), half-axes a,b (fractions of plate width), rot degrees; rim arcs in coin units (rim radius 1), angles in degrees clockwise from 3 o'clock.",
+    "dashes": {
+      "y": 0.0406,
+      "x0": 0.2824,
+      "x1": 0.7157,
+      "gap": 0.0148,
+      "stroke": 0.0028
+    },
+    "title1": {
+      "text": "THE VOICE OF",
+      "x": 0.5,
+      "base": 0.091,
+      "cap": 0.0287,
+      "width": 0.4287,
+      "spaced": true
+    },
+    "title2": {
+      "text": "YOUR YEAR",
+      "x": 0.5,
+      "base": 0.1145,
+      "cap": 0.0296,
+      "width": 0.338,
+      "spaced": true
+    },
+    "tap": {
+      "text": "Tap to continue",
+      "x": 0.5,
+      "base": 0.9466,
+      "cap": 0.0222,
+      "width": 0.213,
+      "spaced": false
+    },
+    "titleColor": "#F9D07B",
+    "tapColor": "#EFC774",
+    "gold": "#EECE7C",
+    "medallion": {
+      "cx": 0.4935,
+      "cy": 0.515,
+      "a": 0.3778,
+      "b": 0.2639,
+      "rot": 3.5,
+      "top": {
+        "r": 0.765,
+        "cap": 0.135,
+        "a0": -152,
+        "a1": -14
+      },
+      "bottom": {
+        "r": 0.925,
+        "cap": 0.098,
+        "a0": 139,
+        "a1": 26
+      },
+      "ink": "#40250F",
+      "inkAlpha": 0.92,
+      "lit": "#FFE296",
+      "litAlpha": 0.55,
+      "litOffset": 0.000926,
+      "maxSpacing": 0.35
+    }
+  },
+  "print": {
+    "dashes": {
+      "y": 0.0406,
+      "x0": 0.2824,
+      "x1": 0.7157,
+      "gap": 0.0148,
+      "stroke": 0.0028
+    },
+    "label": {
+      "cx": 0.5023,
+      "cy": 0.5083,
+      "radius": 0.435,
+      "hole": 0.068,
+      "gapTop": 0.09,
+      "gapBottom": 0.11,
+      "innerTop": 0.8,
+      "innerBottom": 0.88,
+      "inkAlpha": 1.0
+    },
+    "rim": {
+      "radius": 0.87,
+      "from": 200.0,
+      "to": 340.0,
+      "size": 0.062,
+      "tracking": 0.25
+    },
+    "sizes": {
+      "title": 0.082,
+      "pressed": 0.098,
+      "side": 0.072,
+      "song": 0.074,
+      "hours": 0.1,
+      "stat": 0.066,
+      "listener": 0.062
+    },
+    "buttons": {
+      "y": 0.9076,
+      "x1": 0.3088,
+      "x2": 0.6889,
+      "w": 0.3235,
+      "h": 0.1019,
+      "text": 0.047,
+      "stroke": 1.5,
+      "strokeW": 0.0028
+    },
+    "share": {
+      "cx": 0.5023,
+      "cy": 0.5083,
+      "size": 1.0
+    },
+    "plaques": {
+      "y": 0.9076,
+      "x1": 0.29,
+      "x2": 0.71,
+      "w": 0.36,
+      "save": "recap/plaque_save.webp",
+      "share": "recap/plaque_share.webp",
+      "bodyFrac": 0.9263
+    }
   }
- },
- "hours": {
-  "dashes": {
-   "y": 0.058,
-   "x0": 0.25,
-   "x1": 0.74,
-   "gap": 0.028,
-   "stroke": 0.0035
-  },
-  "title": {
-   "x": 0.5,
-   "y": 0.131,
-   "width": 0.8,
-   "size": 0.06,
-   "tracking": 0.28,
-   "fit": true
-  },
-  "tap": {
-   "x": 0.5,
-   "y": 0.925,
-   "size": 0.046
-  },
-  "groove": {
-   "cx": 0.0816,
-   "cy": 0.2008,
-   "radius": 0.9728,
-   "angle": 68.0,
-   "span": 80.0,
-   "size": 0.1,
-   "reveal": 1.2
-  },
-  "etch": {
-   "x0": 0.2237,
-   "y0": 0.6521,
-   "cx": 0.4565,
-   "cy": 0.6179,
-   "x1": 0.6894,
-   "y1": 0.5721,
-   "ux": -0.017,
-   "uy": -0.034,
-   "ref": "142 hours",
-   "stretch": 1.35,
-   "scale": 0.8
-  }
- },
- "album": {
-  "dashes": {
-   "y": 0.058,
-   "x0": 0.22,
-   "x1": 0.78,
-   "gap": 0.028,
-   "stroke": 0.0035
-  },
-  "tap": {
-   "x": 0.5,
-   "y": 0.925,
-   "size": 0.046
-  },
-  "slots": [
-   {
-    "text": "RECORD {ofWhat}",
-    "x": 0.5,
-    "y": 0.131,
-    "size": 0.05,
-    "width": 0.8,
-    "font": "caps",
-    "color": "#E9D3A0",
-    "tracking": 0.28
-   },
-   {
-    "text": "{album}",
-    "x": 0.5,
-    "y": 0.8,
-    "size": 0.075,
-    "width": 0.86,
-    "font": "serif",
-    "color": "#E9D3A0"
-   },
-   {
-    "text": "{albumArtist} \u00b7 {albumPlays}",
-    "x": 0.5,
-    "y": 0.84,
-    "size": 0.045,
-    "width": 0.86,
-    "font": "italic",
-    "color": "#CDAE6E"
-   }
-  ]
- },
- "clock": {
-  "dashes": {
-   "y": 0.058,
-   "x0": 0.22,
-   "x1": 0.78,
-   "gap": 0.028,
-   "stroke": 0.0035
-  },
-  "tap": {
-   "x": 0.5,
-   "y": 0.925,
-   "size": 0.046
-  },
-  "slots": [
-   {
-    "text": "WHEN YOU LISTEN",
-    "x": 0.5,
-    "y": 0.131,
-    "size": 0.05,
-    "width": 0.8,
-    "font": "caps",
-    "color": "#E9D3A0",
-    "tracking": 0.28
-   },
-   {
-    "text": "{listener}",
-    "x": 0.5,
-    "y": 0.8,
-    "size": 0.07,
-    "width": 0.86,
-    "font": "italic",
-    "color": "#E9D3A0"
-   },
-   {
-    "text": "{mood}",
-    "x": 0.5,
-    "y": 0.84,
-    "size": 0.04,
-    "width": 0.86,
-    "font": "italic",
-    "color": "#CDAE6E"
-   }
-  ]
- },
- "print": {
-  "dashes": {
-   "y": 0.061,
-   "x0": 0.19,
-   "x1": 0.8,
-   "gap": 0.031,
-   "stroke": 0.0035
-  },
-  "label": {
-   "cx": 0.5023,
-   "cy": 0.5083,
-   "radius": 0.435,
-   "hole": 0.068,
-   "gapTop": 0.09,
-   "gapBottom": 0.11,
-   "innerTop": 0.8,
-   "innerBottom": 0.88,
-   "inkAlpha": 1.0
-  },
-  "rim": {
-   "radius": 0.87,
-   "from": 200.0,
-   "to": 340.0,
-   "size": 0.062,
-   "tracking": 0.25
-  },
-  "sizes": {
-   "title": 0.082,
-   "pressed": 0.098,
-   "side": 0.072,
-   "song": 0.074,
-   "hours": 0.1,
-   "stat": 0.066,
-   "listener": 0.062
-  },
-  "buttons": {
-   "y": 0.9076,
-   "x1": 0.3088,
-   "x2": 0.6889,
-   "w": 0.3235,
-   "h": 0.1019,
-   "text": 0.047,
-   "stroke": 1.5,
-   "strokeW": 0.0028
-  },
-  "share": {
-   "cx": 0.5023,
-   "cy": 0.5083,
-   "size": 1.0
-  },
-  "plaques": {
-   "y": 0.9076,
-   "x1": 0.29,
-   "x2": 0.71,
-   "w": 0.36,
-   "save": "recap/plaque_save.webp",
-   "share": "recap/plaque_share.webp",
-   "bodyFrac": 0.9263
-  }
- }
 }

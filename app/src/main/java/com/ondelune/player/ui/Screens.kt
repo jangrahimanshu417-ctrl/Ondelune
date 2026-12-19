@@ -264,7 +264,8 @@ fun RoomScreen(
         val density = LocalDensity.current
         val wPx = constraints.maxWidth.toFloat()
         val hPx = constraints.maxHeight.toFloat()
-        val deckH = (hPx * deckFrac).coerceAtLeast(1f)
+        // v2.2.0 final2: whole px, so the deck box (dp height) and the lower panel (px offset) round alike: no 1 px seam gap
+        val deckH = (hPx * deckFrac).roundToInt().toFloat().coerceAtLeast(1f)
         val u = spec.unfolded
         val imgW = plate?.width?.toFloat() ?: u.imageW.toFloat()
         val imgH = plate?.height?.toFloat() ?: u.imageH.toFloat()

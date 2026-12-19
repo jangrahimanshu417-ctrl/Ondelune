@@ -73,7 +73,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Background playback with lock screen and notification controls.
@@ -100,6 +102,7 @@ class PlaybackService : MediaLibraryService() {
     // Android Auto: the browsers connected from its package, and what was changed for the car.
     private val carControllers = HashSet<MediaSession.ControllerInfo>()
     private var carTicks = 0
+    private var tickMs = 100L
     private var carHadDirect = false
     private var carHadClassic = false
     private var player: ExoPlayer? = null
@@ -113,6 +116,7 @@ class PlaybackService : MediaLibraryService() {
     private var resumeAfterGate = false
     private var handledDecline = 0
     private var rebuildTarget: Pair<Int, Long>? = null
+    private var errorSkips = 0 // v2.2.0 final3: broken items skipped since playback last ran
 
     // Play statistics for the current item.
     private var statId = -1L
@@ -140,6 +144,11 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // v2.2.0 final: listening time counts from the moment play starts, not from the last (slower, idle) tick.
+            if (isPlaying) {
+                lastTick = SystemClock.elapsedRealtime()
+                errorSkips = 0 // v2.2.0 final3
+            }
             updateWidget()
         }
 
@@ -148,6 +157,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) errorSkips = 0 // v2.2.0 final3: a new queue gets a fresh broken-file allowance
             probeNext()
         }
 
@@ -171,13 +181,39 @@ class PlaybackService : MediaLibraryService() {
         // v0.9.5 T4: a Direct error caused by the DAC being unplugged is the unplug, not a failure: stay paused
         // and rebuild on the Android path with the same queue and position (the errored player is discarded).
         override fun onPlayerError(error: PlaybackException) {
-            if (builtKind != Kind.DIRECT) return
             val p = player ?: return
-            val unplug = runCatching { DirectEngine.absorbPlayerError() }.getOrDefault(false)
-            if (!unplug) return
-            AudioBus.pauseOnNextRebuild = true
-            if (p.mediaItemCount > 0) rebuildTarget = Pair(p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0L))
-            p.pause()
+            if (builtKind == Kind.DIRECT) {
+                val unplug = runCatching { DirectEngine.absorbPlayerError() }.getOrDefault(false)
+                if (unplug) {
+                    AudioBus.pauseOnNextRebuild = true
+                    if (p.mediaItemCount > 0) rebuildTarget = Pair(p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0L))
+                    p.pause()
+                    return
+                }
+            }
+            // v2.2.0 final3: a broken, unreadable or vanished file is skipped instead of stopping the queue.
+            // Sink errors (Studio→Classic fallback) are not in this list; a pending rebuild, repeat-one, the
+            // queue end and a queue where every item fails all stop as before.
+            val brokenItem = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> true
+                else -> false
+            }
+            if (!brokenItem || p.repeatMode == Player.REPEAT_MODE_ONE || !p.hasNextMediaItem()) return
+            if (kindFor(AudioBus.path.value, AudioBus.engine.value, AudioBus.studioFallback.value) != builtKind) return
+            if (errorSkips >= p.mediaItemCount) return
+            errorSkips++
+            main.post {
+                if (player === p && p.playerError != null) {
+                    p.seekToNextMediaItem()
+                    p.prepare()
+                }
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -270,7 +306,9 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             while (isActive) {
-                delay(100)
+                // v2.2.0 final: 10 ticks a second only while playing; paused, twice a second is plenty (battery).
+                tickMs = if (player?.isPlaying == true) 100L else 500L
+                delay(tickMs)
                 tick()
             }
         }
@@ -341,7 +379,7 @@ class PlaybackService : MediaLibraryService() {
         val md = item.mediaMetadata
         if (md.artworkUri != null || md.artworkData != null) return@runCatching item
         val t = CarLibrary.cachedTrack(item.mediaId) ?: return@runCatching item
-        item.buildUpon().setMediaMetadata(md.buildUpon().setArtworkUri(CarArt.album(t.albumId)).build()).build()
+        item.buildUpon().setMediaMetadata(md.buildUpon().setArtworkUri(CarArt.nowPlaying(t.albumId)).build()).build()
     }.getOrDefault(item)
 
     private fun isCar(controller: MediaSession.ControllerInfo): Boolean = controller.packageName == GEARHEAD
@@ -786,9 +824,11 @@ class PlaybackService : MediaLibraryService() {
         if (statId >= 0 && !RecapAudio.isActive() && (statId == previous || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) { // v0.9 B: not the Year's songs
             Store.recordReplay(statId)
         }
-        if (fadeInFromContent && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+        // v2.3.0 R6: a repeat-one loop (REASON_REPEAT) is a natural hand-over too: it fades back in like a new song.
+        val handOver = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+        if (fadeInFromContent && handOver) {
             // The fade-in already began when the written audio reached this song; let it run.
-        } else if (fadingOut && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+        } else if (fadingOut && handOver) {
             fadeInStart = SystemClock.elapsedRealtime()
         } else {
             fadeGain = 1f
@@ -824,7 +864,8 @@ class PlaybackService : MediaLibraryService() {
     private fun tick() {
         val p = player ?: return
         // Car mode can start or end without a browser connecting (every two seconds is plenty).
-        if (++carTicks >= 20) {
+        carTicks += tickMs.toInt()
+        if (carTicks >= 2000) {
             carTicks = 0
             updateCar()
         }
@@ -854,7 +895,8 @@ class PlaybackService : MediaLibraryService() {
                     fadeGain = 1f
                     fadeInStart = 0L
                 } else {
-                    fadeGain = f.coerceIn(0f, 1f)
+                    // v2.3.0 R6: equal-power fade-in (quarter sine), same length.
+                    fadeGain = sin(f.coerceIn(0f, 1f) * (PI / 2.0).toFloat())
                 }
             } else if (p.isPlaying) {
                 val dur = p.duration
@@ -866,7 +908,8 @@ class PlaybackService : MediaLibraryService() {
                     val remain = dur - p.currentPosition - StudioControl.leadMs
                     if (!sameAlbum && remain in 1..fadeMs) {
                         fadingOut = true
-                        fadeGain = (remain.toFloat() / fadeMs).coerceIn(0f, 1f)
+                        // v2.3.0 R6: equal-power fade-out (quarter cosine of the elapsed part), same length.
+                        fadeGain = sin((remain.toFloat() / fadeMs).coerceIn(0f, 1f) * (PI / 2.0).toFloat())
                     } else if (fadingOut && remain <= 0L) {
                         // The written audio has reached the next song: its fade-in starts now, from silence.
                         fadingOut = false
@@ -919,7 +962,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {
+        // v2.2.0 final: a finished queue (STATE_ENDED keeps playWhenReady true) no longer keeps the service alive.
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0 || p.playbackState == Player.STATE_ENDED) {
             stopSelf()
         }
     }

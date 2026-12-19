@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -778,6 +779,7 @@ fun WhisperText(whisper: Whisper, modifier: Modifier = Modifier, align: TextAlig
         letterSpacing = 0.4.sp,
         textAlign = align,
         maxLines = 2,
+        overflow = TextOverflow.Ellipsis, // v2.2.0 polish: a long DAC name no longer cuts the whisper mid-word
         style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1f), 6f)),
         modifier = modifier.graphicsLayer { alpha = whisper.alpha.value },
     )

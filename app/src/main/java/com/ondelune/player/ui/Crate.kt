@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,6 +57,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.max
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.Album
 import com.ondelune.player.library.FolderNode
@@ -264,8 +268,9 @@ private fun SectionRule(text: String, look: SettingsLook) {
 private fun GroupHeader(title: String, subtitle: String, tracks: List<Track>, state: AppState, look: SettingsLook, context: PlayContext? = null) {
     val skin = LocalSkin.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // v2.2.0 polish: 32sp line height clipped Devanagari matras when a long name ellipsized; subtitle now ellipsizes.
         Text(title, color = look.ink, fontFamily = skin.display, fontSize = 28.sp, lineHeight = 32.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        Text(subtitle, color = look.gold, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1)
+        Text(subtitle, color = look.gold, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BrassPlaque("Play", enabled = tracks.isNotEmpty(), compact = true) { playAndClose(state, tracks, 0, context) }
@@ -726,6 +731,11 @@ private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
     FocusTrackEffect(state, songsPlace(), listState, songs, 1) // v1.0.11: +1 for the hi-res chip
     val view = LocalView.current
     val skin = LocalSkin.current
+    // v2.2.0 final2: one rail letter's slot (the theme's 24 sp line, scaled by font size)
+    val lineH = LocalTextStyle.current.lineHeight
+    val railSlot = with(LocalDensity.current) { max(if (lineH.isSp) lineH.toDp().value else 0f, 10.sp.toDp().value * 1.25f) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val railH = maxHeight
     Row(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.weight(1f).fillMaxHeight(),
@@ -768,9 +778,13 @@ private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                letters.forEach { c -> Text(c.toString(), color = look.gold, fontSize = 10.sp, fontFamily = skin.body) }
+                // v2.2.0 final2: Latin + Devanagari initials (60+) ran past the rail's height and off its touch map; show an even sample that fits (each where a touch lands)
+                val cap = ((railH.value - 16f) / railSlot).toInt().coerceAtLeast(2)
+                val shown = if (letters.size <= cap) letters else List(cap) { j -> letters[(((j + 0.5f) * letters.size) / cap).toInt().coerceIn(0, letters.size - 1)] }
+                shown.forEach { c -> Text(c.toString(), color = look.gold, fontSize = 10.sp, fontFamily = skin.body) }
             }
         }
+    }
     }
 }
 

@@ -324,7 +324,8 @@ private fun HeroPortrait(
     val plateImg = if (hs.plate != null) plate?.takeIf { it.isAlive() } else null
     // The hero's night plate, drawn only over its own plate; otherwise the night is synthesised in code.
     val night = if (NightSpec.heroPlate(view) != null) nightPlate.nightFor(plateImg) else null
-    val heroH = (hPx * (1f - PORTRAIT_LOWER)).coerceAtLeast(1f)
+    // v2.2.0 final2: whole px, so the hero box (dp height) and the lower panel (px offset) round alike: no 1 px seam gap
+    val heroH = (hPx * (1f - PORTRAIT_LOWER)).roundToInt().toFloat().coerceAtLeast(1f)
     val imgW = plateImg?.width?.toFloat() ?: hs.imageW.toFloat()
     val imgH = plateImg?.height?.toFloat() ?: hs.imageH.toFloat()
     // The plate covers the hero box, cropped and centred exactly as the lower panel's art is; every

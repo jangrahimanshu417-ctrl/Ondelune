@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
@@ -321,13 +322,18 @@ object SkinStore {
     }
 
     private fun decodeCached(key: String, bytes: ByteArray, targetW: Int, targetH: Int): ImageBitmap? {
-        synchronized(bitmaps) { bitmaps[key]?.let { if (!it.isRecycled) return it.asImageBitmap() } }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
         val tw = targetW.coerceAtLeast(64)
         val th = targetH.coerceAtLeast(64)
+        // v2.2.0 final2: a copy decoded for a smaller window (cover screen) is not reused, upscaled, after unfolding
+        synchronized(bitmaps) {
+            bitmaps[key]?.let {
+                if (!it.isRecycled && it.width >= minOf(tw, bounds.outWidth) && it.height >= minOf(th, bounds.outHeight)) return it.asImageBitmap()
+            }
+        }
+        var sample = 1
         while (bounds.outWidth / (sample * 2) >= tw && bounds.outHeight / (sample * 2) >= th) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
@@ -345,7 +351,8 @@ object SkinStore {
                 ((it.startsWith("midnight/") || downloadable.any { s -> it.startsWith("${s.id}/") }) && !it.startsWith("$id/")) ||
                     (it.startsWith("thumb/") && !it.startsWith("thumb/$id/"))
             }
-            keys.mapNotNull { bitmaps.remove(it) }
+            // v2.2.0 final3: thumbs may still be on screen (room picker, Look mode): uncached here, never recycled (GC frees them).
+            keys.mapNotNull { k -> bitmaps.remove(k)?.takeIf { !k.startsWith("thumb/") } }
         }
         if (stale.isNotEmpty()) {
             Handler(Looper.getMainLooper()).postDelayed({ stale.forEach { if (!it.isRecycled) it.recycle() } }, 4000)
@@ -356,23 +363,129 @@ object SkinStore {
 
     private val fonts = HashMap<String, Typeface?>()
 
-    /** Loads a font from assets/fonts, or null when it was not bundled (falls back to system serif/sans). */
+    /**
+     * Loads a font from assets/fonts or, v2.3.0, from the open-licence copy fetched into app storage
+     * (filesDir/fonts, see [fetchFonts]); null when neither exists (falls back to system serif/sans).
+     */
     fun font(context: Context, name: String, weight: Int = 400): Typeface? {
         val key = "$name@$weight"
         synchronized(fonts) { if (fonts.containsKey(key)) return fonts[key] }
         val path = "fonts/$name"
         val exists = runCatching { context.assets.open(path).close(); true }.getOrDefault(false)
-        val tf: Typeface? = if (!exists) {
-            null
-        } else {
+        val tf: Typeface? = if (exists) {
             runCatching {
                 Typeface.Builder(context.assets, path)
                     .setFontVariationSettings("'wght' $weight")
                     .build()
             }.getOrNull() ?: runCatching { Typeface.createFromAsset(context.assets, path) }.getOrNull()
+        } else {
+            val file = File(File(context.filesDir, FONT_DIR), name)
+            if (!file.isFile || file.length() < 1024L) {
+                null
+            } else {
+                runCatching {
+                    Typeface.Builder(file)
+                        .setFontVariationSettings("'wght' $weight")
+                        .build()
+                }.getOrNull() ?: runCatching { Typeface.createFromFile(file) }.getOrNull()
+            }
         }
         synchronized(fonts) { fonts[key] = tf }
         return tf
+    }
+
+    private const val FONT_DIR = "fonts"
+    private const val FONT_BASE = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
+
+    /** v2.3.0: the typefaces the rooms and the Recap ask for (SIL Open Font Licence), and where each one lives. */
+    private val FONT_SOURCES: List<Pair<String, List<String>>> = listOf(
+        "CormorantGaramond.ttf" to listOf("cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf"),
+        "CormorantGaramond-Italic.ttf" to listOf("cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf"),
+        "Jost.ttf" to listOf("jost/Jost%5Bwght%5D.ttf"),
+        "PlayfairDisplay.ttf" to listOf("playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf"),
+        "PlayfairDisplay-Italic.ttf" to listOf("playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf"),
+        "IMFellEnglish.ttf" to listOf("imfellenglish/IMFeENrm28P.ttf"),
+        "IMFellEnglish-Italic.ttf" to listOf("imfellenglish/IMFeENit28P.ttf"),
+        "Caveat.ttf" to listOf("caveat/Caveat%5Bwght%5D.ttf"),
+    )
+
+    @Volatile private var fontsFetching = false
+
+    /**
+     * v2.3.0: fetches any missing room/Recap typeface once into filesDir/fonts (about 2 MB in all), in the
+     * background, only when online. A failed or partial file is never kept; the next launch tries again.
+     * Fonts already loaded as "missing" are forgotten so the next screen that asks picks the real one up.
+     */
+    fun fetchFonts(context: Context) {
+        if (fontsFetching) return
+        val app = context.applicationContext
+        fontsFetching = true
+        scope.launch {
+            var got = false
+            try {
+                val dir = File(app.filesDir, FONT_DIR)
+                val missing = FONT_SOURCES.filter { (name, _) ->
+                    val inAssets = runCatching { app.assets.open("fonts/$name").close(); true }.getOrDefault(false)
+                    val f = File(dir, name)
+                    !inAssets && !(f.isFile && f.length() >= 1024L)
+                }
+                if (missing.isEmpty() || !isOnline(app)) return@launch
+                dir.mkdirs()
+                for ((name, paths) in missing) {
+                    for (rel in paths) {
+                        if (fetchFont(FONT_BASE + rel, File(dir, name))) {
+                            got = true
+                            break
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                // offline or storage trouble: system fonts stay until the next launch
+            } finally {
+                if (got) synchronized(fonts) { fonts.entries.removeAll { it.value == null } }
+                fontsFetching = false
+            }
+        }
+    }
+
+    /** One font file: written to a .part file, checked to be a real TrueType/OpenType font, then renamed. */
+    private fun fetchFont(url: String, dest: File): Boolean {
+        val part = File(dest.parentFile, dest.name + ".part")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 20_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "Ondelune/2.3")
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return false
+            var total = 0L
+            conn.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 8_000_000L) return false
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            if (total < 10_000L) return false
+            val head = ByteArray(4)
+            val read = part.inputStream().use { it.read(head) }
+            val tag = if (read == 4) String(head, Charsets.ISO_8859_1) else ""
+            val sfnt = read == 4 && head[0].toInt() == 0 && head[1].toInt() == 1 && head[2].toInt() == 0 && head[3].toInt() == 0
+            if (!sfnt && tag != "OTTO" && tag != "true") return false
+            if (dest.exists()) dest.delete()
+            return part.renameTo(dest)
+        } catch (e: Exception) {
+            return false
+        } finally {
+            runCatching { conn?.disconnect() }
+            if (part.exists()) part.delete()
+        }
     }
 
     // ---------- Downloads ----------
@@ -389,10 +502,13 @@ object SkinStore {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    // v2.2.0 final3: atomic update; parallel download jobs no longer lose each other's (final) states.
     private fun setState(id: String, state: DownloadState?) {
-        val m = HashMap(_downloads.value)
-        if (state == null) m.remove(id) else m[id] = state
-        _downloads.value = m
+        _downloads.update { old ->
+            val m = HashMap(old)
+            if (state == null) m.remove(id) else m[id] = state
+            m
+        }
     }
 
     fun downloadAll(context: Context) {
@@ -411,6 +527,8 @@ object SkinStore {
                     refresh(app)
                     packVersion.value = packVersion.value + 1
                 } else {
+                    // v2.2.0 final: a failed (offline, disk full, corrupt) download gives its partial files' space back.
+                    runCatching { File(File(app.filesDir, "skins"), "$id.part").deleteRecursively() }
                     val msg = result.exceptionOrNull()?.message ?: "Download failed"
                     setState(id, DownloadState(0f, running = false, error = msg))
                 }
@@ -521,6 +639,8 @@ object SkinStore {
                         read += n
                         onProgress(read, total)
                     }
+                    // v2.2.0 final: a connection cut mid-file must not install a truncated plate (its header still decodes).
+                    if (total > 0 && read != total) throw java.io.IOException("Incomplete download of ${current.substringAfterLast('/')}")
                 }
                 return out.toByteArray()
             } finally {

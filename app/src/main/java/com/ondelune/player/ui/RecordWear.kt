@@ -11,6 +11,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,9 +58,14 @@ object WearStore {
     var version by mutableIntStateOf(0)
         private set
 
-    internal fun set(byAlbum: LongSparseArray<Int>, byKey: Map<String, Int>) {
+    /** v2.2.0: true once the counts were built with the library (the Hall of Records waits for it). */
+    var loaded by mutableStateOf(false)
+        private set
+
+    internal fun set(byAlbum: LongSparseArray<Int>, byKey: Map<String, Int>, withLibrary: Boolean = false) {
         counts = byAlbum
         keyed = byKey
+        if (withLibrary) loaded = true
         version++
     }
 
@@ -272,7 +278,7 @@ fun ListeningExtras(state: AppState) {
             }
             out
         }
-        WearStore.set(arr, byKey)
+        WearStore.set(arr, byKey, lib != null)
     }
     val albumId = state.current?.albumId
     val wv = WearStore.version

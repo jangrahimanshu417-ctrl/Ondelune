@@ -235,6 +235,53 @@ object ListenHistory {
         out
     }
 
+    /** v2.3.0 R4: listened milliseconds per local calendar month (12 slots, 0 = January), by when each play started. */
+    suspend fun monthHistogram(from: Long, to: Long): LongArray = query(LongArray(12)) { d ->
+        val out = LongArray(12)
+        val cal = Calendar.getInstance()
+        d.rawQuery("SELECT startedAt, listenedMs FROM plays WHERE startedAt >= ? AND startedAt < ?", args(from, to)).use { c ->
+            while (c.moveToNext()) {
+                cal.timeInMillis = c.getLong(0)
+                val m = cal.get(Calendar.MONTH).coerceIn(0, 11)
+                out[m] += c.getLong(1).coerceAtLeast(1L)
+            }
+        }
+        out
+    }
+
+    /** v2.3.0 R4: the local calendar years holding at least one play, the newest first (one indexed probe per year). */
+    suspend fun yearsWithPlays(): List<Int> = query(emptyList()) { d ->
+        var lo = 0L
+        var hi = 0L
+        d.rawQuery("SELECT MIN(startedAt), MAX(startedAt) FROM plays", arrayOf<String>()).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) {
+                lo = c.getLong(0)
+                hi = c.getLong(1)
+            }
+        }
+        val out = ArrayList<Int>()
+        if (lo <= 0L || hi < lo) return@query out
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = lo
+        val first = cal.get(Calendar.YEAR)
+        cal.timeInMillis = hi
+        val last = cal.get(Calendar.YEAR)
+        var y = last
+        while (y >= first && last - y < 200) {
+            cal.clear()
+            cal.set(y, 0, 1, 0, 0, 0)
+            val from = cal.timeInMillis
+            cal.clear()
+            cal.set(y + 1, 0, 1, 0, 0, 0)
+            val to = cal.timeInMillis
+            d.rawQuery("SELECT 1 FROM plays WHERE startedAt >= ? AND startedAt < ? LIMIT 1", args(from, to)).use { c ->
+                if (c.moveToFirst()) out += y
+            }
+            y--
+        }
+        out
+    }
+
     /** Albums heard for the very first time inside the period, the most played first. */
     suspend fun discoveries(from: Long, to: Long, n: Int): List<HistoryStat> = query(emptyList()) { d ->
         stats(
@@ -259,6 +306,26 @@ object ListenHistory {
             while (c.moveToNext()) out[c.getString(0) ?: ""] = c.getInt(1)
         }
         out
+    }
+
+    /** v2.2.0: the last play of every album (album key to its start), for The Monday Selection. */
+    suspend fun albumLastPlayed(): Map<String, Long> = query(emptyMap()) { d ->
+        val out = HashMap<String, Long>()
+        d.rawQuery("SELECT albumKey, MAX(startedAt) FROM plays WHERE albumKey != '' GROUP BY albumKey", arrayOf<String>()).use { c ->
+            while (c.moveToNext()) out[c.getString(0) ?: ""] = c.getLong(1)
+        }
+        out
+    }
+
+    /** v2.2.0: when the album's [n]th recorded play started (0 when the history holds fewer plays). */
+    suspend fun nthPlayAt(albumKey: String, n: Int): Long = query(0L) { d ->
+        if (n < 1) return@query 0L
+        d.rawQuery(
+            "SELECT startedAt FROM plays WHERE albumKey = ? ORDER BY startedAt LIMIT 1 OFFSET ?",
+            arrayOf(albumKey, (n - 1).toString()),
+        ).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else 0L
+        }
     }
 
     /** One album's plays over all time. */

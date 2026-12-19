@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.audio.AuditMaster
@@ -63,7 +64,8 @@ fun LibraryAuditGroup(state: AppState) {
             }
             AnimatedVisibility(showFindings) {
                 Column(Modifier.fillMaxWidth().padding(start = 38.dp, top = 2.dp, bottom = 8.dp)) {
-                    val list = (damaged + counterfeit).distinctBy { it.uri }.sortedBy { it.title.lowercase() }.take(200)
+                    // v2.2.0 polish: sorted once per result set, not on every recomposition.
+                    val list = remember(results) { (damaged + counterfeit).distinctBy { it.uri }.sortedBy { it.title.lowercase() }.take(200) }
                     // v1.0.7: press and hold a finding to delete that file ("Break the record").
                     val byUri = remember(state.library) { state.library?.tracks?.associateBy { it.uri.toString() } ?: emptyMap() }
                     list.forEach { r ->
@@ -74,7 +76,7 @@ fun LibraryAuditGroup(state: AppState) {
                                 .then(if (tr != null) Modifier.tapAndHold({ }, { state.ui.deleteTrack = tr }) else Modifier)
                                 .padding(vertical = 5.dp),
                         ) {
-                            Text("${r.title} · ${r.artist}", color = skin.text, fontFamily = skin.body, fontSize = 13.sp, maxLines = 1)
+                            Text("${r.title} · ${r.artist}", color = skin.text, fontFamily = skin.body, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: long titles ended mid-letter
                             if (r.seal == AuditSeal.DAMAGED) {
                                 Text(r.sealLine(), color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 12.sp)
                             }

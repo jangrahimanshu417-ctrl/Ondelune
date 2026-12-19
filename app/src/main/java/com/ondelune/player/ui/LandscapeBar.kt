@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -105,12 +107,17 @@ fun LandscapeBar(
         }
         val mainDp: Dp = with(dens) { min(sleeve * 0.72f, 64.dp.toPx()).toDp() }
         val ctx = state.playContext
-        Box(
+        // v2.2.0 polish: sideways the camera cutout sits on a short edge (edge-to-edge); keep the sleeves and buttons clear of it
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
                 .graphicsLayer { alpha = (1f - motion.eggAlpha * 0.9f).coerceIn(0f, 1f) },
         ) {
+            val innerW = constraints.maxWidth.toFloat()
+            val titleX = rowW + padPx * 2.2f
+            // v2.2.0 polish: the title stops short of the transport (about 3.7 main buttons wide plus its 18 dp margin)
+            val titleW = min(w * 0.30f, innerW - titleX - with(dens) { mainDp.toPx() * 3.7f + 30.dp.toPx() }).coerceAtLeast(with(dens) { 96.dp.toPx() })
             SleeveRow(
                 state, geo,
                 modifier = Modifier
@@ -122,8 +129,8 @@ fun LandscapeBar(
             Box(
                 Modifier
                     .align(Alignment.BottomStart)
-                    .offset { IntOffset((rowW + padPx * 2.2f).roundToInt(), (-max(padPx, rowH * 0.28f)).roundToInt()) }
-                    .width(with(dens) { (w * 0.30f).toDp() }),
+                    .offset { IntOffset(titleX.roundToInt(), (-max(padPx, rowH * 0.28f)).roundToInt()) }
+                    .width(with(dens) { titleW.toDp() }),
             ) {
                 if (ctx != null) {
                     PlayingFromTag(ctx.name, Modifier.offset { IntOffset(0, (-rowH * 0.42f).roundToInt()) }) { state.clearContext() }
@@ -134,6 +141,7 @@ fun LandscapeBar(
                     titleSize = 20.sp,
                     artistSize = 15.sp,
                     showHairline = false,
+                    artistMaxFraction = 1f / 3f, // v2.3.0 R6: the song title keeps at least two thirds of the line
                 ) { ui.outputOpen = true }
             }
             Box(

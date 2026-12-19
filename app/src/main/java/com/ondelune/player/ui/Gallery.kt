@@ -149,6 +149,9 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight
+        // v2.2.0 final: on the 369 dp cover screen "Download and use" + "Continue with …" overflowed and clipped; stack it.
+        // (read in the BoxWithConstraints scope itself: maxWidth is not reachable from inside the Column — DSL marker)
+        val stackContinue = maxWidth < 560.dp
         // The card keeps a tall room proportion and leaves room for the title and the buttons.
         // ...and never pushes the buttons off a short screen (about 250 dp go to the title, dots and buttons).
         val cardH = minOf(maxHeight * (if (wide) 0.66f else 0.62f), maxHeight - 250.dp).coerceAtLeast(150.dp)
@@ -161,7 +164,8 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                 letterSpacing = 0.6.sp,
             )
             if (metered) {
-                Text("You are on a metered connection. Rooms are a few megabytes each.", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
+                // v2.2.0 final: on a narrow screen this wrapped edge to edge, left-aligned; centred with a margin like the title.
+                Text("You are on a metered connection. Rooms are a few megabytes each.", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
             }
             Spacer(Modifier.height(if (wide) 8.dp else 18.dp))
             HorizontalPager(
@@ -205,6 +209,7 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
             if (info != null) {
                 val d = downloads[info.id]
                 val has = info.id in installed || info.id == SkinStore.BUILT_IN
+                val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Midnight"
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
                         d != null && d.running -> Text(
@@ -216,11 +221,14 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                         else -> GoldButton(if (d?.error != null) "Try again" else "Download and use", filled = true) { choose(info) }
                     }
                     if (onboarding) {
-                        val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Midnight"
-                        GoldButton("Continue with $chosen") { onDone() }
+                        if (!stackContinue) GoldButton("Continue with $chosen") { onDone() }
                     } else {
                         GoldButton("Close") { onDone() }
                     }
+                }
+                if (onboarding && stackContinue) {
+                    Spacer(Modifier.height(10.dp))
+                    GoldButton("Continue with $chosen") { onDone() }
                 }
                 val err = d?.error
                 if (err != null && d?.running != true) {

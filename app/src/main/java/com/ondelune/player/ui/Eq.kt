@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -119,6 +120,8 @@ fun GraphicEqScreen(state: AppState) {
         val eq = remember(storeVersion) { Store.eq() }
         val userPresets = remember(storeVersion) { Store.eqPresets() }
         var presetName by remember { mutableStateOf("") }
+        // v2.2.0 final: the gain readout stood still while a fader moved (it showed only the saved value); it follows the cap now.
+        var live by remember { mutableStateOf<Pair<Int, Float>?>(null) }
         EqFrame("Graphic EQ", "Ten bands, ±12 dB", { ui.eqScreen = null }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SmallCaps("Power", skin.textDim)
@@ -149,9 +152,11 @@ fun GraphicEqScreen(state: AppState) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     for (i in 0 until 10) {
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${eq.graphic.getOrElse(i) { 0f }.let { if (it > 0) "+" else "" }}${"%.1f".format(eq.graphic.getOrElse(i) { 0f })}", color = skin.accentBright, fontSize = 9.sp, fontFamily = skin.body)
+                            // v2.2.0 polish: "+12.0" in a ~29 dp column wrapped at font scale 1.3 on the cover screen; one line, held to 9 dp.
+                            val shown = live?.takeIf { it.first == i }?.second ?: eq.graphic.getOrElse(i) { 0f }
+                            Text("${shown.let { if (it > 0) "+" else "" }}${"%.1f".format(shown)}", color = skin.accentBright, fontSize = with(LocalDensity.current) { 9.dp.toSp() }, fontFamily = skin.body, maxLines = 1, softWrap = false)
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                SliderFader(eq.graphic.getOrElse(i) { 0f }, enabled = eq.graphicOn) { v ->
+                                SliderFader(eq.graphic.getOrElse(i) { 0f }, enabled = eq.graphicOn, onLive = { lv -> live = if (lv == null) null else i to lv }) { v ->
                                     val g = eq.graphic.toMutableList()
                                     while (g.size < 10) g += 0f
                                     g[i] = v
@@ -198,12 +203,13 @@ fun GraphicEqScreen(state: AppState) {
 
 /** A vertical fader with a metal cap. */
 @Composable
-private fun SliderFader(value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
+private fun SliderFader(value: Float, enabled: Boolean, onLive: (Float?) -> Unit = {}, onChange: (Float) -> Unit) {
     val skin = LocalSkin.current
     val view = LocalView.current
     var local by remember { mutableStateOf<Float?>(null) }
     val latest by rememberUpdatedState(value)
     val commit by rememberUpdatedState(onChange)
+    val live by rememberUpdatedState(onLive)
     val v = local ?: value
     Canvas(
         Modifier
@@ -215,8 +221,12 @@ private fun SliderFader(value: Float, enabled: Boolean, onChange: (Float) -> Uni
                     onDragEnd = {
                         local?.let { commit((it * 2).roundToInt() / 2f) }
                         local = null
+                        live(null)
                     },
-                    onDragCancel = { local = null },
+                    onDragCancel = {
+                        local = null
+                        live(null)
+                    },
                 ) { change, dy ->
                     change.consume()
                     if (size.height <= 0) return@detectVerticalDragGestures
@@ -224,6 +234,7 @@ private fun SliderFader(value: Float, enabled: Boolean, onChange: (Float) -> Uni
                     val nv = (before - dy / size.height * 24f).coerceIn(-12f, 12f)
                     if ((nv * 2).roundToInt() != (before * 2).roundToInt()) view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                     local = nv
+                    live((nv * 2).roundToInt() / 2f)
                 }
             }
             .pointerInput(enabled) {
@@ -326,7 +337,8 @@ private fun Stepper(label: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     val skin = LocalSkin.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         GlyphIcon(Glyph.BACK, skin.accent, 14.dp, onClick = onMinus)
-        Text(label, color = skin.text, fontSize = 14.sp, fontFamily = skin.body, textAlign = TextAlign.Center, modifier = Modifier.width(78.dp))
+        // v2.2.0 polish: "20.00 kHz" wrapped in a fixed 78 dp at large font sizes; grow instead (the row scrolls).
+        Text(label, color = skin.text, fontSize = 14.sp, fontFamily = skin.body, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 78.dp))
         Box(Modifier.padding(0.dp)) {
             GlyphIcon(Glyph.PLUS, skin.accent, 14.dp, onClick = onPlus)
         }

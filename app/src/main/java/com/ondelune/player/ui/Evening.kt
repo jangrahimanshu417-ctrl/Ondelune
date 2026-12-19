@@ -37,6 +37,9 @@ val LocalLowerTiles = compositionLocalOf<Pair<ImageBitmap?, ImageBitmap?>> { nul
 /** The lower panel's lit-night art in a Signature room. */
 val LocalLowerNightArt = compositionLocalOf<ImageBitmap?> { null }
 
+/** v2.2.0: the lower panel's dusk art and dusk tile in a Signature room (null: the panel has no dusk of its own). */
+val LocalLowerDusk = compositionLocalOf<Pair<ImageBitmap?, ImageBitmap?>> { null to null }
+
 /**
  * v1.0.9: the lower styles a room offers, as (style, label) pairs: a Signature room's own three with its own
  * names, every other room the app's five.

@@ -13,6 +13,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,8 +148,12 @@ private fun DrawScope.drawCassette(name: String, reelAngle: Float, fill: Float, 
 @Composable
 fun MixtapeBuilder(state: AppState) {
     val ui = state.ui
-    val editing = ui.mixtape
-    AnimatedVisibility(editing != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(300))) {
+    val shownNow = ui.mixtape
+    // v2.2.0 final2: hold the last edited mixtape through the fade-out (it flashed to a blank "A new mixtape" on Save/Cancel).
+    val heldMix = remember { arrayOfNulls<String>(1) }
+    if (shownNow != null) heldMix[0] = shownNow
+    val editing = heldMix[0]
+    AnimatedVisibility(shownNow != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(300))) {
         val skin = LocalSkin.current
         val context = LocalContext.current
         val view = LocalView.current
@@ -290,15 +296,16 @@ fun MixtapeBuilder(state: AppState) {
                         Text("%02d".format(i + 1), color = skin.accent, fontFamily = skin.hand, fontSize = 18.sp, modifier = Modifier.width(34.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t?.title ?: "Missing song", color = skin.text, fontFamily = skin.hand, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t?.artist ?: "", color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp, maxLines = 1)
+                            Text(t?.artist ?: "", color = skin.textDim, fontFamily = skin.body, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: long artist names cut off without an ellipsis
                         }
                         GlyphIcon(Glyph.CLOSE, skin.textDim, 14.dp) { if (i < ids.size) ids.removeAt(i) }
                     }
                 }
                 item {
                     Spacer(Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) { // v2.2.0 final2: on the cover screen the three buttons overflowed and Cancel was squeezed/clipped
                         GoldButton("Save mixtape", filled = true, enabled = name.isNotBlank() || ids.isNotEmpty()) {
+                            if (ui.mixtape == null) return@GoldButton // v2.2.0 final2: a second tap during the fade-out must not save a duplicate
                             val finalName = name.trim().ifBlank { "Untitled mixtape" }
                             if (existing != null) {
                                 Store.savePlaylist(existing.copy(name = finalName, trackIds = ids.toList(), coverPath = coverPath))

@@ -251,7 +251,7 @@
     "wall_unfolded.webp",
     "landscape_minimal.webp"
    ],
-   "sizeBytes": 7234802
+   "sizeBytes": 7386780
   },
   {
    "id": "taj",
@@ -290,9 +290,13 @@
     "wall_unfolded.webp",
     "landscape_minimal.webp",
     "lower_carousel.webp",
-    "night_lower_carousel.webp"
+    "night_lower_carousel.webp",
+    "shelf_tile.webp",
+    "night_shelf_tile.webp",
+    "dusk_lower_shelf.webp",
+    "dusk_shelf_tile.webp"
    ],
-   "sizeBytes": 10802844
+   "sizeBytes": 11321180
   }
  ]
 }

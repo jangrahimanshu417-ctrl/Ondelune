@@ -91,9 +91,13 @@ class LowerGeo(
     val arcRise: Float = 0f,
     /** Carousel: how far the sleeves' base was moved from the art's arc to make room for the transport. */
     val arcShift: Float = 0f,
+    /** v2.2.0: shelf/glass bays: where the sleeves stand in the bay tile (fraction of its height); 0: no bays. */
+    val bayStand: Float = 0f,
 ) {
     val pitch: Float get() = sleeve + spacing
     val showRow: Boolean get() = sleeve > 0f
+    /** v2.2.0: true when every sleeve stands in its own bay tile (the row box starts at the bays' top). */
+    val bays: Boolean get() = bayStand > 0f
 
     /** Carousel: the y of the arc under panel x [x] (the art's parabola mapped through the crop). */
     fun arcY(x: Float): Float {
@@ -159,6 +163,8 @@ fun lowerGeo(
 ): LowerGeo {
     val dp = density
     val art = spec.lower.forStyle(style)
+    // v2.2.0: a slot may borrow another style's layout (skin.json "layout"); the art stays the slot's own.
+    val lay = art.layout ?: style
     val seekHalf = SEEK_HALF.value * dp
     val tagH = (4f + 10f * fontScale * 1.4f) * dp
     val titleH = (10f + 22f * fontScale * 1.32f) * dp
@@ -180,7 +186,7 @@ fun lowerGeo(
     fun tSize(a: Float, b: Float, fill: Float): Float = ((b - a) * fill).coerceIn(minT, maxT)
     fun tTop(a: Float, b: Float, size: Float): Float = if (b - a >= size) a + (b - a - size) / 2f else b - size
 
-    when (style) {
+    when (lay) {
         "gallery" -> {
             val knob = 4f * dp
             // The tag's room is kept (unless the panel is short), so the art never jumps when a tag appears.
@@ -227,7 +233,7 @@ fun lowerGeo(
             // the row's height, so neighbouring bays share their pillars and form one colonnade.
             val tilePitch = if (tiled && art.tileAspect > 0.1f && s > 0f) (rowBottom - rail) * art.tileAspect else 0f
             return LowerGeo(
-                style, w, h, fit, seekHalf, titleTop, minTop, inline, tTopPx, t, s, if (tilePitch > s) tilePitch - s else sideGap(s, s * (if (tiled) 0.62f else 0.35f)),
+                lay, w, h, fit, seekHalf, titleTop, minTop, inline, tTopPx, t, s, if (tilePitch > s) tilePitch - s else sideGap(s, s * (if (tiled) 0.62f else 0.35f)),
                 rowTop, rowBottom - rowTop, rail + wire - rowTop, rail,
             )
         }
@@ -259,7 +265,7 @@ fun lowerGeo(
             val rowTop = min(ft, sb - 1.135f * s) - 2f * dp
             val rowBottom = max(fb, sb + 0.1f * s)
             return LowerGeo(
-                style, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * (if (art.fill < 0.9f) 0.5f else 0.3f)),
+                lay, w, h, fit, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * (if (art.fill < 0.9f) 0.5f else 0.3f)),
                 rowTop, rowBottom - rowTop, sb - s - rowTop, sb,
                 floorTop = ft, floorBottom = fb, frontY = fy,
             )
@@ -291,7 +297,7 @@ fun lowerGeo(
             // v1.0.9: the art moves with the sleeves, so they always stand on its arc.
             val moved = fitToLine(fit, w, h, art.baseY - art.arcRise * tc * tc, base)
             return LowerGeo(
-                style, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, s * 0.1f,
+                lay, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, s * 0.1f,
                 base - s, s * 1.3f, 0f, base,
                 baseFrac = art.baseY, arcRise = art.arcRise, arcShift = 0f,
             )
@@ -318,11 +324,31 @@ fun lowerGeo(
                 tTopPx = tTop(base + below, bottom, t)
             }
             if (s < minRow) s = 0f
-            val extra = if (style == "glass") s * 0.30f else s * 0.10f
+            val extra = if (lay == "glass") s * 0.30f else s * 0.10f
             // v1.0.9: the art moves with the sleeves, so they always stand on its ledge.
             val moved = fitToLine(fit, w, h, art.baseY, base)
+            // v2.2.0: bays (a tile per sleeve, e.g. the Taj's glowing jali): each sleeve stands in its own bay, the bays
+            // touch (pitch = one bay), a bay never rises above the tag line, and on narrow screens (the cover screen)
+            // the sleeves are 15% smaller so the side bays show. Every sleeve keeps the same size, centred.
+            val bayAspect = if (art.tile != null && art.tileAspect > 0.1f) art.tileAspect else 0f
+            if (bayAspect > 0f && s > 0f) {
+                val perS = 1f / (art.tileFill * bayAspect)
+                var bs = min(s, base / (art.tileStand * perS)) // the bays may rise to the panel's top; the title reads over them
+                if (w < 600f * dp) bs *= 0.85f
+                if (bs >= minRow) {
+                    val th = bs * perS
+                    val tw = th * bayAspect
+                    val bayTop = base - art.tileStand * th
+                    val rowBottom = max(bayTop + th, base + bs * 0.1f)
+                    return LowerGeo(
+                        lay, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, bs, tw - bs,
+                        bayTop, rowBottom - bayTop, base - bs - bayTop, base,
+                        bayStand = art.tileStand,
+                    )
+                }
+            }
             return LowerGeo(
-                style, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.12f),
+                lay, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.12f),
                 base - s, s + extra, 0f, base,
             )
         }
@@ -543,6 +569,8 @@ fun LowerPanel(
         val signature = spec.evening != null
         val nightArt = if (signature) LocalLowerNightArt.current else null
         val nightArtState = rememberUpdatedState(nightArt)
+        val duskArt = if (signature) LocalLowerDusk.current.first else null
+        val duskArtState = rememberUpdatedState(duskArt)
 
         Spacer(
             Modifier
@@ -579,7 +607,17 @@ fun LowerPanel(
                         with(backdrop) { drawBackdrop(art) }
                         if (signature) {
                             // 2.0.3: the panel follows the room: the clock's night as well as the lamp's evening.
-                            val na = max(Evening.panelAlpha(motion.night), DayLight.nightMix)
+                            // v2.2.0: with its own dusk art the panel follows the room's plate exactly (same dusk and night ramps).
+                            val du = duskArtState.value?.takeIf { it.isAlive() }
+                            val na = if (du != null) max(Evening.nightAlpha(motion.night), DayLight.nightMix) else max(Evening.panelAlpha(motion.night), DayLight.nightMix)
+                            if (du != null && na < 0.998f) {
+                                val da = max(Evening.duskAlpha(motion.night), DayLight.duskMix)
+                                if (da > 0.002f) {
+                                    drawIntoCanvas { c -> c.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = da }) }
+                                    drawLowerArt(du, geo.fit)
+                                    drawIntoCanvas { c -> c.restore() }
+                                }
+                            }
                             val ni = nightArtState.value
                             if (ni != null && na > 0.002f) {
                                 if (na >= 0.998f) {
@@ -613,7 +651,8 @@ fun LowerPanel(
             }
 
             if (ctx != null) {
-                PlayingFromTag(ctx.name, Modifier.offset { IntOffset(0, geo.tagTop.roundToInt()) }.padding(start = 22.dp)) { state.clearContext() }
+                // v2.2.0 polish: an end margin too, so a long tag never runs into the screen edge
+                PlayingFromTag(ctx.name, Modifier.offset { IntOffset(0, geo.tagTop.roundToInt()) }.padding(start = 22.dp, end = 22.dp)) { state.clearContext() }
             }
 
             NowPlayingStrip(
@@ -896,7 +935,8 @@ fun PlayingFromTag(name: String, modifier: Modifier = Modifier, onClear: () -> U
             style = androidx.compose.ui.text.TextStyle(
                 shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1.2f), 1.5f),
             ),
-            modifier = Modifier.widthIn(max = 420.dp),
+            // v2.2.0 polish: weight(fill = false) so a long name ellipsizes instead of pushing the × off a narrow screen
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = 420.dp),
         )
         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
         androidx.compose.material3.Text("×", color = pal.sheetAccent.copy(alpha = 0.9f), fontSize = 13.sp, fontFamily = skin.display)

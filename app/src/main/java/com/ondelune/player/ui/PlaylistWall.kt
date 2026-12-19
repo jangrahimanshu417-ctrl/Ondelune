@@ -647,7 +647,7 @@ private fun WallCell(
             Spacer(Modifier.height(10.dp))
             NamePlate(name, look, Modifier.widthIn(max = frame))
             Spacer(Modifier.height(4.dp))
-            Text(line, color = look.ink.copy(alpha = 0.68f), fontFamily = skin.body, fontSize = 10.sp, letterSpacing = 0.6.sp, maxLines = 1)
+            Text(line, color = look.ink.copy(alpha = 0.68f), fontFamily = skin.body, fontSize = 10.sp, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 final2: "123 songs · 1 h 52 min" was cut mid-glyph in a cover-screen cell at font 1.3
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -1075,7 +1075,7 @@ private fun LinerHeader(
             overflow = TextOverflow.Ellipsis,
         )
         if (byline != null) {
-            Text(byline, color = ink.inkDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, textAlign = TextAlign.Center, maxLines = 1)
+            Text(byline, color = ink.inkDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 15.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: long bylines cut off without an ellipsis
         }
         Spacer(Modifier.height(4.dp))
         Text(caption.uppercase(), color = ink.inkDim, fontFamily = skin.body, fontSize = 10.sp, letterSpacing = 2.6.sp, maxLines = 1)

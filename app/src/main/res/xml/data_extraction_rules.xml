@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.2.0 final3: re-downloadable room packs (filesDir/skins, filesDir/skins_preview) and caches
+     (filesDir/lyrics keyed by device-local MediaStore ids, filesDir/crash) stay out of backups, so playlists,
+     stats and settings fit the 25 MB cloud quota. Everything else stays included; cacheDir is never backed up.
+     A restored skin_id without its pack falls back to the built-in room (Root.kt). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="skins/" />
+        <exclude domain="file" path="skins_preview/" />
+        <exclude domain="file" path="lyrics/" />
+        <exclude domain="file" path="crash/" />
+        <exclude domain="file" path="fonts/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="skins/" />
+        <exclude domain="file" path="skins_preview/" />
+        <exclude domain="file" path="lyrics/" />
+        <exclude domain="file" path="crash/" />
+        <exclude domain="file" path="fonts/" />
+    </device-transfer>
+</data-extraction-rules>

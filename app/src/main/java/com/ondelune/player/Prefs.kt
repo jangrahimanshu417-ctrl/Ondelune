@@ -318,6 +318,38 @@ object Prefs {
         get() = sp.getBoolean("ambient_motion", true)
         set(value) = putBoolean("ambient_motion", value)
 
+    /** v2.2.0: the lock screen and Now Bar show the album pressed as a record (its cover as the label); on by default. */
+    /** v2.2.0 Hall of Records: the discs already announced ("albumId:TIER"), and whether the first count was taken. */
+    var hallSeen: Set<String>
+        get() = getSet("hall_seen")
+        set(value) = putSet("hall_seen", value)
+
+    var hallInit: Boolean
+        get() = sp.getBoolean("hall_init", false)
+        set(value) = putBoolean("hall_init", value)
+
+    /** v2.2.0 The Monday Selection: the week it was chosen for (its Monday 06:00), its albums, last week's albums. */
+    var mondayWeek: Long
+        get() = sp.getLong("monday_week", 0L)
+        set(value) = sp.edit().putLong("monday_week", value).apply()
+
+    var mondayIds: String
+        get() = sp.getString("monday_ids", "") ?: ""
+        set(value) = sp.edit().putString("monday_ids", value).apply()
+
+    var mondayPrev: String
+        get() = sp.getString("monday_prev", "") ?: ""
+        set(value) = sp.edit().putString("monday_prev", value).apply()
+
+    /** The week whose selection was opened (the crate's crescent shows until then). */
+    var mondayOpened: Long
+        get() = sp.getLong("monday_opened", 0L)
+        set(value) = sp.edit().putLong("monday_opened", value).apply()
+
+    var lockRecord: Boolean
+        get() = sp.getBoolean("lock_record", true)
+        set(value) = putBoolean("lock_record", value)
+
     /** v2.0: a time of day held regardless of the clock: -1 = follow the clock, 1 = day, 2 = dusk, 4 = night. */
     var dayLightLock: Int
         get() {
@@ -392,17 +424,24 @@ object Prefs {
 
     fun importJson(o: JSONObject) {
         val e = sp.edit()
+        val current = sp.all
         val keys = o.keys()
         while (keys.hasNext()) {
             val key = keys.next()
             val item = o.optJSONObject(key) ?: continue
+            // v2.2.0 final3: a value whose type differs from the stored one would make every typed getter throw
+            // ClassCastException (crash on each launch); skip it, and skip NaN/Infinity floats.
+            val existing = current[key]
             when (item.optString("t")) {
-                "b" -> e.putBoolean(key, item.optBoolean("v"))
-                "i" -> e.putInt(key, item.optInt("v"))
-                "l" -> e.putLong(key, item.optLong("v"))
-                "f" -> e.putFloat(key, item.optDouble("v").toFloat())
-                "s" -> e.putString(key, item.optString("v"))
-                "set" -> {
+                "b" -> if (existing == null || existing is Boolean) e.putBoolean(key, item.optBoolean("v"))
+                "i" -> if (existing == null || existing is Int) e.putInt(key, item.optInt("v"))
+                "l" -> if (existing == null || existing is Long) e.putLong(key, item.optLong("v"))
+                "f" -> {
+                    val f = item.optDouble("v").toFloat()
+                    if ((existing == null || existing is Float) && !f.isNaN() && !f.isInfinite()) e.putFloat(key, f)
+                }
+                "s" -> if (existing == null || existing is String) e.putString(key, item.optString("v"))
+                "set" -> if (existing == null || existing is Set<*>) {
                     val arr = item.optJSONArray("v") ?: JSONArray()
                     val set = HashSet<String>()
                     for (i in 0 until arr.length()) set += arr.optString(i)

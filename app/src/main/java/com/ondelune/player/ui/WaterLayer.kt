@@ -108,7 +108,8 @@ class WaterCache {
         val bmp = img.asAndroidBitmap()
         if (bmp.isRecycled) return
         val e = entries.getOrPut(bmp) {
-            if (entries.size > 6) entries.clear()
+            // v2.2.0 final: at most the 3 plates drawn together (day, dusk, night); 7 pinned old plates' bitmaps (fold/room changes).
+            if (entries.size >= 3) entries.clear()
             val bs = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             val rs = RuntimeShader(WATER_AGSL)
             rs.setInputShader("image", bs)
