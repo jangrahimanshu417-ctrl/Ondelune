@@ -330,8 +330,11 @@ private fun HeroPortrait(
     val imgH = plateImg?.height?.toFloat() ?: hs.imageH.toFloat()
     // The plate covers the hero box, cropped and centred exactly as the lower panel's art is; every
     // fraction (record, arm, lamp, box, volume, jewel) maps through the same crop.
-    val geo = remember(wPx, heroH, hs, imgW, imgH) {
-        val cf = CoverFit.of(wPx, heroH, imgW, imgH)
+    // v2.4.0: the soft join: the room is drawn this far past the seam, under the panel's fade-in.
+    val blendPx = (spec.lower.blend * dens.density).roundToInt().toFloat().coerceIn(0f, ((hPx - heroH) * 0.4f).coerceAtLeast(0f))
+    val roomH = heroH + blendPx
+    val geo = remember(wPx, roomH, hs, imgW, imgH) {
+        val cf = CoverFit.of(wPx, roomH, imgW, imgH)
         RoomGeo(hs.asUnfolded(), PlateFit(imgW, imgH, cf.dw / imgW, cf.ox, cf.oy))
     }
     val metal = remember(spec.arm.style) { metalFor(spec.arm.style) }
@@ -365,7 +368,7 @@ private fun HeroPortrait(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(heroHdp)
+                .height(with(dens) { roomH.toDp() })
                 .clipToBounds()
                 .volumeGestures(volCtrl) { !ui.lookOpen } // v1.0.3: works in Suite and Candlelit too
                 .eggCamera(motion, geo.center, geo.recRx),
@@ -390,6 +393,8 @@ private fun HeroPortrait(
                 .fillMaxWidth()
                 .height(with(dens) { (hPx - heroH).coerceAtLeast(1f).toDp() }),
             lyricsDim = { reveal.value },
+            blendPx = blendPx,
+            cover = true,
         )
 
         // The seek line on the seam, its 44 dp target shortened above only if the box or the volume come close.
@@ -1128,7 +1133,7 @@ fun PortraitViewPreview(spec: SkinSpec, view: String, lowerStyle: String, modifi
     val thumb by produceState<ImageBitmap?>(null, spec.id, plateName) {
         value = if (plateName == null) null else withContext(Dispatchers.IO) { runCatching { SkinStore.thumb(context, spec.id, plateName, 360, 640) }.getOrNull() }
     }
-    val lowerName = spec.lower.forStyle(lowerStyle).image
+    val lowerName = spec.lower.forStyle(lowerStyle, true).image
     val lower by produceState<ImageBitmap?>(null, spec.id, lowerName, minimal) {
         value = if (minimal) null else withContext(Dispatchers.IO) { runCatching { SkinStore.thumb(context, spec.id, lowerName, 512, 140) }.getOrNull() }
     }
@@ -1206,6 +1211,6 @@ fun PortraitViewPreview(spec: SkinSpec, view: String, lowerStyle: String, modifi
                     }
                 },
         )
-        LowerStylePreview(spec, lowerStyle, lower, Modifier.fillMaxWidth().weight(PORTRAIT_LOWER))
+        LowerStylePreview(spec, lowerStyle, lower, Modifier.fillMaxWidth().weight(PORTRAIT_LOWER), cover = true)
     }
 }

@@ -269,17 +269,21 @@ fun RoomScreen(
         val u = spec.unfolded
         val imgW = plate?.width?.toFloat() ?: u.imageW.toFloat()
         val imgH = plate?.height?.toFloat() ?: u.imageH.toFloat()
-        val geo = remember(wPx, deckH, u, imgW, imgH, tabletop) {
+        // v2.4.0: the soft join: the room is drawn this far past the seam (under the panel's fade-in); off on the hinge and sideways.
+        val blendPx = if (tabletop || bar) 0f else (spec.lower.blend * density.density).roundToInt().toFloat().coerceIn(0f, ((hPx - deckH) * 0.4f).coerceAtLeast(0f))
+        val roomH = deckH + blendPx
+        val geo = remember(wPx, roomH, u, imgW, imgH, tabletop) {
             val keep0 = u.platter.cx - u.platter.rx * 1.12f
             // v1.0.11: the crate stays whole on screen too (wide plates such as the Taj and the Riviera crop at the sides).
             val keep1 = max(max(u.armBase.x + 0.07f, u.platter.cx + u.platter.rx * 1.12f), u.recordBox?.let { (it.x + it.w + 0.01f).coerceAtMost(1f) } ?: 0f)
             val fit = if (tabletop) {
-                PlateFit.fill(wPx, deckH, imgW, imgH, focusX = u.platter.cx, focusY = u.platter.cy + 0.03f, keepX0 = keep0, keepX1 = keep1)
+                PlateFit.fill(wPx, roomH, imgW, imgH, focusX = u.platter.cx, focusY = u.platter.cy + 0.03f, keepX0 = keep0, keepX1 = keep1)
             } else {
                 val boxBottom = u.recordBox?.let { it.y + it.h } ?: 0f
                 val volBottom = u.volume?.let { maxOf(it.cy, it.y1, it.y2) } ?: 0f
                 val front = maxOf(u.plinthFrontY, u.platter.cy + u.platter.ry * 2f, maxOf(boxBottom, volBottom)) + 0.03f
-                PlateFit.top(wPx, deckH, imgW, imgH, focusX = u.platter.cx, keepX0 = keep0, keepX1 = keep1, needY = front)
+                // v2.4.0: the front still stays above the seam (not just above the soft join below it).
+                PlateFit.top(wPx, roomH, imgW, imgH, focusX = u.platter.cx, keepX0 = keep0, keepX1 = keep1, needY = front * roomH / deckH)
             }
             RoomGeo(u, fit)
         }
@@ -299,7 +303,7 @@ fun RoomScreen(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(deckHdp)
+                .height(with(density) { roomH.toDp() })
                 .clipToBounds()
                 .volumeGestures(volCtrl) { !ui.lookOpen } // v1.0.3: works in Suite and Candlelit too
                 .eggCamera(motion, geo.center, geo.recRx),
@@ -333,6 +337,7 @@ fun RoomScreen(
                 state, spec, lowerStyle, lowerArt, status, lyricLine,
                 bottomInset = navBottom,
                 lyricsDim = { reveal.value },
+                blendPx = blendPx,
                 modifier = Modifier
                     .offset { IntOffset(0, deckH.roundToInt()) }
                     .fillMaxWidth()

@@ -24,6 +24,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf // v2.3.0 R6
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -283,7 +284,15 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val lowerStyle = remember(prefsVersion, spec.evening) { spec.lowerStyleFor(Prefs.lowerStyle) }
     // v0.9 A: the Lounge plays as the full deck in a room without its art.
     val portraitView = remember(prefsVersion, spec) { effectivePortraitView(spec, Prefs.portraitHero) }
+    // v2.4.0: the cover screen uses the room's cover version of the panel (its own picture, dusk and night) when it has one.
+    val lowerCover = portrait && spec.lower.forStyle(lowerStyle).cover != null
+    val lowerKey = if (lowerCover) lowerStyle + "_cover" else lowerStyle
     val lowerArt = rememberSkinImage(spec.id, spec.lower.forStyle(lowerStyle).image, maxOf(screenW, screenH), maxOf(screenW, screenH) / 3)
+    // Each screen gets only its own picture (never the other screen's while folding or decoding): the cover screen's
+    // version is loaded whenever the room has one, and the cover screen shows nothing until it is ready.
+    val coverArtName = spec.lower.forStyle(lowerStyle).cover?.image
+    val lowerArtCover = rememberSkinImage(spec.id, coverArtName, maxOf(screenW, screenH), maxOf(screenW, screenH) / 3)
+    val portraitLowerArt = if (coverArtName != null) lowerArtCover else lowerArt
     val volSprite = rememberSkinImage(spec.id, if (portrait) null else spec.unfolded.volume?.sprite, 512, 512)
     val hero = remember(spec, portraitView) { portraitHero(spec, portraitView) }
     val portraitPlateName = when {
@@ -336,24 +345,36 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         if (portrait) screenW else maxOf(screenW, screenH),
         if (portrait) screenH else maxOf(screenW, screenH),
     )
-    val lowerNightArt = rememberSkinImage(
-        spec.id, if (evening != null && nightWanted) evening.lowerNight[lowerStyle] else null,
-        maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
-    )
+    // v2.4.0: keyed by the version, so a fold never shows the other screen's picture while the new one decodes.
+    val lowerNightArt = key(lowerKey) {
+        rememberSkinImage(
+            spec.id, if (evening != null && nightWanted) evening.lowerNight[lowerKey] else null,
+            maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
+        )
+    }
     // v1.0.10: the per-sleeve tile of the lower style (the Taj's niches), day and lit night.
-    val tileName = spec.lower.forStyle(lowerStyle).tile
-    val tileDay = rememberSkinImage(spec.id, tileName, 768, 768)
-    val tileNight = rememberSkinImage(
-        spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerNight["${lowerStyle}_tile"] else null, 768, 768,
-    )
+    // v2.4.0: the cover version's own tile when it has one (its measurements and picture always pair up).
+    val tileName = spec.lower.forStyle(lowerStyle, lowerCover).tile
+    // Its night/dusk tiles are "<style>_cover_tile" only when the cover version has a tile of its own.
+    val tileKey = if (lowerCover && tileName != spec.lower.forStyle(lowerStyle).tile) lowerKey else lowerStyle
+    val tileDay = key(tileKey) { rememberSkinImage(spec.id, tileName, 768, 768) }
+    val tileNight = key(tileKey) {
+        rememberSkinImage(
+            spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerNight["${tileKey}_tile"] else null, 768, 768,
+        )
+    }
     // v2.2.0: the panel's own dusk (art and tile), so the lower panel turns with the room's dusk plate.
-    val lowerDuskArt = rememberSkinImage(
-        spec.id, if (evening != null && nightWanted) evening.lowerDusk[lowerStyle] else null,
-        maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
-    )
-    val tileDusk = rememberSkinImage(
-        spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerDusk["${lowerStyle}_tile"] else null, 768, 768,
-    )
+    val lowerDuskArt = key(lowerKey) {
+        rememberSkinImage(
+            spec.id, if (evening != null && nightWanted) evening.lowerDusk[lowerKey] else null,
+            maxOf(screenW, screenH), maxOf(screenW, screenH) / 3,
+        )
+    }
+    val tileDusk = key(tileKey) {
+        rememberSkinImage(
+            spec.id, if (tileName != null && evening != null && nightWanted) evening.lowerDusk["${tileKey}_tile"] else null, 768, 768,
+        )
+    }
     // 2.0.3: the night palette (light text) follows the room, so the clock's night counts as well as the lamp's.
     val clockNightOn by remember { derivedStateOf { DayLight.nightMix >= 0.5f } }
     LaunchedEffect(ui.lampStep, ui.eggOpen, spec.id, clockNightOn) {
@@ -552,10 +573,21 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                     LocalLowerDusk provides (lowerDuskArt to tileDusk),
                 ) {
                     Crossfade(targetState = compact, animationSpec = tween(600), label = "fold") { isCompact ->
+                        // v2.4.0: while folding, the outgoing screen of a room with cover art gets no panel night/dusk
+                        // or tiles (they now belong to the other screen); it fades out on its day art.
+                        val coverArt = spec.lower.forStyle(lowerStyle).cover
+                        val foreign = isCompact != portrait && coverArt != null
+                        // Tiles only when the cover version has a tile of its own (a shared tile stays, so bays never blink).
+                        val foreignTile = foreign && coverArt?.tile != spec.lower.forStyle(lowerStyle).tile
+                        CompositionLocalProvider(
+                            LocalLowerNightArt provides (if (foreign) null else lowerNightArt),
+                            LocalLowerTiles provides (if (foreignTile) (null to null) else (tileDay to tileNight)),
+                            LocalLowerDusk provides (if (foreign) (null to null) else (lowerDuskArt to tileDusk)),
+                        ) {
                         if (isCompact) {
                             PortraitScreen(
                                 state, spec, portraitView, portraitPlate, heroSprite, vinyl, art, status, lyricLine, lyricsFeed,
-                                deckActions, lampActions, lowerStyle, lowerArt, nightPlate,
+                                deckActions, lampActions, lowerStyle, portraitLowerArt, nightPlate,
                             )
                         } else if (landscapeMinimal) {
                             // v2.0: Minimal, held sideways: the room's material, the record centred, the bar below.
@@ -565,6 +597,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                                 state, roomShown.first, roomShown.second, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,
                                 deckActions, lampActions, lowerStyle, lowerArt, volSprite, nightPlate,
                             )
+                        }
                         }
                     }
                 }

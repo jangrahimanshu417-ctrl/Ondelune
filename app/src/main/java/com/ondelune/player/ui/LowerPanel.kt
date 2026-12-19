@@ -18,12 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -93,6 +95,8 @@ class LowerGeo(
     val arcShift: Float = 0f,
     /** v2.2.0: shelf/glass bays: where the sleeves stand in the bay tile (fraction of its height); 0: no bays. */
     val bayStand: Float = 0f,
+    /** v2.4.0: shelf/glass: the sleeves' cast shadow on the wall behind them; null: none. */
+    val castShadow: com.ondelune.player.skin.CastShadow? = null,
 ) {
     val pitch: Float get() = sleeve + spacing
     val showRow: Boolean get() = sleeve > 0f
@@ -160,9 +164,10 @@ fun lowerGeo(
     fontScale: Float,
     tag: Boolean,
     inset: Float,
+    cover: Boolean = false,
 ): LowerGeo {
     val dp = density
-    val art = spec.lower.forStyle(style)
+    val art = spec.lower.forStyle(style, cover)
     // v2.2.0: a slot may borrow another style's layout (skin.json "layout"); the art stays the slot's own.
     val lay = art.layout ?: style
     val seekHalf = SEEK_HALF.value * dp
@@ -344,12 +349,14 @@ fun lowerGeo(
                         lay, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, bs, tw - bs,
                         bayTop, rowBottom - bayTop, base - bs - bayTop, base,
                         bayStand = art.tileStand,
+                        castShadow = art.castShadow,
                     )
                 }
             }
             return LowerGeo(
                 lay, w, h, moved, seekHalf, contentTop, minTop, inline, tTopPx, t, s, sideGap(s, s * 0.12f),
                 base - s, s + extra, 0f, base,
+                castShadow = art.castShadow,
             )
         }
     }
@@ -395,7 +402,7 @@ fun DrawScope.drawLowerArt(img: ImageBitmap, fit: CoverFit): Boolean {
  * skin palette when the art is missing, plus the soft shadow under the seam. Brushes and paths are built
  * once (per size) here; [drawBackdrop] allocates nothing.
  */
-class LowerBackdropPaint(private val geo: LowerGeo, pal: Palette, dp: Float) {
+class LowerBackdropPaint(private val geo: LowerGeo, pal: Palette, dp: Float, private val soft: Boolean = false) {
     private val w = geo.w
     private val h = geo.h
     private val base = pal.background.shade(0.75f)
@@ -406,7 +413,8 @@ class LowerBackdropPaint(private val geo: LowerGeo, pal: Palette, dp: Float) {
     fun DrawScope.drawBackdrop(art: ImageBitmap?) {
         drawRect(base)
         if (art == null || !drawLowerArt(art, geo.fit)) fallback(this)
-        drawRect(seam, Offset.Zero, Size(w, seamH))
+        // v2.4.0: a soft join has no hard seam shadow (the room fades into the panel instead).
+        if (!soft) drawRect(seam, Offset.Zero, Size(w, seamH))
     }
 
     private fun buildFallback(geo: LowerGeo, pal: Palette, dp: Float): DrawScope.() -> Unit {
@@ -549,6 +557,10 @@ fun LowerPanel(
     bottomInset: Dp,
     modifier: Modifier = Modifier,
     lyricsDim: () -> Float = { 0f },
+    // v2.4.0: the soft join (px): the caller draws its room this far past the seam; 0 = the classic hard seam.
+    blendPx: Float = 0f,
+    // v2.4.0: true on the cover screen (the room's cover version of the style's art, when it has one).
+    cover: Boolean = false,
 ) {
     val motion = state.motion
     val ui = state.ui
@@ -561,8 +573,8 @@ fun LowerPanel(
         val insetPx = with(dens) { bottomInset.toPx() }
         val aw = art?.width?.toFloat() ?: LOWER_ART_W
         val ah = art?.height?.toFloat() ?: LOWER_ART_H
-        val geo = remember(spec.lower, style, w, h, aw, ah, dens.density, dens.fontScale, tag, insetPx) {
-            lowerGeo(spec, style, w, h, aw, ah, dens.density, dens.fontScale, tag, insetPx)
+        val geo = remember(spec.lower, style, w, h, aw, ah, dens.density, dens.fontScale, tag, insetPx, cover) {
+            lowerGeo(spec, style, w, h, aw, ah, dens.density, dens.fontScale, tag, insetPx, cover)
         }
         val pal = spec.palette
         // v1.0.9 Signature rooms: the panel lights up with the room (its lit-night art) instead of the Suite grade.
@@ -591,9 +603,12 @@ fun LowerPanel(
                 .graphicsLayer {
                     val d = if (signature) 0f else motion.dim
                     renderEffect = if (d > 0.01f) suiteGrade(d) else null
+                    compositingStrategy = if (blendPx > 0.5f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
                 .drawWithCache {
-                    val backdrop = LowerBackdropPaint(geo, pal, density)
+                    val backdrop = LowerBackdropPaint(geo, pal, density, soft = blendPx > 0.5f)
+                    // An eased ramp (smoothstep), so the join has no visible start or end line.
+                    val fadeIn = softJoinMask(blendPx)
                     val sc = Offset(w / 2f, if (geo.showRow) geo.rowTop + geo.sleeveY + geo.sleeve * 0.5f else geo.titleTop + 40f)
                     val spotR = max(geo.sleeve * 2.4f, w * 0.3f)
                     val falloff = Brush.radialGradient(
@@ -634,6 +649,7 @@ fun LowerPanel(
                                 drawRect(falloff, alpha = d)
                             }
                         }
+                        if (blendPx > 0.5f) drawRect(fadeIn, Offset.Zero, Size(size.width, blendPx), blendMode = BlendMode.DstIn)
                     }
                 },
         )
@@ -669,11 +685,14 @@ fun LowerPanel(
             ) { ui.outputOpen = true }
         }
         // v0.7 (B): Room follows the clock, a very light version on the panel.
-        DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true)
+        // v2.4.0: with the soft join, the panel's own overlays fade in with it (the room has its own over the join).
+        Box(Modifier.fillMaxSize().softJoin(blendPx)) {
+            DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true)
+        }
         // v1.0.8 Suite: the neighbouring sleeves catch only a little of the spotlight; a warm glow spills round
         // the playing one. The title stays fully bright (drawn above this); the lyrics' dim is unchanged.
         Spacer(
-            Modifier.fillMaxSize().drawWithCache {
+            Modifier.fillMaxSize().softJoin(blendPx).drawWithCache {
                 val sc = Offset(w / 2f, if (geo.showRow) geo.rowTop + geo.sleeveY + geo.sleeve * 0.5f else geo.titleTop + 40f)
                 val s = max(geo.sleeve, 1f)
                 val neighbours = Brush.radialGradient(
@@ -724,7 +743,7 @@ fun LowerPanel(
  * panel (scaled as if the panel were 230 dp tall) with colour-swatch sleeves.
  */
 @Composable
-fun LowerStylePreview(spec: SkinSpec, style: String, art: ImageBitmap?, modifier: Modifier = Modifier) {
+fun LowerStylePreview(spec: SkinSpec, style: String, art: ImageBitmap?, modifier: Modifier = Modifier, cover: Boolean = false) {
     val pal = spec.palette
     Spacer(
         modifier
@@ -736,7 +755,7 @@ fun LowerStylePreview(spec: SkinSpec, style: String, art: ImageBitmap?, modifier
                 val geo = lowerGeo(
                     spec, style, pw, ph,
                     art?.width?.toFloat() ?: LOWER_ART_W, art?.height?.toFloat() ?: LOWER_ART_H,
-                    unit, 1f, false, 0f,
+                    unit, 1f, false, 0f, cover,
                 )
                 val backdrop = LowerBackdropPaint(geo, pal, unit)
                 val row = PreviewRow(geo, pal, unit)
@@ -956,3 +975,28 @@ private fun suiteGrade(d: Float): androidx.compose.ui.graphics.RenderEffect {
     m.postConcat(android.graphics.ColorMatrix(floatArrayOf(1f + 0.06f * d, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f - 0.14f * d, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
     return android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(m)).asComposeRenderEffect()
 }
+
+/** v2.4.0: the soft join's eased ramp (smoothstep) over the top [blendPx]: transparent at the seam, opaque below. */
+internal fun softJoinMask(blendPx: Float): Brush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0f),
+    0.2f to Color.Black.copy(alpha = 0.104f),
+    0.4f to Color.Black.copy(alpha = 0.352f),
+    0.6f to Color.Black.copy(alpha = 0.648f),
+    0.8f to Color.Black.copy(alpha = 0.896f),
+    1f to Color.Black,
+    startY = 0f,
+    endY = max(1f, blendPx),
+)
+
+/** v2.4.0: fades whatever this layer draws in over the top [blendPx] (nothing changes when it is 0). */
+internal fun Modifier.softJoin(blendPx: Float): Modifier =
+    if (blendPx <= 0.5f) {
+        this
+    } else {
+        this
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(softJoinMask(blendPx), Offset.Zero, Size(size.width, blendPx), blendMode = BlendMode.DstIn)
+            }
+    }

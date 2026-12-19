@@ -292,6 +292,32 @@ data class LowerArt(
     val tileFill: Float = 0.62f,
     /** v2.2.0: shelf/glass bays: where the sleeves stand, as a fraction of the bay tile's height from its top. */
     val tileStand: Float = 0.96f,
+    /**
+     * v2.4.0: the same style drawn for the cover screen with its own picture and measurements (skin.json
+     * lower.<style>.cover, every field defaulting to this one's), so the panel can continue the cover room exactly;
+     * null: the cover screen uses this art. Its dusk and night pictures are evening.lowerDusk/lowerNight "<style>_cover".
+     */
+    val cover: LowerArt? = null,
+    /** v2.4.0: shelf/glass: each sleeve casts a soft shadow on the wall behind it, away from the room's light; null: none. */
+    val castShadow: CastShadow? = null,
+)
+
+/**
+ * v2.4.0: the shadow a standing sleeve casts on the wall behind it (skin.json lower.<style>.castShadow). The light is at
+ * [lightX] (a fraction of the panel's width); a sleeve's shadow leans away from it by [skew] of the sleeve's size plus
+ * [lean] times its distance from the light (in panel widths), so the shadows swing as the row slides. [strength] is the
+ * darkness at the foot (fading to [topFade] of it at the top), [height] the shadow's height in sleeve sizes, [blur]
+ * its softness in sleeve sizes, [color] its tint.
+ */
+data class CastShadow(
+    val strength: Float = 0.8f,
+    val lightX: Float = 0.18f,
+    val skew: Float = 0.16f,
+    val lean: Float = 0.30f,
+    val height: Float = 0.95f,
+    val topFade: Float = 0.45f,
+    val blur: Float = 0.05f,
+    val color: Long = 0xFF301A08L,
 )
 
 data class LowerSpec(
@@ -300,8 +326,16 @@ data class LowerSpec(
     val carousel: LowerArt = LowerArt("lower_carousel.webp", baseY = 0.62f, arcRise = 0.06f),
     val shelf: LowerArt = LowerArt("lower_shelf.webp", baseY = 0.62f),
     val glass: LowerArt = LowerArt("lower_glass.webp", baseY = 0.62f),
+    /**
+     * v2.4.0: the soft join (dp). 0 = the classic hard seam with its shadow. Above 0 the room is drawn this far past
+     * the seam and the panel's backdrop fades in over it, so room and panel read as one picture.
+     */
+    val blend: Float = 0f,
 ) {
     /** The art of a lower style; an unknown style gets the Gallery Rail. */
+    /** v2.4.0: the cover screen's art of a style when the room has one, else the style's art. */
+    fun forStyle(style: String, cover: Boolean): LowerArt = forStyle(style).let { a -> if (cover) a.cover ?: a else a }
+
     fun forStyle(style: String): LowerArt = when (style) {
         "drawer" -> drawer
         "carousel" -> carousel
@@ -529,6 +563,7 @@ data class SkinSpec(
                 carousel = lowerArt(lo.optJSONObject("carousel"), fl.carousel),
                 shelf = lowerArt(lo.optJSONObject("shelf"), fl.shelf),
                 glass = lowerArt(lo.optJSONObject("glass"), fl.glass),
+                blend = lo.optDouble("blend", 0.0).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 160f) ?: 0f,
             )
             // The retired "cover" object (v0.3 to v0.5 cover-screen art) is ignored.
             val po = o.optJSONObject("portrait")
@@ -917,14 +952,34 @@ data class SkinSpec(
                 floorBottom = floorBottom,
                 frontY = f(o, "frontY", def.frontY).coerceIn(floorBottom - 0.05f, 0.97f),
                 arcRise = f(o, "arcRise", def.arcRise).coerceIn(-0.25f, 0.25f), // v1.0.9: negative = the arc bows up at the centre
-                tile = o.optString("tile", "").trim().takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: def.tile,
+                // v2.4.0: "none" clears an inherited tile (e.g. a cover version without bays).
+                tile = o.optString("tile", "").trim().let { t ->
+                    if (t.equals("none", ignoreCase = true)) null else t.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains("..") } ?: def.tile
+                },
                 tileAspect = f(o, "tileAspect", def.tileAspect).coerceIn(0f, 3f),
                 fill = f(o, "fill", def.fill).coerceIn(0.4f, 1f),
                 layout = o.optString("layout", "").trim().lowercase()
                     .takeIf { it in setOf("gallery", "drawer", "carousel", "shelf", "glass") } ?: def.layout,
                 tileFill = f(o, "tileFill", def.tileFill).coerceIn(0.3f, 0.95f),
                 tileStand = f(o, "tileStand", def.tileStand).coerceIn(0.5f, 1f),
-            )
+                castShadow = o.optJSONObject("castShadow")?.let { c ->
+                    val d = CastShadow()
+                    CastShadow(
+                        strength = f(c, "strength", d.strength).coerceIn(0f, 1f),
+                        lightX = f(c, "lightX", d.lightX).coerceIn(-2f, 3f),
+                        skew = f(c, "skew", d.skew).coerceIn(-1f, 1f),
+                        lean = f(c, "lean", d.lean).coerceIn(-2f, 2f),
+                        height = f(c, "height", d.height).coerceIn(0.1f, 2f),
+                        topFade = f(c, "topFade", d.topFade).coerceIn(0f, 1f),
+                        blur = f(c, "blur", d.blur).coerceIn(0f, 0.3f),
+                        color = runCatching { android.graphics.Color.parseColor(c.optString("color", "#301A08")).toLong() and 0xFFFFFFFFL }.getOrDefault(d.color),
+                    )
+                }?.takeIf { it.strength > 0f } ?: def.castShadow,
+            ).let { a ->
+                // v2.4.0: the cover screen's own version (one level only; its fields default to this art's).
+                val co = o.optJSONObject("cover")
+                if (co == null) a else a.copy(cover = runCatching { lowerArt(co, a.copy(cover = null)).copy(cover = null) }.getOrNull())
+            }
         }
 
         private fun color(o: JSONObject, key: String, def: Color): Color = parseColor(o.optString(key, ""), def)

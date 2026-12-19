@@ -38,12 +38,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -447,6 +450,9 @@ fun SleeveRow(
             // v2.2.0: shelf/glass bays (the Taj's glowing jali), one per sleeve, moving with the row; with the room's dusk.
             NicheTiles(listState, geo, tiles.first, tiles.second, state.motion, false, pal, Modifier.fillMaxSize(), LocalLowerDusk.current.second)
         }
+        // v2.4.0: shelf/glass: each sleeve's soft shadow on the wall, cast away from the room's light (behind the row).
+        val cast = geo.castShadow
+        if (cast != null && (geo.style == "shelf" || geo.style == "glass")) CastShadows(listState, geo, cast, Modifier.fillMaxSize())
         LazyRow(
             state = listState,
             flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
@@ -904,5 +910,76 @@ private fun DrawerDividers(listState: LazyListState, geo: LowerGeo, modifier: Mo
                 }
             }
         },
+    )
+}
+
+/**
+ * v2.4.0: the shelf's cast shadows: for every visible sleeve, a soft quadrilateral on the wall behind it, its foot on
+ * the sleeve's foot and its top leaning away from the light by [CastShadow.skew] plus [CastShadow.lean] times the
+ * sleeve's distance from the light, so the shadows swing as the row slides. It follows each sleeve's size and fade
+ * exactly as [StandingSleeve] draws them, darkest at the foot. Blurred once as a layer (no per-shadow blur).
+ */
+@Composable
+private fun CastShadows(listState: LazyListState, geo: LowerGeo, cast: com.ondelune.player.skin.CastShadow, modifier: Modifier) {
+    val path = remember { Path() }
+    // The layer reaches above the row by as much as the tallest shadow plus its blur, so nothing is cut flat.
+    val padTop = run {
+        val px = geo.sleeve
+        val base = (if (geo.bays) geo.sleeveY.coerceAtLeast(0f) else 0f) + px
+        (px * cast.height - base).coerceAtLeast(0f) + px * cast.blur * 3f
+    }.roundToInt()
+    Spacer(
+        modifier
+            .layout { measurable, constraints ->
+                val h = if (constraints.hasBoundedHeight) constraints.maxHeight + padTop else constraints.minHeight + padTop
+                val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, -padTop) }
+            }
+            .graphicsLayer {
+                val r = (geo.sleeve * cast.blur).coerceAtLeast(0f)
+                renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Decal) else null
+                clip = false
+            }
+            .drawWithCache {
+                val px = geo.sleeve
+                // Row coordinates shifted down by the layer's extra top.
+                val base = (if (geo.bays) geo.sleeveY.coerceAtLeast(0f) else 0f) + px + padTop
+                val tint = Color(cast.color)
+                val lightX = cast.lightX * geo.w
+                onDrawBehind {
+                    if (px <= 0f) return@onDrawBehind
+                    val info = listState.layoutInfo
+                    val items = info.visibleItemsInfo
+                    if (items.isEmpty()) return@onDrawBehind
+                    val start = info.viewportStartOffset
+                    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                    for (it in items) {
+                        if (it.size <= 0) continue
+                        val cxL = it.offset + it.size / 2f
+                        val d = (abs(cxL - center) / it.size.toFloat()).coerceIn(0f, 1f)
+                        val k = if (geo.bays) 1f else 1f - 0.3f * d
+                        val a = if (geo.bays) 1f else 1f - 0.25f * d
+                        val w = px * k
+                        val cx = cxL - start
+                        val off = w * (cast.skew + cast.lean * (cx - lightX) / geo.w.coerceAtLeast(1f))
+                        val top = base - w * cast.height
+                        path.rewind()
+                        path.moveTo(cx - w / 2f, base)
+                        path.lineTo(cx + w / 2f, base)
+                        path.lineTo(cx + w / 2f + off, top)
+                        path.lineTo(cx - w / 2f + off, top)
+                        path.close()
+                        val alpha = (cast.strength * a).coerceIn(0f, 1f)
+                        drawPath(
+                            path,
+                            Brush.verticalGradient(
+                                listOf(tint.copy(alpha = alpha), tint.copy(alpha = alpha * cast.topFade)),
+                                startY = base,
+                                endY = top,
+                            ),
+                        )
+                    }
+                }
+            },
     )
 }
