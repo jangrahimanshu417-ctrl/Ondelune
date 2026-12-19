@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 52 // v2.4.0 (seamless room-to-panel join, cover-screen panel art, cast shadows)
-        versionName = "2.4.0" // v2.4.0
+        versionCode = 53 // v2.4.1 (fix: white lower panel with the soft join)
+        versionName = "2.4.1" // v2.4.1
 
         ndk {
             abiFilters += listOf("arm64-v8a")

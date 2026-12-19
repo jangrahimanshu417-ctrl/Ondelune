@@ -686,12 +686,11 @@ fun LowerPanel(
         }
         // v0.7 (B): Room follows the clock, a very light version on the panel.
         // v2.4.0: with the soft join, the panel's own overlays fade in with it (the room has its own over the join).
-        Box(Modifier.fillMaxSize().softJoin(blendPx)) {
-            DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true)
-        }
+        DayLightLayer(motion, synth = false, reduceMotion = motion.reduceMotion, light = true, fadeTop = blendPx)
         // v1.0.8 Suite: the neighbouring sleeves catch only a little of the spotlight; a warm glow spills round
         // the playing one. The title stays fully bright (drawn above this); the lyrics' dim is unchanged.
         Spacer(
+            // (Its draws are SrcOver and Screen, safe on their own layer; the DayLight grade above is not, so it ramps itself.)
             Modifier.fillMaxSize().softJoin(blendPx).drawWithCache {
                 val sc = Offset(w / 2f, if (geo.showRow) geo.rowTop + geo.sleeveY + geo.sleeve * 0.5f else geo.titleTop + 40f)
                 val s = max(geo.sleeve, 1f)

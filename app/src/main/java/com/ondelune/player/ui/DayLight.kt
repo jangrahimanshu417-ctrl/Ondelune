@@ -187,6 +187,9 @@ fun DayLightLayer(
     modifier: Modifier = Modifier,
     tabletopY: Float = -1f,
     light: Boolean = false,
+    // v2.4.1: the panel's soft join (px): over its top the grade fades in, drawn straight onto the panel (no layer,
+    // so Multiply and Screen still act on the panel beneath; a layer of their own would paint them as a white sheet).
+    fadeTop: Float = 0f,
 ) {
     val skin = LocalSkin.current
     val pal = skin.spec.palette
@@ -235,14 +238,34 @@ fun DayLightLayer(
                     val mr = 1f - 0.03f * m - 0.02f * e
                     val mg = 1f - 0.01f * m - 0.07f * g - 0.04f * e - 0.02f * l
                     val mb = 1f - 0.20f * g - 0.09f * e - 0.04f * l
-                    if (mr < 0.999f || mg < 0.999f || mb < 0.999f) drawRect(Color(mr, mg, mb), blendMode = BlendMode.Multiply)
+                    val ft = if (light) fadeTop.coerceIn(0f, h) else 0f
+                    // A colour drawn with [mode], easing in from [none] (no effect) over the top [ft] px.
+                    fun graded(c: Color, none: Color, mode: BlendMode) {
+                        if (ft <= 0.5f) {
+                            drawRect(c, blendMode = mode)
+                            return
+                        }
+                        val ramp = Brush.verticalGradient(
+                            0f to none,
+                            0.2f to lerp(none, c, 0.104f),
+                            0.4f to lerp(none, c, 0.352f),
+                            0.6f to lerp(none, c, 0.648f),
+                            0.8f to lerp(none, c, 0.896f),
+                            1f to c,
+                            startY = 0f,
+                            endY = ft,
+                        )
+                        drawRect(ramp, Offset.Zero, Size(w, ft), blendMode = mode)
+                        if (h > ft) drawRect(c, Offset(0f, ft), Size(w, h - ft), blendMode = mode)
+                    }
+                    if (mr < 0.999f || mg < 0.999f || mb < 0.999f) graded(Color(mr, mg, mb), Color.White, BlendMode.Multiply)
                     val lr = 0.05f * m + 0.07f * g
                     val lg = 0.06f * m + 0.03f * g
                     val lb = 0.08f * m
-                    if (lr + lg + lb > 0.003f) drawRect(Color(lr, lg, lb), blendMode = BlendMode.Screen)
+                    if (lr + lg + lb > 0.003f) graded(Color(lr, lg, lb), Color.Black, BlendMode.Screen)
                     if (light) {
                         val dim = 0.18f * DayLight.nightMix * keep
-                        if (dim > 0.002f) drawRect(Color.Black, alpha = dim)
+                        if (dim > 0.002f) graded(Color.Black.copy(alpha = dim), Color.Black.copy(alpha = 0f), BlendMode.SrcOver)
                         return@onDrawBehind
                     }
                     // Without a night plate the evening relights the room in code (the lamp's own night adds the rest).
