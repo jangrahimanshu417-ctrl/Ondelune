@@ -87,7 +87,8 @@ import kotlin.math.sin
 
 /*
  * v2.2.0 The Hall of Records (approved concept A: a walnut-panelled wall of framed record awards under brass lights).
- * The wall is a photographed plate (assets/hall_cover.webp for the cover screen, hall_unfolded.webp unfolded) with
+ * The wall is a photographed plate (assets/hall_cover.webp for the cover screen, hall_unfolded.webp unfolded,
+ * hall_upright.webp unfolded and held upright) with
  * empty frames; the app places each album's sleeve, its disc and an engraved brass nameplate inside the mats.
  * A disc is earned by plays of songs from the album (the same counts as the record wear, history included).
  */
@@ -117,7 +118,14 @@ fun hallTierFor(plays: Int): HallTier? = when {
 class HallEntry(val album: Album, val plays: Int, val tier: HallTier, val earnedAt: Long)
 
 /** The wall's empty mats as fractions of its plate (x0, y0, x1, y1), row by row, measured on the plates. */
-private class HallPlate(val asset: String, val mats: List<Rect>, val titleY: Float, val captionY: Float)
+private class HallPlate(
+    val asset: String,
+    val mats: List<Rect>,
+    val titleY: Float,
+    val captionY: Float,
+    val pxW: Int,
+    val pxH: Int,
+)
 
 private val HALL_COVER = HallPlate(
     "hall_cover.webp",
@@ -128,6 +136,8 @@ private val HALL_COVER = HallPlate(
     ),
     titleY = 0.25f,
     captionY = 0.355f,
+    pxW = 688,
+    pxH = 1536,
 )
 
 private val HALL_UNFOLDED = HallPlate(
@@ -140,6 +150,24 @@ private val HALL_UNFOLDED = HallPlate(
     ),
     titleY = 0.035f,
     captionY = 0.70f,
+    pxW = 1229,
+    pxH = 1024,
+)
+
+/** v2.3.2: the unfolded wall extended up and down (hall_upright.webp, 1229x1366) for the unfolded screen held upright;
+ *  the original wall sits unchanged at rows 171..1195, so its mats are the unfolded ones mapped into the taller plate. */
+private val HALL_UPRIGHT = HallPlate(
+    "hall_upright.webp",
+    listOf(
+        Rect(0.1587f, 0.2591f, 0.2978f, 0.4151f), Rect(0.3409f, 0.2591f, 0.4801f, 0.4151f),
+        Rect(0.5224f, 0.2591f, 0.6623f, 0.4151f), Rect(0.7046f, 0.2591f, 0.8446f, 0.4151f),
+        Rect(0.1587f, 0.4663f, 0.2978f, 0.6230f), Rect(0.3401f, 0.4663f, 0.4801f, 0.6230f),
+        Rect(0.5224f, 0.4663f, 0.6623f, 0.6230f), Rect(0.7046f, 0.4663f, 0.8446f, 0.6230f),
+    ),
+    titleY = 0.1514f,
+    captionY = 0.6499f,
+    pxW = 1229,
+    pxH = 1366,
 )
 
 object HallStore {
@@ -362,7 +390,8 @@ private fun HallWall(state: AppState, onZoom: (HallEntry) -> Unit) {
         val wPx = constraints.maxWidth.toFloat()
         val hPx = constraints.maxHeight.toFloat()
         val wide = wPx > hPx * 0.8f
-        val plate = if (wide) HALL_UNFOLDED else HALL_COVER
+        // v2.3.2: the upright unfolded screen (about 0.9) gets the taller wall; landscape keeps the original.
+        val plate = if (!wide) HALL_COVER else if (wPx / hPx < 1.04f) HALL_UPRIGHT else HALL_UNFOLDED
         val pic by produceState<ImageBitmap?>(null, plate.asset) {
             value = withContext(Dispatchers.IO) {
                 runCatching { context.assets.open(plate.asset).use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
@@ -371,12 +400,27 @@ private fun HallWall(state: AppState, onZoom: (HallEntry) -> Unit) {
         // The plate covers the screen; it is centred, so the frames stay whole on both screens (the plates are cut
         // to each screen's shape, a little crop at most on other phones).
         val p = pic
-        val pw = (p?.width ?: if (wide) 1229 else 688).toFloat()
-        val ph = (p?.height ?: if (wide) 1024 else 1536).toFloat()
+        val pw = (p?.width ?: plate.pxW).toFloat()
+        val ph = (p?.height ?: plate.pxH).toFloat()
         // v2.2.0 audit: fill only when the screen is near the plate's shape; otherwise show the whole plate
         // (the cover screen held sideways, tablets), so no frame is ever cut off.
-        val fill = abs((wPx / hPx) / (pw / ph) - 1f) < 0.15f
-        val sc = if (fill) max(wPx / pw, hPx / ph) else min(wPx / pw, hPx / ph)
+        // v2.3.2: fill the screen (no dark bars) whenever every frame and the title stay whole, with a small margin,
+        // at the covering scale, e.g. the unfolded screen held upright; otherwise show the whole plate as before.
+        val cover = max(wPx / pw, hPx / ph)
+        val fill = run {
+            val cw = pw * cover
+            val ch = ph * cover
+            val cx0 = (wPx - cw) / 2f
+            val cy0 = (hPx - ch) / 2f
+            val marginX = wPx * 0.02f
+            var ok = cy0 + plate.titleY * ch >= 0f
+            for (m in plate.mats) {
+                if (cx0 + m.left * cw < marginX || cx0 + m.right * cw > wPx - marginX) ok = false
+                if (cy0 + m.top * ch < 0f || cy0 + m.bottom * ch > hPx) ok = false
+            }
+            ok
+        }
+        val sc = if (fill) cover else min(wPx / pw, hPx / ph)
         val short = hPx < with(dens) { 520.dp.toPx() }
         val dw = pw * sc
         val dh = ph * sc
