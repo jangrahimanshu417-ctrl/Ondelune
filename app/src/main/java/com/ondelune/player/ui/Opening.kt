@@ -77,8 +77,14 @@ private const val CUT_Y0 = 570f
 /** The record seen from mat level: its top face squashed to this fraction (the label then fills the frame). */
 private const val MACRO_SQUASH = 0.16f
 
-// 2.0.2: 6.6 s. The record is lowered (eased, no sudden fall), a "Welcome to Ondelune" beat, then a slow reveal.
-private const val OPENING_MS = 6600
+// 2.0.2: the record is lowered (eased, no sudden fall), a "Welcome to Ondelune" beat, then the room.
+// v2.5.0: a cinematic ending instead of the dissolve: the scene and the title sink into full black (BLACK_IN..BLACK_FULL),
+// a held beat of darkness, then the room comes up slowly out of it (UP_START..UP_END), the lamp's corner a beat first.
+private const val OPENING_MS = 8600
+private const val BLACK_IN = 4.9f
+private const val BLACK_FULL = 5.8f
+private const val UP_START = 6.4f
+private const val UP_END = 8.6f
 private const val LAND = 2.6f // the record reaches the mat
 private const val REVEAL = 5.0f // the camera starts to pull back to the room
 
@@ -156,8 +162,8 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
             .fillMaxSize()
             // Offscreen, so the soft edge below (a DstIn mask) cuts this layer only, never the room under it.
             .graphicsLayer {
-                // The reveal: the macro world thins away as the camera leaves it (2.6-3.9 s), and a skip fades it.
-                alpha = out.value * (1f - smooth(seg(clock.value * OPENING_MS / 1000f, REVEAL + 0.1f, 6.5f)))
+                // v2.5.0: the macro world stays whole until the black has covered it, then it is gone.
+                alpha = out.value * (1f - seg(clock.value * OPENING_MS / 1000f, BLACK_FULL, BLACK_FULL + 0.1f))
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
             },
     ) {
@@ -178,7 +184,8 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
         val pivot = Offset(sx(SPINDLE_X), sy(SPINDLE_BASE))
         // The camera: a slow push-in at first, then the pull-back toward the room's record.
         val push = 1.10f - 0.10f * smooth(seg(sec, 0f, 3.0f))
-        val pull = smooth(seg(sec, REVEAL, 6.6f))
+        // v2.5.0: no pull-back any more (the room comes up from black instead).
+        val pull = 0f
         // Toward where the room's record sits on most views.
         val target = Offset(w * 0.5f, h * 0.42f)
         val k = push * (1f - pull) + 0.45f * pull
@@ -354,6 +361,31 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
             )
         }
     }
+    // v2.5.0: the cinematic black: falls over everything (title included), holds, then lifts slowly off the room,
+    // lifting a little sooner around the lamp, like house lights coming up. A skip lifts it with the skip fade.
+    val lamp = state.lampAnchor
+    Canvas(Modifier.fillMaxSize()) {
+        val sec = clock.value * OPENING_MS / 1000f
+        val down = seg(sec, BLACK_IN, BLACK_FULL)
+        val up = seg(sec, UP_START, UP_END)
+        // Ease-in into the dark, ease-out out of it (quick at first, settling gently).
+        val veil = out.value * (down * down) * ((1f - up) * (1f - up))
+        if (veil <= 0.002f) return@Canvas
+        val early = smooth(seg(sec, UP_START - 0.2f, UP_START + 1.2f))
+        if (lamp != null && early > 0f) {
+            val r = max(size.width, size.height) * 0.45f
+            drawRect(
+                Brush.radialGradient(
+                    0f to Color.Black.copy(alpha = veil * (1f - 0.55f * early)),
+                    1f to Color.Black.copy(alpha = veil),
+                    center = lamp,
+                    radius = r,
+                ),
+            )
+        } else {
+            drawRect(Color.Black, alpha = veil)
+        }
+    }
     // A quiet hint that a tap skips it.
     if (showHint) {
         Text(
@@ -394,7 +426,7 @@ private fun smooth(x: Float): Float = x * x * (3f - 2f * x)
 /** The welcome title's alpha at clock [c] (0..1 of the opening) under the skip fade [o]. */
 private fun openingTitleAlpha(c: Float, o: Float): Float {
     val t = c * OPENING_MS / 1000f
-    return o * smooth(seg(t, 3.1f, 3.9f)) * (1f - smooth(seg(t, 4.9f, 5.5f)))
+    return o * smooth(seg(t, 3.1f, 3.9f)) * (1f - smooth(seg(t, BLACK_IN, BLACK_FULL)))
 }
 
 /** The "tap to skip" hint's alpha at clock [c] under the skip fade [o]. */

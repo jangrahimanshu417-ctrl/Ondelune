@@ -488,7 +488,8 @@ private fun CareSection(state: AppState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val skin = LocalSkin.current
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    // v2.5.0: the picker is asked for in Ondelune's own profile (see PersonalCreateDocument), never handed elsewhere.
+    val exporter = rememberLauncherForActivityResult(PersonalCreateDocument("application/json")) { uri ->
         if (uri != null) {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
@@ -503,7 +504,7 @@ private fun CareSection(state: AppState) {
             }
         }
     }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importer = rememberLauncherForActivityResult(PersonalOpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
                 // v2.2.0 final3: leaving the Care page mid-restore no longer skips the refresh (engine, fade, lists, toast).
@@ -527,13 +528,40 @@ private fun CareSection(state: AppState) {
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.7.0"
     }
+    // v2.5.0: true when Ondelune itself runs inside a work profile. The system's file picker (and Android's own rules)
+    // then keep its files in work storage; the app cannot choose the profile, so it says so plainly.
+    val workProfile = remember {
+        runCatching { context.getSystemService(android.os.UserManager::class.java)?.isManagedProfile == true }.getOrDefault(false)
+    }
+    // v2.5.0: one tap, no picker: the backup goes to Downloads/Ondelune (MediaStore, no permission needed).
+    val saveToDownloads: () -> Unit = {
+        scope.launch {
+            val where = withContext(Dispatchers.IO) { runCatching { saveBackupToDownloads(context) }.getOrNull() }
+            state.toast(if (where != null) "Backup saved in $where" else "The backup could not be written")
+        }
+    }
 
     SettingGroup("Backup", first = true) {
-        SettingRow(RowIcon.BACKUP, "Export", "Playlists, smart lists, plays, favourites, moods, EQ and settings in one .ondelune.json file") {
-            GoldButton("Export") { exporter.launch("backup.ondelune.json") }
+        SettingRow(RowIcon.BACKUP, "Export", "Playlists, smart lists, plays, favourites, moods, EQ and settings in one .ondelune.json file. Choose where to save it") {
+            GoldButton("Export") {
+                // v2.5.0: when the system picker cannot open (for example its profile is paused), save to Downloads instead.
+                val opened = launchPicker { pkg -> exporter.launch(pkg to "backup.ondelune.json") }
+                if (!opened) saveToDownloads()
+            }
+        }
+        SettingRow(
+            RowIcon.BACKUP,
+            "Quick save",
+            "Straight to Downloads/Ondelune on this phone, no picker" +
+                if (workProfile) ". Ondelune is installed in your work profile, so its backups stay in work storage" else "",
+        ) {
+            GoldButton("Save") { saveToDownloads() }
         }
         SettingRow(RowIcon.RESTORE, "Import", "Replaces what is here with the backup") {
-            GoldButton("Import") { importer.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }
+            GoldButton("Import") {
+                val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
+                if (!opened) state.toast("The file picker could not open")
+            }
         }
     }
     ListeningHistoryCare(state) // v0.9 B: your name, the Year, clear the listening history
@@ -584,3 +612,74 @@ private val CREDITS = listOf(
     "Online lyrics: LRCLIB (lrclib.net).",
     "Interface: Jetpack Compose and Kotlin (Apache License 2.0).",
 )
+
+/**
+ * v2.5.0: writes the full backup to Downloads/Ondelune/Ondelune-backup-<date>.ondelune.json through MediaStore (no
+ * storage permission on Android 10+), in the profile Ondelune runs in. Returns the folder shown to the user.
+ */
+private fun saveBackupToDownloads(context: android.content.Context): String {
+    Store.flush()
+    val text = Store.exportAll().toString(2)
+    val day = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "Ondelune-backup-$day.ondelune.json")
+        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
+        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Ondelune")
+        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val resolver = context.contentResolver
+    val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("No Downloads")
+    try {
+        resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Not writable")
+        values.clear()
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+    } catch (e: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
+    }
+    return "Downloads/Ondelune"
+}
+
+/**
+ * v2.5.0: Android's document picker packages, tried in this order. Naming the picker keeps the request in Ondelune's
+ * own profile: on phones with a managed work profile an unnamed request can be answered by the work profile's picker
+ * (only work storage, and nothing at all while work apps are paused). null = the system's usual choice, last.
+ */
+private val PICKER_PACKAGES = listOf("com.google.android.documentsui", "com.android.documentsui", null)
+
+/** Launches with each picker package in turn until one opens; false when none could. */
+private inline fun launchPicker(launch: (String?) -> Unit): Boolean {
+    for (pkg in PICKER_PACKAGES) {
+        if (runCatching { launch(pkg) }.isSuccess) return true
+    }
+    return false
+}
+
+/** CreateDocument with an optional picker package (input: package to suggested file name). */
+private class PersonalCreateDocument(private val mime: String) :
+    androidx.activity.result.contract.ActivityResultContract<Pair<String?, String>, android.net.Uri?>() {
+    override fun createIntent(context: android.content.Context, input: Pair<String?, String>): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_TITLE, input.second)
+            .apply { input.first?.let { setPackage(it) } }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? =
+        if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
+/** OpenDocument with an optional picker package (input: package to accepted types). */
+private class PersonalOpenDocument :
+    androidx.activity.result.contract.ActivityResultContract<Pair<String?, Array<String>>, android.net.Uri?>() {
+    override fun createIntent(context: android.content.Context, input: Pair<String?, Array<String>>): Intent =
+        Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, input.second)
+            .apply { input.first?.let { setPackage(it) } }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? =
+        if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
