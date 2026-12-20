@@ -206,6 +206,11 @@ object Prefs {
         get() = sp.getFloat("direct_ceiling", 0.6f)
         set(value) = putFloat("direct_ceiling", value)
 
+    /** v2.5.2: the shared backup folder the listener chose once (a document tree URI, e.g. /Backups); "" = none. */
+    var backupTree: String
+        get() = sp.getString("backup_tree", "") ?: ""
+        set(value) = putString("backup_tree", value)
+
     /** The first-run setup step the listener reached (resumes there). */
     var onboardStep: String
         get() = sp.getString("onboard_step", "") ?: ""
@@ -428,6 +433,8 @@ object Prefs {
         val keys = o.keys()
         while (keys.hasNext()) {
             val key = keys.next()
+            // v2.5.2: the backup folder belongs to this install (its permission); a restore never replaces it.
+            if (key == "backup_tree") continue
             val item = o.optJSONObject(key) ?: continue
             // v2.2.0 final3: a value whose type differs from the stored one would make every typed getter throw
             // ClassCastException (crash on each launch); skip it, and skip NaN/Infinity floats.

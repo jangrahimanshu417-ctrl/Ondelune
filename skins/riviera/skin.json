@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 17,
+  "version": 18,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -409,12 +409,12 @@
     "glass": {
       "image": "lower_glass.webp",
       "layout": "carousel",
-      "baseY": 0.57,
-      "arcRise": 0.1,
+      "baseY": 0.595,
+      "arcRise": 0.07,
       "cover": {
         "image": "lower_glass_cover.webp",
-        "baseY": 0.735,
-        "arcRise": 0.07
+        "baseY": 0.734,
+        "arcRise": 0.1
       }
     },
     "carousel": {
