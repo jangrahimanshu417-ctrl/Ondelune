@@ -23,6 +23,39 @@ object BackupFiles {
     private const val FALLBACK_PATH = "Documents/Backups/$APP"
     private const val EXTERNAL = "com.android.externalstorage.documents"
 
+    // ---- v2.5.3: Internal storage/Backups/<app>, written directly once the listener allows "All files access"
+
+    const val DIRECT_LABEL = "Internal storage/Backups/$APP"
+
+    /** True once the listener allowed Ondelune to manage the phone's files (Settings > All files access). */
+    fun hasDirect(): Boolean = runCatching { android.os.Environment.isExternalStorageManager() }.getOrDefault(false)
+
+    private fun directDir(): java.io.File = java.io.File(android.os.Environment.getExternalStorageDirectory(), "Backups/$APP")
+
+    /** Opens Ondelune's own "All files access" page (falls back to the list of all apps). */
+    fun askDirect(context: Context) {
+        val pkg = Uri.parse("package:" + context.packageName)
+        val ok = runCatching {
+            context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!ok) runCatching {
+            context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** The backups in Internal storage/Backups/<app>, newest first. */
+    fun directFiles(): List<java.io.File> {
+        if (!hasDirect()) return emptyList()
+        // Also the earlier quick saves (Documents/Backups/<app>), so nothing made before the access was allowed is lost.
+        val dirs = listOf(directDir(), java.io.File(android.os.Environment.getExternalStorageDirectory(), FALLBACK_PATH))
+        val files = dirs.flatMap { d ->
+            (d.listFiles { f -> f.isFile && f.name.startsWith(PREFIX) && f.name.endsWith(".json") && f.length() > 0L } ?: emptyArray()).toList()
+        }
+        return files.sortedByDescending { it.lastModified() }
+    }
+
+    fun readFile(f: java.io.File): String = f.readText(Charsets.UTF_8)
+
     /** The chosen shared folder, only while this install still holds write access to it. */
     fun tree(context: Context): Uri? {
         val raw = runCatching { Prefs.backupTree }.getOrDefault("")
@@ -41,6 +74,7 @@ object BackupFiles {
 
     /** Where backups go now, for the settings line. */
     fun label(context: Context): String {
+        if (hasDirect()) return DIRECT_LABEL
         val t = tree(context) ?: return FALLBACK_PATH
         val id = runCatching { DocumentsContract.getTreeDocumentId(t) }.getOrNull() ?: return "your Backups folder/$APP"
         val path = id.substringAfter(':', id).trim('/')
@@ -68,6 +102,20 @@ object BackupFiles {
 
     /** Writes [text] as a new backup; returns the folder shown to the listener. */
     fun save(context: Context, text: String): String {
+        if (hasDirect()) {
+            val ok = runCatching {
+                val dir = directDir()
+                if (!dir.isDirectory && !dir.mkdirs()) error("No folder")
+                val f = java.io.File(dir, fileName())
+                val tmp = java.io.File(dir, f.name + ".part")
+                tmp.writeText(text, Charsets.UTF_8)
+                if (!tmp.renameTo(f)) {
+                    tmp.delete()
+                    error("Not renamed")
+                }
+            }.isSuccess
+            if (ok) return DIRECT_LABEL
+        }
         val t = tree(context)
         if (t != null) {
             var file: Uri? = null
@@ -86,6 +134,7 @@ object BackupFiles {
 
     /** The newest backup's text: from the shared folder (any install's), else this install's Documents copy. */
     fun latest(context: Context): String? {
+        directFiles().firstOrNull()?.let { f -> runCatching { readFile(f) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it } }
         val t = tree(context)
         if (t != null) {
             runCatching { latestInTree(context, t) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }

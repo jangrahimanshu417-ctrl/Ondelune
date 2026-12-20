@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -548,25 +549,75 @@ private fun CareSection(state: AppState) {
             state.toast(if (where != null) "Backup saved in $where" else "The backup could not be written")
         }
     }
-    val folderPicker = rememberLauncherForActivityResult(PersonalOpenTree()) { uri ->
-        if (uri != null) {
-            val ok = runCatching { BackupFiles.setTree(context, uri) }.isSuccess
+    // v2.5.3: the access is re-read whenever Ondelune comes back (the listener may have just allowed it).
+    var direct by remember { mutableStateOf(BackupFiles.hasDirect()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val now = BackupFiles.hasDirect()
+        if (now != direct) {
+            direct = now
             folderVersion++
-            state.toast(if (ok) "Backups now go to ${BackupFiles.label(context)}" else "That folder cannot be used")
         }
+        onPauseOrDispose { }
+    }
+    // v2.5.3: the backups found in Internal storage/Backups/Ondelune, to pick one without the system picker.
+    var choices by remember { mutableStateOf<List<java.io.File>?>(null) }
+    val restoreText: (suspend () -> String?) -> Unit = { read ->
+        scope.launch {
+            withContext(NonCancellable) {
+                val r = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val text = read()
+                        when {
+                            text.isNullOrBlank() -> RestoreResult.NONE
+                            Store.importAll(JSONObject(text)) -> RestoreResult.OK
+                            else -> RestoreResult.FAILED
+                        }
+                    }.getOrDefault(RestoreResult.FAILED)
+                }
+                if (r == RestoreResult.OK) {
+                    AudioBus.fadeSec.value = Prefs.fadeSec
+                    AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
+                    state.libraryVersion++
+                }
+                state.toast(
+                    when (r) {
+                        RestoreResult.OK -> "Everything is restored"
+                        RestoreResult.NONE -> "No backup found in $folderLabel"
+                        RestoreResult.FAILED -> "That backup could not be read"
+                    },
+                )
+            }
+        }
+    }
+    val list = choices
+    if (list != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { choices = null },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { choices = null }) { Text("Cancel") } },
+            title = { Text("Restore a backup") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    list.take(30).forEach { f ->
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                choices = null
+                                restoreText { BackupFiles.readFile(f) }
+                            },
+                        ) { Text(f.name.removePrefix("Ondelune-backup-").removeSuffix(".ondelune.json")) }
+                    }
+                }
+            },
+        )
     }
 
     SettingGroup("Backup", first = true) {
         SettingRow(
             RowIcon.BACKUP,
             "Backup folder",
-            if (folderChosen) "Saving to $folderLabel. All your apps can share one Backups folder"
-            else "Saving to $folderLabel. Choose (or create) a Backups folder at the top of your storage to keep every app's backups in one place",
+            if (direct) "Saving to ${BackupFiles.DIRECT_LABEL}"
+            else "Saving to $folderLabel for now. Allow Ondelune to save in Internal storage/Backups/Ondelune: turn on \"All files access\" for it, then come back",
         ) {
-            GoldButton(if (folderChosen) "Change" else "Choose") {
-                val opened = launchPicker { pkg -> folderPicker.launch(pkg to BackupFiles.storageRoot()) }
-                if (!opened) state.toast("The folder picker could not open")
-            }
+            if (!direct) GoldButton("Allow") { BackupFiles.askDirect(context) }
         }
         SettingRow(RowIcon.BACKUP, "Export", "Playlists, smart lists, plays, favourites, moods, EQ and settings in one .ondelune.json file. Choose where to save it") {
             GoldButton("Export") {
@@ -583,42 +634,23 @@ private fun CareSection(state: AppState) {
         ) {
             GoldButton("Save") { saveToDownloads() }
         }
-        SettingRow(RowIcon.RESTORE, "Import", "Replaces what is here with the backup") {
+        SettingRow(RowIcon.RESTORE, "Import", if (direct) "Choose one of the backups in ${BackupFiles.DIRECT_LABEL}" else "Replaces what is here with the backup") {
             GoldButton("Import") {
-                val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
-                if (!opened) state.toast("The file picker could not open")
+                if (direct) {
+                    // v2.5.3: Ondelune's own list (the system picker on this phone opens on the work profile).
+                    scope.launch {
+                        val files = withContext(Dispatchers.IO) { BackupFiles.directFiles() }
+                        if (files.isEmpty()) state.toast("No backups in ${BackupFiles.DIRECT_LABEL} yet") else choices = files
+                    }
+                } else {
+                    val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
+                    if (!opened) state.toast("The file picker could not open")
+                }
             }
         }
         // v2.5.1: no picker at all: the newest Quick save of this install, read straight from Downloads/Ondelune.
         SettingRow(RowIcon.RESTORE, "Restore latest backup", "The newest backup in $folderLabel") {
-            GoldButton("Restore") {
-                scope.launch {
-                    withContext(NonCancellable) {
-                        val r = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val text = BackupFiles.latest(context)
-                                when {
-                                    text == null -> RestoreResult.NONE
-                                    Store.importAll(JSONObject(text)) -> RestoreResult.OK
-                                    else -> RestoreResult.FAILED
-                                }
-                            }.getOrDefault(RestoreResult.FAILED)
-                        }
-                        if (r == RestoreResult.OK) {
-                            AudioBus.fadeSec.value = Prefs.fadeSec
-                            AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
-                            state.libraryVersion++
-                        }
-                        state.toast(
-                            when (r) {
-                                RestoreResult.OK -> "Everything is restored"
-                                RestoreResult.NONE -> "No backup found there. Use Import to choose the file"
-                                RestoreResult.FAILED -> "That backup could not be read"
-                            },
-                        )
-                    }
-                }
-            }
+            GoldButton("Restore") { restoreText { BackupFiles.latest(context) } }
         }
     }
     ListeningHistoryCare(state) // v0.9 B: your name, the Year, clear the listening history
