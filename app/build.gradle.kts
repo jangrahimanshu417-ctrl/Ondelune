@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 57 // v2.5.3 (backups in Internal storage/Backups/Ondelune)
-        versionName = "2.5.3" // v2.5.3
+        versionCode = 58 // v2.5.4 (run-out etch: option A, gentler curve)
+        versionName = "2.5.4" // v2.5.4
 
         ndk {
             abiFilters += listOf("arm64-v8a")

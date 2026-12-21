@@ -1983,17 +1983,19 @@ private class EtchedWords(
             val hb = Rect()
             probe.getTextBounds("h", 0, 1, hb)
             if (hb.height() <= 0) return null
-            var fs = 100f * rect.s(hc.asc) / hb.height()
+            // v2.6.0: the user's pick (option A) sets letters and spread at [HoursCfg.scale] of the concept groove.
+            var fs = 100f * rect.s(hc.asc) / hb.height() * hc.scale
             if (fs < 4f) return null
             // Letter spacing: the reference words span the measured baseline, whatever the typeface's widths.
             probe.textSize = fs
             probe.letterSpacing = 0f
             val refW = max(1f, probe.measureText(hc.ref))
-            val ls = ((lref - refW) / (fs * max(1, hc.ref.length))).coerceIn(0f, 0.25f)
+            val ls = ((lref * hc.scale - refW) / (fs * max(1, hc.ref.length))).coerceIn(0f, 0.25f)
             probe.letterSpacing = ls
             var w = probe.measureText(words)
-            if (w > lref * hc.stretch && w > 0f) {
-                fs *= lref * hc.stretch / w
+            val maxW = lref * hc.scale * hc.stretch
+            if (w > maxW && w > 0f) {
+                fs *= maxW / w
                 probe.textSize = fs
                 w = probe.measureText(words)
             }
