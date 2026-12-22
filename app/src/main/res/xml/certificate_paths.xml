@@ -5,4 +5,6 @@
     <cache-path name="recap" path="recap/" />
     <!-- v1.0.1: the frame report, for the share sheet. -->
     <cache-path name="reports" path="reports/" />
+    <!-- v2.6.0: a backup copy, for the share sheet. -->
+    <cache-path name="backups" path="backups/" />
 </paths>

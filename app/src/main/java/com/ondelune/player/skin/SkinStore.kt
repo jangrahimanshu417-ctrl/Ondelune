@@ -30,6 +30,8 @@ data class SkinInfo(
     val name: String,
     val tagline: String,
     val swatch: List<Color>,
+    /** 2.6.0: a Signature room (the gold badge, listed with the Signature rooms); set by the room list's "signature". */
+    val signature: Boolean = false,
 )
 
 data class DownloadState(
@@ -100,12 +102,39 @@ object SkinStore {
      */
     private fun updateOutdated(context: Context) {
         if (isMetered(context)) return
+        for ((id, _) in outdated(context)) download(context, id)
+    }
+
+    /** Installed packs whose repository copy differs from the one on the phone, with the new pack's size. */
+    private fun outdated(context: Context): List<Pair<String, Long>> {
+        val out = ArrayList<Pair<String, Long>>()
         for ((id, size) in remoteSizes) {
             if (id == BUILT_IN || id in RETIRED || id in HIDDEN || size <= 0L) continue
             if (!File(dir(context, id), "skin.json").exists()) continue
             val local = runCatching { stampFile(context, id).readText().trim().toLong() }.getOrDefault(-1L)
-            if (local != size) download(context, id)
+            if (local != size) out += id to size
         }
+        return out
+    }
+
+    /**
+     * 2.6.0 U1: "Check for room updates": fetches the index now, on any connection, and returns the installed rooms
+     * whose pack changed (id to size in bytes); nothing is downloaded yet. Null when offline or unreachable.
+     * Blocking: call off the main thread.
+     */
+    fun checkUpdates(context: Context): List<Pair<String, Long>>? {
+        val app = context.applicationContext
+        if (!isOnline(app)) return null
+        val text = fetchIndex() ?: return null
+        val list = parseIndex(text)
+        if (list.isEmpty()) return null
+        runCatching {
+            indexFile(app).parentFile?.mkdirs()
+            indexFile(app).writeText(text)
+        }
+        remoteCatalog = list
+        refresh(app)
+        return outdated(app)
     }
 
     val catalog: List<SkinInfo>
@@ -113,7 +142,10 @@ object SkinStore {
             val known = builtInCatalog.map { it.id }.toSet()
             val all = (builtInCatalog + remoteCatalog.filter { it.id !in known && it.id !in RETIRED })
                 .filter { it.id !in HIDDEN }
-            return all.sortedBy { info -> ORDER.indexOf(info.id).let { if (it < 0) ORDER.size else it } }
+            // 2.6.0: a Signature room not named in ORDER joins the Signature rooms (after Taj and Riviera).
+            return all.sortedBy { info ->
+                ORDER.indexOf(info.id).let { if (it >= 0) it.toFloat() else if (info.signature) 1.5f else ORDER.size.toFloat() }
+            }
         }
 
     val downloadable: List<SkinInfo> get() = catalog.filter { it.id != BUILT_IN }
@@ -177,7 +209,10 @@ object SkinStore {
             } else {
                 listOf(Color(0xFF14161C), Color(0xFFC9A35B), Color(0xFFFFB35C))
             }
-            out += SkinInfo(id, o.optString("name").ifBlank { id.replaceFirstChar { it.uppercase() } }, o.optString("tagline"), swatch)
+            out += SkinInfo(
+                id, o.optString("name").ifBlank { id.replaceFirstChar { it.uppercase() } }, o.optString("tagline"), swatch,
+                signature = o.optBoolean("signature", false),
+            )
             remoteSizes[id] = o.optLong("sizeBytes", 0L)
         }
         out

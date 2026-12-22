@@ -216,7 +216,7 @@ fun RoomDeck(
                 val needlePaints = NeedlePaints(density, skin.canvasDisplay, DAYLIGHT_AMBER) // v0.9 B
                 // v2.0.1: the room's water ripples in the picture itself (Room movement setting, reduce-motion).
                 val waterFx = geo.spec.ambient
-                val hasWater = waterFx.any { it.type == "water" }
+                val hasWater = waterFx.any { it.type == "water" || it.type == "breeze" } // 2.6.0 G2: breeze too
                 onDrawBehind {
                     val waterOn = hasWater && ambientOn(motion.reduceMotion)
                     val night = nightPlate?.takeIf { it.isAlive() }

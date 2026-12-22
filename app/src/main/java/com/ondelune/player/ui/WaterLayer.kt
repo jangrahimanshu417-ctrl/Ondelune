@@ -52,9 +52,43 @@ half4 main(float2 p) {
 }
 """
 
+/**
+ * 2.6.0 G2: a curtain in a breeze. Inside a box of the picture, the picture sways sideways: still at the top edge (the
+ * rail), more and more toward the hem, in two slow overlapping waves; the sway fades out at the box's sides and in
+ * its last 12% at the bottom, so its edges never show.
+ */
+private const val BREEZE_AGSL = """
+uniform shader image;
+uniform float t;
+uniform float top;
+uniform float bot;
+uniform float left;
+uniform float right;
+uniform float unit;
+uniform float amp;
+half4 main(float2 p) {
+    float d = clamp((p.y - top) / max(bot - top, 1.0), 0.0, 1.0);
+    float wdt = max(right - left, 1.0);
+    float ex = smoothstep(0.0, 0.18, (p.x - left) / wdt) * smoothstep(0.0, 0.18, (right - p.x) / wdt);
+    float2 u = p / unit;
+    // ...and back to still in the last 12% of the box, so its bottom edge (the hem's margin) never shows either.
+    float ey = smoothstep(0.0, 0.12, (bot - p.y) / max(bot - top, 1.0));
+    float A = amp * unit * d * d * ex * ey;
+    float dx = A * (0.65 * sin(t * 0.75 + u.y * 0.011 + u.x * 0.004) + 0.35 * sin(t * 1.6 + u.y * 0.027));
+    float dy = A * 0.08 * sin(t * 1.1 + u.x * 0.02);
+    return image.eval(p - float2(dx, dy));
+}
+"""
+
 /** Per deck: one shader per plate picture, and the water areas laid out for the current fit. */
 class WaterCache {
-    private class Entry(val shader: RuntimeShader, val bmpShader: BitmapShader, val paint: Paint) {
+    private class Entry(
+        val shader: RuntimeShader,
+        val bmpShader: BitmapShader,
+        val paint: Paint,
+        val breeze: RuntimeShader,
+        val breezePaint: Paint,
+    ) {
         var fit: PlateFit? = null
         var bw = 0
         var bh = 0
@@ -67,6 +101,8 @@ class WaterCache {
     private val tops = ArrayList<Float>()
     private val bots = ArrayList<Float>()
     private var waters: List<AmbientFx> = emptyList()
+    private var breezes: List<AmbientFx> = emptyList() // 2.6.0 G2
+    private val boxes = ArrayList<android.graphics.RectF>()
     private var broken = false // a shader that fails to compile or draw disables water instead of crashing the deck
 
     private fun layout(fx: List<AmbientFx>, fit: PlateFit) {
@@ -74,6 +110,9 @@ class WaterCache {
         fitKey = fit
         fxKey = fx
         waters = fx.filter { it.type == "water" && it.path.size >= 6 }
+        breezes = fx.filter { it.type == "breeze" && it.w > 0f && it.h > 0f }
+        boxes.clear()
+        for (b in breezes) boxes += android.graphics.RectF(fit.x(b.x), fit.y(b.y), fit.x(b.x + b.w), fit.y(b.y + b.h))
         paths.clear()
         tops.clear()
         bots.clear()
@@ -104,7 +143,7 @@ class WaterCache {
 
     private fun drawInner(scope: DrawScope, img: ImageBitmap, fit: PlateFit, alpha: Float, fx: List<AmbientFx>, time: Float) {
         layout(fx, fit)
-        if (waters.isEmpty()) return
+        if (waters.isEmpty() && breezes.isEmpty()) return
         val bmp = img.asAndroidBitmap()
         if (bmp.isRecycled) return
         val e = entries.getOrPut(bmp) {
@@ -113,7 +152,9 @@ class WaterCache {
             val bs = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             val rs = RuntimeShader(WATER_AGSL)
             rs.setInputShader("image", bs)
-            Entry(rs, bs, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = rs })
+            val br = RuntimeShader(BREEZE_AGSL)
+            br.setInputShader("image", bs)
+            Entry(rs, bs, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = rs }, br, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = br })
         }
         // The picture's pixels onto the screen, as drawPlate places it.
         m.reset()
@@ -125,6 +166,7 @@ class WaterCache {
         // pixels (pieces of the deck, crate and rug showing up in the pool and windows on the unfolded screen).
         if (e.fit !== fit || e.bw != bmp.width || e.bh != bmp.height) {
             e.shader.setInputShader("image", e.bmpShader)
+            e.breeze.setInputShader("image", e.bmpShader)
             e.fit = fit
             e.bw = bmp.width
             e.bh = bmp.height
@@ -133,7 +175,19 @@ class WaterCache {
         e.shader.setFloatUniform("t", time)
         e.shader.setFloatUniform("unit", max(unit, 0.05f))
         e.paint.alpha = (255f * alpha).toInt().coerceIn(0, 255)
+        e.breeze.setFloatUniform("t", time)
+        e.breeze.setFloatUniform("unit", max(unit, 0.05f))
+        e.breezePaint.alpha = e.paint.alpha
         scope.drawIntoCanvas { c ->
+            for (i in breezes.indices) {
+                val b = boxes[i]
+                e.breeze.setFloatUniform("top", b.top)
+                e.breeze.setFloatUniform("bot", b.bottom)
+                e.breeze.setFloatUniform("left", b.left)
+                e.breeze.setFloatUniform("right", b.right)
+                e.breeze.setFloatUniform("amp", breezes[i].amp)
+                c.nativeCanvas.drawRect(b, e.breezePaint)
+            }
             for (i in waters.indices) {
                 val w = waters[i]
                 e.shader.setFloatUniform("top", tops[i])

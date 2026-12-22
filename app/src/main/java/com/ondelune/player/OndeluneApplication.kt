@@ -36,6 +36,7 @@ class OndeluneApplication : Application() {
         runCatching { com.ondelune.player.ui.ArmSprites.init(this) } // v2.0: the photographed tonearms
         runCatching { com.ondelune.player.ui.LabelRings.init(this) } // v2.0: the rooms' label rings
         runCatching { MoodScheduler.schedule(this) }
+        runCatching { com.ondelune.player.ui.AutoBackup.schedule(this) } // v2.6.0 B3: the listener's backup schedule (off by default)
         runCatching { com.ondelune.player.audio.LibraryAudit.warm(this); com.ondelune.player.audio.LibraryAudit.schedule(this) } // v0.9.5 T11
     }
 }

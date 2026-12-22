@@ -134,6 +134,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         permissionLauncher.launch(wanted.toTypedArray())
     }
     var showIntro by remember(prefsVersion) { mutableStateOf(!Prefs.introSeen) }
+    val openingSeen = remember(prefsVersion) { runCatching { Prefs.opening20Seen }.getOrDefault(true) } // 2.6.0 B4c
     var onboarding by remember(prefsVersion) { mutableStateOf(!Prefs.onboardingDone) } // v0.7 (A): Care → "Run setup again"
     LaunchedEffect(Unit) {
         if (Prefs.onboardingDone && !granted) askPermission()
@@ -652,6 +653,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                 }
             }
             OpeningOverlay(state, blocked = onboarding || showIntro, art = art) // 2.0: the Opening (once; replaces the First Pressing)
+            // 2.6.0 B4c: once per install, after setup and the Opening: "Restore your latest backup?"
+            if (!onboarding && !showIntro && openingSeen && !ui.openingShowing) FirstRunRestore(state)
         }
     }
 }

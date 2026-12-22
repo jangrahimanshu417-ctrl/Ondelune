@@ -86,7 +86,8 @@ private fun SkinPreview(info: SkinInfo, installedTick: Int, modifier: Modifier) 
     }
 }
 
-/** v2.0: the Signature rooms (gold foil, the J-arm, the evening); the rest are Classic. */
+/** v2.0: the Signature rooms (gold foil, the J-arm, the evening); the rest are Classic. 2.6.0: a room list entry
+ * marked "signature" joins them, so a new Signature room needs no app update. */
 val SIGNATURE_ROOMS = setOf("taj", "riviera")
 
 /**
@@ -306,7 +307,7 @@ private fun RoomCard(info: SkinInfo, has: Boolean, inUse: Boolean, progress: Flo
             Spacer(Modifier.height(8.dp))
             Box(Modifier.width(96.dp).height(1.dp).background(gold.copy(alpha = 0.85f)))
             Spacer(Modifier.height(10.dp))
-            if (info.id in SIGNATURE_ROOMS) {
+            if (info.id in SIGNATURE_ROOMS || info.signature) {
                 Text(
                     "SIGNATURE", color = gold, fontFamily = skin.display, fontSize = 10.sp, letterSpacing = 3.sp,
                     modifier = Modifier.border(1.dp, gold.copy(alpha = 0.9f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 3.dp),

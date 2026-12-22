@@ -99,6 +99,8 @@ fun OpeningOverlay(state: AppState, blocked: Boolean, art: ImageBitmap?) {
         lastRequest = request
         active = true
     }
+    // 2.6.0 B4c: others (the first-run restore offer) wait until the Opening has gone.
+    LaunchedEffect(active) { ui.openingShowing = active }
     if (!active || blocked) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

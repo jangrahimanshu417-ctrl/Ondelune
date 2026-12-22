@@ -1,0 +1,449 @@
+package com.ondelune.player.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ondelune.player.Prefs
+import com.ondelune.player.audio.AndroidEngine
+import com.ondelune.player.audio.AudioBus
+import com.ondelune.player.store.Store
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * v2.6.0 B4b: the "Backup & restore" group in Care. One status line; Create new / Replace latest / Restore latest;
+ * every backup in a list (Latest tag, date in words, what it holds, size; damaged ones greyed); a confirm card before
+ * any restore; a password prompt for locked backups; automatic backup on/off and its schedule; the folder access;
+ * and the file-picker Export / Import, which stay in [CareSection] (their launchers) and arrive as [onExport]/[onImport].
+ */
+@Composable
+internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    var entries by remember { mutableStateOf<List<BackupList.Entry>?>(null) }
+    var paused by remember { mutableStateOf(false) }
+    var autoFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh) {
+        entries = withContext(Dispatchers.IO) { runCatching { BackupList.all(context) }.getOrDefault(emptyList()) }
+        paused = runCatching { AutoBackup.paused() }.getOrDefault(false)
+        autoFailed = !runCatching { AutoBackup.lastOk(context) }.getOrDefault(true)
+    }
+    // The access is re-read whenever Ondelune comes back (the listener may have just allowed it).
+    var direct by remember { mutableStateOf(BackupFiles.hasDirect()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val now = BackupFiles.hasDirect()
+        if (now != direct) {
+            direct = now
+            refresh++
+        }
+        onPauseOrDispose { }
+    }
+    val workProfile = remember {
+        runCatching { context.getSystemService(android.os.UserManager::class.java)?.isManagedProfile == true }.getOrDefault(false)
+    }
+    var busy by remember { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<BackupList.Entry?>(null) }
+    var locked by remember { mutableStateOf<BackupList.Entry?>(null) }
+    var wrongPassword by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(Prefs.autoBackup) }
+    var every by remember { mutableIntStateOf(Prefs.backupEveryHours) }
+
+    fun save(mode: BackupFiles.SaveMode, password: CharArray? = null) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    Store.flush()
+                    BackupFiles.save(context, Store.exportAll(), mode, password)
+                }.getOrNull()
+            }
+            password?.fill(' ')
+            busy = false
+            state.toast(if (saved != null) "Backup saved in ${saved.where}" else "The backup could not be saved")
+            refresh++
+        }
+    }
+
+    fun restore(e: BackupList.Entry, password: CharArray?) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val out = restoreEntry(context, state, e, password)
+            busy = false
+            when (out) {
+                is BackupList.Outcome.Ok -> {
+                    locked = null
+                    auto = Prefs.autoBackup
+                    every = Prefs.backupEveryHours
+                    refresh++
+                }
+                BackupList.Outcome.NeedPassword -> {
+                    wrongPassword = false
+                    locked = e
+                }
+                BackupList.Outcome.WrongPassword -> {
+                    wrongPassword = true
+                    locked = e
+                }
+                BackupList.Outcome.Damaged -> locked = null
+            }
+        }
+    }
+
+    // 2.6.0 B4c: a backup from anywhere (also a password-protected one), through the same confirm card.
+    val importer = rememberLauncherForActivityResult(PersonalOpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val e = withContext(Dispatchers.IO) { runCatching { BackupList.fromUri(context, uri) }.getOrNull() }
+                if (e == null) state.toast("That file is not an Ondelune backup") else confirm = e
+            }
+        }
+    }
+    var makeLocked by remember { mutableStateOf(false) }
+
+    val list = entries
+    val latest = list?.let { BackupList.latest(it) }
+    val status = when {
+        list == null -> "Looking for backups…"
+        latest == null -> "No backup yet"
+        else -> "Latest: " + describe(latest)
+    }
+
+    SettingGroup("Backup & restore", first = true) {
+        SettingRow(RowIcon.BACKUP, "Your backups", status + (if (autoFailed && !paused) ". The last automatic backup could not be saved" else "")) {
+            GoldButton("All", enabled = !list.isNullOrEmpty()) { showAll = true }
+        }
+        if (paused) {
+            SettingRow(
+                RowIcon.RESTORE,
+                "Automatic backups are paused",
+                "Your saved playlists could not be read when Ondelune started, so your last good backup is kept as it is. " +
+                    "Restore it, or start fresh with what is here now",
+            ) {
+                GoldButton("Start fresh") {
+                    Store.startFresh()
+                    paused = false
+                    runCatching { AutoBackup.changed(context) }
+                }
+            }
+        }
+        SettingRow(
+            RowIcon.BACKUP,
+            "Backup folder",
+            if (direct) {
+                "Saving to ${BackupFiles.DIRECT_LABEL}"
+            } else {
+                "Saving to ${BackupFiles.label(context)} for now. Allow Ondelune to save in Internal storage/Backups/Ondelune: " +
+                    "turn on \"All files access\" for it, then come back"
+            },
+        ) {
+            if (!direct) GoldButton("Allow") { BackupFiles.askDirect(context) }
+        }
+        SettingRow(RowIcon.BACKUP, "Create new backup", "Keeps a new copy; the newest ${BackupFiles.KEEP} are kept") {
+            GoldButton("Create", enabled = !busy) { save(BackupFiles.SaveMode.NEW) }
+        }
+        SettingRow(RowIcon.BACKUP, "Replace latest backup", "Saves over the newest one, once the new one has been checked") {
+            GoldButton("Replace", enabled = !busy) { save(BackupFiles.SaveMode.REPLACE_LATEST) }
+        }
+        SettingRow(RowIcon.BACKUP, "Create a locked copy", "A new backup that opens only with the password you choose. Automatic backups stay unlocked") {
+            GoldButton("Lock", enabled = !busy) { makeLocked = true }
+        }
+        SettingRow(RowIcon.RESTORE, "Restore latest backup", latest?.let { describe(it) } ?: "No backup found yet") {
+            GoldButton("Restore", enabled = latest != null && !busy) { confirm = latest }
+        }
+        SettingRow(RowIcon.SYNC, "Automatic backup", "Saves by itself about 2 minutes after you change playlists, favourites or EQ") {
+            MetalToggle(auto) {
+                auto = it
+                Prefs.autoBackup = it
+            }
+        }
+        SettingStack(RowIcon.CLOCK, "Also save on a schedule", "Even when nothing changed, so your listening history is kept too") {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                for ((h, label) in SCHEDULES) {
+                    Chip(label, every == h) {
+                        every = h
+                        Prefs.backupEveryHours = h
+                        runCatching { AutoBackup.schedule(context) }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
+        }
+        SettingRow(
+            RowIcon.EXPORT,
+            "Save a copy elsewhere",
+            "Choose any folder with the file picker" +
+                if (workProfile) ". Ondelune is installed in your work profile, so its backups stay in work storage" else "",
+        ) {
+            GoldButton("Export") { onExport() }
+        }
+        SettingRow(RowIcon.EXPORT, "Share latest backup", "Send a copy to another app, e.g. your cloud drive or email") {
+            GoldButton("Share", enabled = latest != null) {
+                val e = latest ?: return@GoldButton
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { runCatching { BackupList.share(context, e) }.getOrDefault(false) }
+                    if (!ok) state.toast("That backup could not be shared")
+                }
+            }
+        }
+        SettingRow(RowIcon.IMPORT, "Import a file", "Restore a backup from anywhere on the phone") {
+            GoldButton("Import") {
+                val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
+                if (!opened) state.toast("The file picker could not open")
+            }
+        }
+    }
+
+    if (showAll && list != null) {
+        AlertDialog(
+            onDismissRequest = { showAll = false },
+            confirmButton = { TextButton(onClick = { showAll = false }) { Text("Close") } },
+            title = { Text("All backups") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (e in list.take(40)) {
+                        val isLatest = e === latest
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .tap {
+                                    if (!e.damaged) {
+                                        showAll = false
+                                        confirm = e
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                        ) {
+                            val tags = buildList {
+                                if (isLatest) add("Latest")
+                                if (e.auto) add("automatic")
+                                if (e.locked) add("password")
+                            }
+                            Text(
+                                BackupList.whenText(e.savedAt) + if (tags.isEmpty()) "" else "  ·  " + tags.joinToString(" · "),
+                                fontSize = 15.sp,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                                color = if (e.damaged) androidx.compose.ui.graphics.Color.Gray else androidx.compose.ui.graphics.Color.Unspecified,
+                            )
+                            Text(
+                                if (e.damaged) "Damaged: it cannot be restored" else listOf(BackupList.countsText(e.header?.counts), BackupList.sizeText(e.size)).filter { it.isNotEmpty() }.joinToString(" · "),
+                                fontSize = 12.sp,
+                                color = androidx.compose.ui.graphics.Color.Gray,
+                            )
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    val c = confirm
+    if (c != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    restore(c, null)
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text(
+                    "Saved " + describe(c) + ".\n\nIt is merged with what is here: nothing you have now is removed, " +
+                        "things you deleted since stay deleted, and songs that are not on this phone are left out.",
+                )
+            },
+        )
+    }
+
+    if (makeLocked) {
+        var p1 by remember { mutableStateOf("") }
+        var p2 by remember { mutableStateOf("") }
+        val good = p1.length >= 4 && p1 == p2
+        AlertDialog(
+            onDismissRequest = { makeLocked = false },
+            confirmButton = {
+                TextButton(enabled = good && !busy, onClick = {
+                    val chars = p1.toCharArray()
+                    p1 = ""
+                    p2 = ""
+                    makeLocked = false
+                    save(BackupFiles.SaveMode.NEW, chars)
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { makeLocked = false }) { Text("Cancel") } },
+            title = { Text("Choose a password") },
+            text = {
+                Column {
+                    Text(
+                        "At least 4 characters. Keep it safe: without it this backup cannot be opened, not even by Ondelune.",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    OutlinedTextField(
+                        value = p1, onValueChange = { p1 = it }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), placeholder = { Text("Password") },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = p2, onValueChange = { p2 = it }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), placeholder = { Text("Same password again") },
+                    )
+                }
+            },
+        )
+    }
+
+    val l = locked
+    if (l != null) {
+        var pw by remember(l) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { locked = null },
+            confirmButton = {
+                TextButton(enabled = pw.isNotEmpty() && !busy, onClick = {
+                    val chars = pw.toCharArray()
+                    pw = ""
+                    restore(l, chars)
+                }) { Text("Open") }
+            },
+            dismissButton = { TextButton(onClick = { locked = null }) { Text("Cancel") } },
+            title = { Text("This backup has a password") },
+            text = {
+                Column {
+                    if (wrongPassword) Text("That password did not open it. Try again.", modifier = Modifier.padding(bottom = 8.dp))
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = { pw = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        placeholder = { Text("Password") },
+                    )
+                }
+            },
+        )
+    }
+}
+
+private val SCHEDULES = listOf(0 to "Off", 6 to "Every 6 hours", 24 to "Daily", 168 to "Weekly")
+
+/** "Today, 14:05 · automatic · 4 playlists · 120 favourites". */
+private fun describe(e: BackupList.Entry): String {
+    val parts = ArrayList<String>()
+    parts += BackupList.whenText(e.savedAt)
+    if (e.auto) parts += "automatic"
+    BackupList.countsText(e.header?.counts).takeIf { it.isNotEmpty() }?.let { parts += it }
+    return parts.joinToString(" · ")
+}
+
+/**
+ * 2.6.0 B4c: one smart restore of [e] (merged; songs not on this phone left out), then the app catches up (engine,
+ * fade, lists, backup schedule) and one summary line is shown. Never cut short by leaving the screen.
+ */
+internal suspend fun restoreEntry(context: android.content.Context, state: AppState, e: BackupList.Entry, password: CharArray?): BackupList.Outcome =
+    withContext(NonCancellable) {
+        val ids = phoneTrackIds(state)
+        val out = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = BackupList.read(context, e)
+                if (bytes == null) BackupList.Outcome.Damaged else BackupList.restore(bytes, password, ids)
+            }.getOrDefault(BackupList.Outcome.Damaged)
+        }
+        password?.fill(' ')
+        when (out) {
+            is BackupList.Outcome.Ok -> {
+                AudioBus.fadeSec.value = Prefs.fadeSec
+                AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
+                state.libraryVersion++
+                // The backup's settings came back too: its backup schedule with them.
+                runCatching { AutoBackup.schedule(context) }
+                state.toast(restoreLine(out.merged))
+            }
+            BackupList.Outcome.Damaged -> state.toast("That backup could not be read")
+            else -> Unit
+        }
+        out
+    }
+
+/**
+ * 2.6.0 B4c: once per install, when the library has loaded and Ondelune holds no playlists, smart lists or
+ * favourites yet, but a readable backup is found: "Restore your latest backup?". Asked once, whatever the answer
+ * (the mark lives in noBackupFilesDir, so Android's own app backup never carries it to a new install).
+ */
+@Composable
+internal fun FirstRunRestore(state: AppState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var offer by remember { mutableStateOf<BackupList.Entry?>(null) }
+    val ready = state.library != null
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        offer = withContext(Dispatchers.IO) {
+            runCatching {
+                val mark = java.io.File(context.noBackupFilesDir, "restore_offered")
+                if (mark.exists()) return@runCatching null
+                // Judged at launch, before playlist files on the phone are turned into playlists.
+                if (!Store.wasEmptyAtStart) {
+                    mark.writeText("1")
+                    return@runCatching null
+                }
+                val e = BackupList.latest(BackupList.all(context)) ?: return@runCatching null
+                mark.writeText("1")
+                e
+            }.getOrNull()
+        }
+    }
+    val e = offer ?: return
+    AlertDialog(
+        onDismissRequest = { offer = null },
+        confirmButton = {
+            TextButton(onClick = {
+                offer = null
+                scope.launch {
+                    val out = restoreEntry(context, state, e, null)
+                    if (out == BackupList.Outcome.NeedPassword || out == BackupList.Outcome.WrongPassword) {
+                        state.toast("That backup has a password: restore it from Settings, Care, Backup & restore")
+                    }
+                }
+            }) { Text("Restore") }
+        },
+        dismissButton = { TextButton(onClick = { offer = null }) { Text("Not now") } },
+        title = { Text("Restore your latest backup?") },
+        text = {
+            Text(
+                "Found a backup from " + describe(e) + ".\n\nYour playlists, favourites, listening history and settings " +
+                    "come back; songs that are not on this phone are left out.",
+            )
+        },
+    )
+}

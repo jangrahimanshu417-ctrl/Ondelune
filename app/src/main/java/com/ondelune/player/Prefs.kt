@@ -206,6 +206,16 @@ object Prefs {
         get() = sp.getFloat("direct_ceiling", 0.6f)
         set(value) = putFloat("direct_ceiling", value)
 
+    /** v2.6.0 B3: save a backup by itself ~2 minutes after playlists, favourites or EQ change. */
+    var autoBackup: Boolean
+        get() = sp.getBoolean("auto_backup", true)
+        set(value) = putBoolean("auto_backup", value)
+
+    /** v2.6.0 B3: also save one on a schedule: 0 = off (default), 6, 24 or 168 hours. */
+    var backupEveryHours: Int
+        get() = sp.getInt("backup_every_hours", 0)
+        set(value) = putInt("backup_every_hours", value)
+
     /** v2.5.2: the shared backup folder the listener chose once (a document tree URI, e.g. /Backups); "" = none. */
     var backupTree: String
         get() = sp.getString("backup_tree", "") ?: ""

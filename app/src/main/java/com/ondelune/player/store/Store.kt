@@ -26,8 +26,11 @@ object Store {
     private const val MAIN = "store.json"
     private const val STATS = "stats.json"
     private const val MOODS = "moods.json"
+    private const val UNREADABLE = "store.unreadable"
 
     private lateinit var dir: File
+    /** 2.6.0: for the library audit history in backups. */
+    @Volatile private var appContext: Context? = null
     private val lock = Any()
     private val writeLock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -44,15 +47,47 @@ object Store {
     private val eqPresets = LinkedHashMap<String, List<Float>>()
     private val recentSearches = ArrayList<String>()
     private val coachSeen = HashSet<String>()
+    /**
+     * 2.6.0: deletion records ("tombstones"), key -> time deleted, so a restore never brings back what was removed:
+     * "p:<playlist id>", "s:<smart list id>", "f:<track id>" (favourite), "e:<playlist id>:<track id>" (a playlist entry).
+     * Re-adding an item clears its record. Saved in store.json and carried in every backup.
+     */
+    private val deleted = HashMap<String, Long>()
     private val dirty = HashSet<String>()
     private var loaded = false
+    private var mainUnreadable = false
+    @Volatile private var markFile: File? = null
+    @Volatile private var emptyAtStart = false
+
+    /** 2.6.0 B4c: true when this run started with no playlists, smart lists or favourites (a new install). */
+    val wasEmptyAtStart: Boolean get() = emptyAtStart
     private var saveJob: Job? = null
 
     fun init(context: Context) {
         synchronized(lock) {
             if (loaded) return
             dir = context.filesDir
-            runCatching { readMain(read(MAIN)) }
+            appContext = context.applicationContext
+            // 2.6.0 B3: a store.json that exists but cannot be read is remembered, so no automatic backup replaces a
+            // good one with the empty store until a restore puts the data back.
+            // The mark is a file, so it outlives this process (the next flush rewrites store.json); the unreadable
+            // file itself is kept beside it as store.json.unreadable.
+            val bad = !runCatching {
+                val o = read(MAIN)
+                if (o == null && File(dir, MAIN).exists()) error("store.json unreadable")
+                readMain(o)
+            }.isSuccess
+            // In noBackupFilesDir: Android's own backup must never carry this install's mark to another one.
+            val mark = File(context.noBackupFilesDir, UNREADABLE)
+            markFile = mark
+            if (bad) {
+                // The mark first and on its own: the copy reads the same file and may fail the same way.
+                runCatching { mark.writeText(System.currentTimeMillis().toString()) }
+                runCatching { File(dir, MAIN).copyTo(File(dir, "$MAIN.unreadable"), overwrite = true) }
+            }
+            mainUnreadable = bad || mark.exists()
+            // 2.6.0 B4c: judged before anything (e.g. playlist files found on the phone) is added in this run.
+            emptyAtStart = playlists.isEmpty() && smartLists.isEmpty() && favourites.isEmpty()
             runCatching { readStats(read(STATS)) }
             runCatching { readMoods(read(MOODS)) }
             loaded = true
@@ -76,6 +111,13 @@ object Store {
     fun savePlaylist(p: Playlist) {
         synchronized(lock) {
             val i = playlists.indexOfFirst { it.id == p.id }
+            if (i >= 0) {
+                val now = System.currentTimeMillis()
+                val kept = p.trackIds.toHashSet()
+                for (t in playlists[i].trackIds) if (t !in kept) deleted["e:${p.id}:$t"] = now
+            }
+            for (t in p.trackIds) deleted.remove("e:${p.id}:$t")
+            deleted.remove("p:${p.id}")
             if (i >= 0) playlists[i] = p else playlists += p
         }
         markDirty(MAIN)
@@ -86,13 +128,16 @@ object Store {
             val i = playlists.indexOfFirst { it.id == id }
             if (i < 0) return
             val p = playlists[i]
+            for (t in trackIds) deleted.remove("e:$id:$t")
             playlists[i] = p.copy(trackIds = p.trackIds + trackIds.filter { it !in p.trackIds })
         }
         markDirty(MAIN)
     }
 
     fun deletePlaylist(id: String) {
-        synchronized(lock) { playlists.removeAll { it.id == id } }
+        synchronized(lock) {
+            if (playlists.removeAll { it.id == id }) deleted["p:$id"] = System.currentTimeMillis()
+        }
         markDirty(MAIN)
     }
 
@@ -104,12 +149,15 @@ object Store {
         synchronized(lock) {
             val i = smartLists.indexOfFirst { it.id == s.id }
             if (i >= 0) smartLists[i] = s else smartLists += s
+            deleted.remove("s:${s.id}")
         }
         markDirty(MAIN)
     }
 
     fun deleteSmartList(id: String) {
-        synchronized(lock) { smartLists.removeAll { it.id == id } }
+        synchronized(lock) {
+            if (smartLists.removeAll { it.id == id }) deleted["s:$id"] = System.currentTimeMillis()
+        }
         markDirty(MAIN)
     }
 
@@ -123,9 +171,11 @@ object Store {
         val now = synchronized(lock) {
             if (id in favourites) {
                 favourites.remove(id)
+                deleted["f:$id"] = System.currentTimeMillis()
                 false
             } else {
                 favourites.add(id)
+                deleted.remove("f:$id")
                 true
             }
         }
@@ -199,24 +249,24 @@ object Store {
             recentSearches.add(0, clean)
             while (recentSearches.size > 8) recentSearches.removeAt(recentSearches.size - 1)
         }
-        markDirty(MAIN)
+        markDirty(MAIN, backup = false)
     }
 
     fun clearRecentSearches() {
         synchronized(lock) { recentSearches.clear() }
-        markDirty(MAIN)
+        markDirty(MAIN, backup = false)
     }
 
     fun coachSeen(key: String): Boolean = synchronized(lock) { key in coachSeen }
 
     fun markCoach(key: String) {
         synchronized(lock) { coachSeen += key }
-        markDirty(MAIN, bumpUi = false)
+        markDirty(MAIN, bumpUi = false, backup = false)
     }
 
     fun resetCoach() {
         synchronized(lock) { coachSeen.clear() }
-        markDirty(MAIN)
+        markDirty(MAIN, backup = false)
     }
 
     // ---------- Backup ----------
@@ -237,28 +287,196 @@ object Store {
                     o.put("listenHistoryVersion", com.ondelune.player.history.ListenHistory.BACKUP_VERSION)
                     o.put("listenHistory", com.ondelune.player.history.ListenHistory.exportJsonBlocking())
                 }
+                // 2.6.0: the library audit history (filesDir/library_audit.json); older apps ignore it.
+                runCatching { appContext?.let { c -> com.ondelune.player.audio.LibraryAudit.exportForBackup(c)?.let { o.put("libraryAudit", it) } } }
             }
     }
 
-    fun importAll(o: JSONObject): Boolean {
-        if (o.optString("app") != "Ondelune") return false
-        synchronized(lock) {
-            o.optJSONObject("store")?.let { readMain(it) }
-            o.optJSONObject("stats")?.let { readStats(it) }
-            o.optJSONObject("moods")?.let { readMoods(it) }
+    /** What a smart restore did, for its one summary line. */
+    data class MergeResult(
+        val playlistsAdded: Int = 0,
+        val favouritesAdded: Int = 0,
+        /** Items the backup still had but that were deleted on this phone after the backup was made. */
+        val keptDeleted: Int = 0,
+        /** Songs in the backup that are not on this phone (left out of playlists and favourites). */
+        val songsLeftOut: Int = 0,
+    )
+
+    /** Old behaviour kept for callers that only need yes/no: a smart restore with no library check. */
+    fun importAll(o: JSONObject): Boolean = mergeImport(o, null) != null
+
+    /**
+     * 2.6.0 smart restore: the backup is MERGED into what is on the phone, never replacing it.
+     * - Nothing on the phone is removed. Playlists, smart lists and favourites from the backup are added, and a
+     *   playlist both sides have gains the backup's extra songs.
+     * - Anything deleted on this phone after the backup was made (a deletion record newer than the backup) stays
+     *   deleted. The backup's own deletion records are kept, so an older backup restored later cannot bring them back.
+     * - [onPhone]: the track ids in this phone's library (null: not known, keep everything). Songs not on the phone
+     *   are left out of playlists and favourites; a playlist left empty by that is not added.
+     * - Play counts and listening (skips, completions, replays) take the larger value per song, so nothing is
+     *   counted twice; mood features keep the phone's unless it has none for that song.
+     * Returns null when the file is not an Ondelune backup.
+     */
+    fun mergeImport(o: JSONObject, onPhone: Set<Long>?): MergeResult? {
+        if (o.optString("app") != "Ondelune") return null
+        val at = o.optLong("exportedAt", 0L)
+        val result = synchronized(lock) {
+            fun deletedHere(key: String): Boolean = (deleted[key] ?: 0L) > at
+            fun onThisPhone(t: Long): Boolean = onPhone == null || t in onPhone
+            fun isHere(key: String): Boolean = when {
+                key.startsWith("p:") -> playlists.any { it.id == key.substring(2) }
+                key.startsWith("s:") -> smartLists.any { it.id == key.substring(2) }
+                key.startsWith("f:") -> key.substring(2).toLongOrNull()?.let { it in favourites } ?: false
+                key.startsWith("e:") -> {
+                    val rest = key.substring(2)
+                    val cut = rest.lastIndexOf(':')
+                    val t = if (cut > 0) rest.substring(cut + 1).toLongOrNull() else null
+                    t != null && playlists.any { it.id == rest.substring(0, cut) && t in it.trackIds }
+                }
+                else -> false
+            }
+            val leftOut = HashSet<Long>()
+            var plAdded = 0
+            var favAdded = 0
+            var kept = 0
+            val so = o.optJSONObject("store")
+            if (so != null) {
+                // The backup's deletion records join ours (the later time wins); they never remove what is here, and a
+                // record for something that IS here is not taken (it would wrongly mark a live item as deleted).
+                so.optJSONObject("deleted")?.let { d ->
+                    val keys = d.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val t = d.optLong(k, 0L)
+                        if (t <= 0L || t <= (deleted[k] ?: 0L) || isHere(k)) continue
+                        deleted[k] = t
+                    }
+                }
+                so.optJSONArray("playlists")?.let { a ->
+                    for (i in 0 until a.length()) {
+                        val bp = a.optJSONObject(i)?.let { runCatching { Playlist.fromJson(it) }.getOrNull() } ?: continue
+                        val j = playlists.indexOfFirst { it.id == bp.id }
+                        if (j < 0 && deletedHere("p:${bp.id}")) {
+                            kept++
+                            continue
+                        }
+                        val tracks = bp.trackIds.filter { t ->
+                            if (!onThisPhone(t)) {
+                                leftOut += t
+                                false
+                            } else !deletedHere("e:${bp.id}:$t")
+                        }
+                        if (j < 0) {
+                            if (tracks.isEmpty() && bp.trackIds.isNotEmpty()) continue
+                            val add = tracks.distinct()
+                            playlists += bp.copy(trackIds = add)
+                            deleted.remove("p:${bp.id}")
+                            for (t in add) deleted.remove("e:${bp.id}:$t")
+                            plAdded++
+                        } else {
+                            val cur = playlists[j]
+                            val have = cur.trackIds.toHashSet()
+                            val extra = tracks.filter { it !in have }.distinct()
+                            if (extra.isNotEmpty()) {
+                                playlists[j] = cur.copy(trackIds = cur.trackIds + extra)
+                                for (t in extra) deleted.remove("e:${bp.id}:$t")
+                            }
+                        }
+                    }
+                }
+                so.optJSONArray("smartLists")?.let { a ->
+                    for (i in 0 until a.length()) {
+                        val bs = a.optJSONObject(i)?.let { runCatching { SmartList.fromJson(it) }.getOrNull() } ?: continue
+                        if (smartLists.any { it.id == bs.id }) continue
+                        if (deletedHere("s:${bs.id}")) {
+                            kept++
+                            continue
+                        }
+                        smartLists += bs
+                        deleted.remove("s:${bs.id}")
+                    }
+                }
+                so.optJSONArray("favourites")?.let { a ->
+                    for (i in 0 until a.length()) {
+                        val t = a.optLong(i, Long.MIN_VALUE)
+                        if (t == Long.MIN_VALUE || t in favourites) continue
+                        if (!onThisPhone(t)) {
+                            leftOut += t
+                            continue
+                        }
+                        if (deletedHere("f:$t")) {
+                            kept++
+                            continue
+                        }
+                        favourites += t
+                        deleted.remove("f:$t")
+                        favAdded++
+                    }
+                }
+                so.optJSONObject("eq")?.let { eq = EqSettings.fromJson(it) }
+                so.optJSONObject("eqPresets")?.let { pr ->
+                    val keys = pr.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k in eqPresets) continue
+                        val arr = pr.optJSONArray(k) ?: continue
+                        eqPresets[k] = List(10) { n -> arr.optDouble(n, 0.0).toFloat() }
+                    }
+                }
+                so.optJSONArray("recentSearches")?.let { a ->
+                    for (i in 0 until a.length()) {
+                        val q = a.optString(i).trim()
+                        if (q.length >= 2 && recentSearches.none { it.equals(q, ignoreCase = true) }) recentSearches += q
+                    }
+                    while (recentSearches.size > 8) recentSearches.removeAt(recentSearches.size - 1)
+                }
+                so.optJSONArray("coach")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotEmpty() }?.let { coachSeen += it } }
+            }
+            o.optJSONObject("stats")?.let { st ->
+                val keys = st.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val id = k.toLongOrNull() ?: continue
+                    val b = st.optJSONObject(k)?.let { runCatching { TrackStats.fromJson(it) }.getOrNull() } ?: continue
+                    val c = stats[id] ?: TrackStats.NONE
+                    stats[id] = TrackStats(
+                        playCount = maxOf(c.playCount, b.playCount),
+                        lastPlayed = maxOf(c.lastPlayed, b.lastPlayed),
+                        skipCount = maxOf(c.skipCount, b.skipCount),
+                        completed = maxOf(c.completed, b.completed),
+                        replays = maxOf(c.replays, b.replays),
+                    )
+                }
+            }
+            o.optJSONObject("moods")?.let { mo ->
+                val keys = mo.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val id = k.toLongOrNull() ?: continue
+                    val b = mo.optJSONObject(k)?.let { runCatching { MoodFeatures.fromJson(it) }.getOrNull() } ?: continue
+                    val c = moods[id]
+                    if (c == null || (c.failed && !b.failed)) moods[id] = b
+                }
+            }
             dirty += MAIN
             dirty += STATS
             dirty += MOODS
+            clearUnreadableLocked()
+            MergeResult(plAdded, favAdded, kept, leftOut.size)
         }
         o.optJSONObject("prefs")?.let { Prefs.importJson(it) }
         // v0.9.5 T5: merged, never replaced; backups without the key are left as they are.
         o.optJSONArray("listenHistory")?.let { arr ->
             runCatching { com.ondelune.player.history.ListenHistory.mergeJsonBlocking(arr) }
         }
+        // 2.6.0: the audit history is merged too (the newer check per file wins).
+        appContext?.let { c ->
+            o.optJSONArray("libraryAudit")?.let { a -> runCatching { com.ondelune.player.audio.LibraryAudit.mergeFromBackup(c, a) } }
+        }
         EqEngine.update(eq())
         flush()
         bump()
-        return true
+        return result
     }
 
     // ---------- Persistence ----------
@@ -267,9 +485,33 @@ object Store {
         _version.value = _version.value + 1
     }
 
-    private fun markDirty(part: String, bumpUi: Boolean = true) {
+    /** Read-only: true once init() has read the saved files (an automatic backup never runs before that). */
+    val isLoaded: Boolean get() = synchronized(lock) { loaded }
+
+    /**
+     * 2.6.0 B3: true when the saved playlists file existed but could not be read. Automatic backups pause meanwhile;
+     * cleared by a restore, or by [startFresh] when the listener chooses to carry on without one.
+     */
+    val isMainUnreadable: Boolean get() = synchronized(lock) { mainUnreadable }
+
+    /** The listener chose to keep going with what is on the phone now: automatic backups resume. */
+    fun startFresh() {
+        synchronized(lock) { clearUnreadableLocked() }
+    }
+
+    private fun clearUnreadableLocked() {
+        mainUnreadable = false
+        runCatching { markFile?.delete() }
+    }
+
+    /**
+     * [backup]: the change is one a backup must hold (playlists, smart lists, favourites, EQ), so an automatic backup
+     * is asked for ~2 minutes later (2.6.0 B3). Recent searches and coach marks pass false.
+     */
+    private fun markDirty(part: String, bumpUi: Boolean = true, backup: Boolean = part == MAIN) {
         synchronized(lock) { dirty += part }
         if (bumpUi) bump()
+        if (backup) appContext?.let { c -> runCatching { com.ondelune.player.ui.AutoBackup.changed(c) } }
         saveJob?.cancel()
         saveJob = scope.launch {
             delay(900)
@@ -327,8 +569,12 @@ object Store {
         recentSearches.forEach { rs.put(it) }
         val coach = JSONArray()
         coachSeen.forEach { coach.put(it) }
+        // 2.6.0: deletion records; those older than about 13 months are dropped, and at most 5000 (the newest) kept.
+        val cutoff = System.currentTimeMillis() - 400L * 24 * 3600 * 1000
+        val del = JSONObject()
+        deleted.entries.filter { it.value >= cutoff }.sortedByDescending { it.value }.take(5000).forEach { del.put(it.key, it.value) }
         return JSONObject()
-            .put("playlists", pl).put("smartLists", sl).put("favourites", fav)
+            .put("playlists", pl).put("smartLists", sl).put("favourites", fav).put("deleted", del)
             .put("eq", eq.toJson()).put("eqPresets", presets)
             .put("recentSearches", rs).put("coach", coach)
     }
@@ -355,6 +601,15 @@ object Store {
         o.optJSONArray("recentSearches")?.let { a -> for (i in 0 until a.length()) recentSearches += a.optString(i) }
         coachSeen.clear()
         o.optJSONArray("coach")?.let { a -> for (i in 0 until a.length()) coachSeen += a.optString(i) }
+        deleted.clear()
+        o.optJSONObject("deleted")?.let { d ->
+            val keys = d.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val t = d.optLong(k, 0L)
+                if (t > 0L) deleted[k] = t
+            }
+        }
     }
 
     private fun statsJson(): JSONObject {

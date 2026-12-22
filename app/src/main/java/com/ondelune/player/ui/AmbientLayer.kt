@@ -43,7 +43,8 @@ fun AmbientLayer(fx: List<AmbientFx>, fit: PlateFit, motion: DeckMotion, night: 
     Spacer(
         modifier.fillMaxSize().drawWithCache {
             // "water" ripples the picture itself and is drawn on the deck (WaterCache); the rest is light drawn here.
-            val parts = fx.filter { it.type != "water" }.map { AmbientPart.of(it, fit) }
+            // 2.6.0 G2: so is "breeze" (a curtain swaying).
+            val parts = fx.filter { it.type != "water" && it.type != "breeze" }.map { AmbientPart.of(it, fit) }
             onDrawBehind {
                 val t = motion.time
                 val n = night().coerceIn(0f, 1f)

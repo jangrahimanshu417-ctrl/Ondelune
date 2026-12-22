@@ -122,7 +122,7 @@ fun IntroOverlay(onDone: () -> Unit) {
     }
 }
 
-enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF, VIEW }
+enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF, VIEW, FOLDERS } // 2.6.0 F1: FOLDERS (Ondelune's own chooser)
 
 /** Permission, music source, the skin gallery, the shelf and the portrait view, shown once. */
 @Composable
@@ -188,8 +188,14 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
                         state.libraryVersion++
                         step = OnboardStep.GALLERY
                     }
-                    GoldButton("Choose folders") { treePicker.launch(null) }
+                    GoldButton("Choose folders") { step = OnboardStep.FOLDERS } // 2.6.0 F1: in-app list, no system picker
                 }
+                OnboardStep.FOLDERS -> FolderStep(
+                    state,
+                    onSystemPicker = { treePicker.launch(null) },
+                    onBack = { step = OnboardStep.SOURCE },
+                    onDone = { step = OnboardStep.GALLERY },
+                )
                 OnboardStep.GALLERY -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     GalleryContent(state, onboarding = true) { step = OnboardStep.SHELF }
                 }

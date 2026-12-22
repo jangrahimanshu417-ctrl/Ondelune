@@ -817,11 +817,13 @@ data class SkinSpec(
             for (i in 0 until minOf(a.length(), 12)) {
                 val o = a.optJSONObject(i) ?: continue
                 val type = o.optString("type", "")
-                if (type !in setOf("twinkle", "shimmer", "drift", "flicker", "stars", "water")) continue
+                if (type !in setOf("twinkle", "shimmer", "drift", "flicker", "stars", "water", "breeze")) continue
                 val pa = o.optJSONArray("path")
                 val path = if (pa == null) FloatArray(0) else FloatArray(minOf(pa.length(), 64) and 0x7FFFFFFE) { k -> pa.optDouble(k, 0.0).toFloat().coerceIn(0f, 1f) }
                 if (type == "twinkle" && path.size < 4) continue
                 if (type == "water" && path.size < 6) continue
+                // 2.6.0 G2: a curtain stirring in a breeze needs its box.
+                if (type == "breeze" && (f(o, "w", 0f) <= 0f || f(o, "h", 0f) <= 0f)) continue
                 val col = o.optString("color", "").removePrefix("#").let { c ->
                     when (c.length) {
                         6 -> c.toLongOrNull(16)?.let { 0xFF000000L or it }

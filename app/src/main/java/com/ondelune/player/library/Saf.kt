@@ -26,6 +26,15 @@ object Saf {
     }
 
     fun readSibling(context: Context, track: Track, fileName: String, maxBytes: Int = 4 * 1024 * 1024): ByteArray? {
+        // 2.6.0 F1: with All files access, the file beside the song is read straight from its folder (no grant needed).
+        if (runCatching { android.os.Environment.isExternalStorageManager() }.getOrDefault(false)) {
+            val dir = track.path?.let { java.io.File(it).parentFile }
+            if (dir != null && !fileName.contains('/')) {
+                val f = java.io.File(dir, fileName)
+                val bytes = runCatching { if (f.isFile && f.length() <= maxBytes) f.readBytes() else null }.getOrNull()
+                if (bytes != null) return bytes
+            }
+        }
         val trees = Prefs.treeUris
         if (trees.isEmpty()) return null
         val volume = safVolume(track.volume)

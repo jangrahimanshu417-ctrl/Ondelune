@@ -940,7 +940,8 @@ class PlaybackService : MediaLibraryService() {
             } else {
                 if (sleepFadeStart == 0L) sleepFadeStart = now
                 val f = (now - sleepFadeStart) / 8000f
-                sleepGain = (1f - f).coerceIn(0f, 1f)
+                // 2.6.0 S1: the same equal-power curve as the song fades (quarter cosine), not a straight line.
+                sleepGain = sin((1f - f).coerceIn(0f, 1f) * (PI / 2.0).toFloat())
                 if (f >= 1f) {
                     p.pause()
                     fireSleep()

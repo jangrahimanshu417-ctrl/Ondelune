@@ -437,6 +437,18 @@ object LibraryAudit {
 
     // ------------------------------------------------------------------ cache
 
+    private fun fromJson(o: JSONObject) = AuditResult(
+        key = o.optString("key"),
+        uri = o.optString("uri"),
+        title = o.optString("title"),
+        artist = o.optString("artist"),
+        seal = runCatching { AuditSeal.valueOf(o.optString("seal")) }.getOrDefault(AuditSeal.NOT_CHECKED),
+        master = runCatching { AuditMaster.valueOf(o.optString("master")) }.getOrDefault(AuditMaster.NOT_CHECKED),
+        fromRate = o.optInt("fromRate"),
+        note = o.optString("note"),
+        at = o.optLong("at"),
+    )
+
     private fun load(context: Context) {
         val f = File(context.filesDir, FILE)
         if (!f.exists()) return
@@ -444,24 +456,50 @@ object LibraryAudit {
         val list = ArrayList<AuditResult>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            list += AuditResult(
-                key = o.optString("key"),
-                uri = o.optString("uri"),
-                title = o.optString("title"),
-                artist = o.optString("artist"),
-                seal = runCatching { AuditSeal.valueOf(o.optString("seal")) }.getOrDefault(AuditSeal.NOT_CHECKED),
-                master = runCatching { AuditMaster.valueOf(o.optString("master")) }.getOrDefault(AuditMaster.NOT_CHECKED),
-                fromRate = o.optInt("fromRate"),
-                note = o.optString("note"),
-                at = o.optLong("at"),
-            )
+            list += fromJson(o)
         }
         synchronized(lock) {
             for (r in list) {
                 if (r.key.isEmpty() || r.uri.isEmpty()) continue
+                // 2.6.0: a newer result already in memory (a restore that ran first) is kept.
+                val cur = byUri[r.uri]
+                if (cur != null && cur.at >= r.at) continue
                 byKey[r.key] = r
                 byUri[r.uri] = r
             }
+        }
+    }
+
+    /** 2.6.0: the audit history for a backup (the saved results as they are), or null when there is none. */
+    fun exportForBackup(context: Context): JSONArray? {
+        val f = File(context.filesDir, FILE)
+        if (!f.exists()) return null
+        return runCatching { JSONObject(f.readText()).optJSONArray("results") }.getOrNull()
+    }
+
+    /** 2.6.0: a backup's audit history merged in: per file, the newer check wins; nothing here is removed. */
+    fun mergeFromBackup(context: Context, arr: JSONArray) {
+        if (loaded.compareAndSet(false, true)) runCatching { load(context) }
+        val list = ArrayList<AuditResult>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            runCatching { fromJson(o) }.getOrNull()?.let { list += it }
+        }
+        var changed = false
+        synchronized(lock) {
+            for (r in list) {
+                if (r.key.isEmpty() || r.uri.isEmpty()) continue
+                val cur = byUri[r.uri]
+                if (cur != null && cur.at >= r.at) continue
+                if (cur != null) byKey.remove(cur.key)
+                byKey[r.key] = r
+                byUri[r.uri] = r
+                changed = true
+            }
+        }
+        if (changed) {
+            save(context)
+            version.intValue = version.intValue + 1
         }
     }
 

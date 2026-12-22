@@ -276,6 +276,8 @@ class EqProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
+        // 2.6.0 S2: audio after an end of stream means the hand-over is over; a later flush is a real seek again.
+        drained = false
         val out = replaceOutputBuffer(remaining)
         val eqOn = core.begin()
         val target = StudioControl.targetGain.coerceIn(0f, 1f)

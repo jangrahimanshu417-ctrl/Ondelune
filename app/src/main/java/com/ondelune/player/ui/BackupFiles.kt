@@ -49,7 +49,7 @@ object BackupFiles {
         // Also the earlier quick saves (Documents/Backups/<app>), so nothing made before the access was allowed is lost.
         val dirs = listOf(directDir(), java.io.File(android.os.Environment.getExternalStorageDirectory(), FALLBACK_PATH))
         val files = dirs.flatMap { d ->
-            (d.listFiles { f -> f.isFile && f.name.startsWith(PREFIX) && f.name.endsWith(".json") && f.length() > 0L } ?: emptyArray()).toList()
+            (d.listFiles { f -> f.isFile && isOwn(f.name) && f.length() > 0L } ?: emptyArray()).toList()
         }
         return files.sortedByDescending { it.lastModified() }
     }
@@ -74,11 +74,8 @@ object BackupFiles {
 
     /** Where backups go now, for the settings line. */
     fun label(context: Context): String {
-        if (hasDirect()) return DIRECT_LABEL
-        val t = tree(context) ?: return FALLBACK_PATH
-        val id = runCatching { DocumentsContract.getTreeDocumentId(t) }.getOrNull() ?: return "your Backups folder/$APP"
-        val path = id.substringAfter(':', id).trim('/')
-        return (if (path.isEmpty()) APP else "$path/$APP")
+        // v2.6.0: saves go only to Internal storage/Backups (direct) or the Documents fallback.
+        return if (hasDirect()) DIRECT_LABEL else FALLBACK_PATH
     }
 
     /** Where the folder picker starts: the top of this profile's own storage (so it never opens on the Work tab). */
@@ -95,51 +92,130 @@ object BackupFiles {
         }
     }.getOrNull() ?: DocumentsContract.buildDocumentUri(EXTERNAL, "primary:$FALLBACK_PATH")
 
-    fun fileName(): String {
+    /** v2.6.0: how a save treats the backups already there. */
+    enum class SaveMode { NEW, REPLACE_LATEST, AUTO }
+
+    /** A verified backup on disk: [where] for the listener, [name] its file name. */
+    class Saved(val where: String, val name: String, val path: String? = null)
+
+    /** Copies kept in the folder; the newest (just verified) is never deleted. */
+    const val KEEP = 5
+
+    private const val EXT_ENC = ".ondelune.enc"
+    private const val AUTO_TAG = "-auto"
+
+    /** Ondelune's own backup files (and only those): never a .part, never someone else's file. */
+    fun isOwn(name: String): Boolean =
+        name.startsWith(PREFIX) && (name.endsWith(EXT) || name.endsWith(EXT_ENC)) && !name.endsWith(".part")
+
+    private fun isAuto(name: String): Boolean = Regex("-auto(-\\d+)?$").containsMatchIn(name.removeSuffix(EXT).removeSuffix(EXT_ENC))
+
+    fun fileName(auto: Boolean = false, encrypted: Boolean = false): String {
         val day = java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss", java.util.Locale.US).format(java.util.Date())
-        return "$PREFIX$day$EXT"
+        return PREFIX + day + (if (auto) AUTO_TAG else "") + (if (encrypted) EXT_ENC else EXT)
     }
 
-    /** Writes [text] as a new backup; returns the folder shown to the listener. */
-    fun save(context: Context, text: String): String {
+    /** 2.5.x callers: a new plain backup of [text]; returns the folder shown to the listener. */
+    fun save(context: Context, text: String): String =
+        save(context, org.json.JSONObject(text), SaveMode.NEW, null).where
+
+    /**
+     * v2.6.0 B1: writes [payload] as a backup, safely. The bytes go to a hidden .part file, are flushed and synced,
+     * read back and decoded (with [password] when set) and their counts compared with what was saved; only then is the
+     * file renamed into place. A file that fails is deleted and the old backups stay untouched. After a good save:
+     * REPLACE_LATEST removes the backup that was newest before it, AUTO removes the previous automatic one, and only
+     * the newest [KEEP] stay. Throws when nothing could be saved. Call off the main thread.
+     */
+    fun save(context: Context, payload: org.json.JSONObject, mode: SaveMode, password: CharArray?, previousAuto: String? = null): Saved {
+        val encrypted = password != null && password.isNotEmpty()
+        val kind = if (mode == SaveMode.AUTO) "auto" else "manual"
+        val bytes = BackupCodec.encode(payload, kind, password)
+        val expected = BackupCodec.counts(payload)
         if (hasDirect()) {
-            val ok = runCatching {
-                val dir = directDir()
-                if (!dir.isDirectory && !dir.mkdirs()) error("No folder")
-                val f = java.io.File(dir, fileName())
-                val tmp = java.io.File(dir, f.name + ".part")
-                tmp.writeText(text, Charsets.UTF_8)
-                if (!tmp.renameTo(f)) {
-                    tmp.delete()
-                    error("Not renamed")
-                }
-            }.isSuccess
-            if (ok) return DIRECT_LABEL
+            val before = directFiles()
+            val made = runCatching {
+                writeVerified(directDir(), fileName(mode == SaveMode.AUTO, encrypted), bytes, password, expected)
+            }.getOrNull()
+            if (made != null) {
+                prune(context, made, mode, before, previousAuto)
+                scan(context, made)
+                return Saved(DIRECT_LABEL, made.name, made.absolutePath)
+            }
         }
-        val t = tree(context)
-        if (t != null) {
-            var file: Uri? = null
-            val ok = runCatching {
-                val dir = appDir(context, t, create = true) ?: error("No folder")
-                file = DocumentsContract.createDocument(context.contentResolver, dir, MIME, fileName()) ?: error("No file")
-                context.contentResolver.openOutputStream(file!!, "wt")?.use { it.write(text.toByteArray()) } ?: error("Not writable")
-            }.isSuccess
-            if (ok) return label(context)
-            // A half-written file would hide the good copy from "Restore latest backup".
-            file?.let { f -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, f) } }
-        }
-        saveFallback(context, text)
-        return FALLBACK_PATH
+        val name = fileName(mode == SaveMode.AUTO, encrypted)
+        saveFallback(context, name, bytes, password, expected)
+        // Without All files access, MediaStore shows (and lets us delete) only this install's own files; with it, it
+        // would show every install's, so then nothing is removed here.
+        if (mode == SaveMode.AUTO && !hasDirect()) runCatching { pruneFallbackAuto(context, name) }
+        return Saved(FALLBACK_PATH, name)
     }
 
-    /** The newest backup's text: from the shared folder (any install's), else this install's Documents copy. */
-    fun latest(context: Context): String? {
-        directFiles().firstOrNull()?.let { f -> runCatching { readFile(f) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it } }
-        val t = tree(context)
-        if (t != null) {
-            runCatching { latestInTree(context, t) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+    private fun writeVerified(dir: java.io.File, wanted: String, bytes: ByteArray, password: CharArray?, expected: BackupCodec.Counts): java.io.File {
+        if (!dir.isDirectory && !dir.mkdirs()) error("No folder")
+        var f = java.io.File(dir, wanted)
+        var n = 2
+        while (f.exists()) {
+            // Two saves in the same second: keep both.
+            f = java.io.File(dir, wanted.replaceFirst(PREFIX, "").let { PREFIX + it.substringBefore('.') + "-" + n + "." + it.substringAfter('.') })
+            n++
         }
-        return runCatching { latestFallback(context) }.getOrNull()
+        val tmp = java.io.File(dir, "." + f.name + ".part")
+        try {
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.flush()
+                out.fd.sync()
+            }
+            if (tmp.length() != bytes.size.toLong()) error("Short write")
+            if (!BackupCodec.verify(tmp.readBytes(), password, expected)) error("Did not verify")
+            if (!tmp.renameTo(f)) error("Not renamed")
+        } catch (e: Throwable) {
+            tmp.delete()
+            throw e
+        }
+        return f
+    }
+
+    /**
+     * After [made] verified: the mode's replacement, then (manual saves only) the newest [KEEP]. Never touches [made].
+     * AUTO removes only [previousAuto], the automatic file this install saved last, never a manual backup and never
+     * an automatic one left by an earlier install, and does no keep-[KEEP] trimming.
+     */
+    private fun prune(context: Context, made: java.io.File, mode: SaveMode, before: List<java.io.File>, previousAuto: String?) {
+        val gone = ArrayList<java.io.File>()
+        when (mode) {
+            SaveMode.REPLACE_LATEST -> before.firstOrNull()?.let { gone += it }
+            SaveMode.AUTO -> previousAuto?.let { p -> before.firstOrNull { it.absolutePath == p && isAuto(it.name) } }?.let { gone += it }
+            SaveMode.NEW -> Unit
+        }
+        for (f in gone) if (f.absolutePath != made.absolutePath && isOwn(f.name)) runCatching { f.delete() }
+        if (mode == SaveMode.AUTO) {
+            if (gone.isNotEmpty()) scan(context, *gone.toTypedArray())
+            return
+        }
+        val all = directFiles()
+        all.drop(KEEP).forEach { f ->
+            if (f.absolutePath != made.absolutePath && isOwn(f.name)) runCatching { if (f.delete()) gone += f }
+        }
+        if (gone.isNotEmpty()) scan(context, *gone.toTypedArray())
+    }
+
+    private fun scan(context: Context, vararg files: java.io.File) {
+        runCatching { android.media.MediaScannerConnection.scanFile(context, files.map { it.absolutePath }.toTypedArray(), null, null) }
+    }
+
+    /** The newest plain backup's text (password-protected ones are read through the backups list). */
+    fun latest(context: Context): String? {
+        for (f in directFiles()) {
+            val bytes = runCatching { f.readBytes() }.getOrNull() ?: continue
+            if (BackupCodec.isEncrypted(bytes)) continue
+            val text = String(bytes, Charsets.UTF_8)
+            if (text.isNotBlank()) return text
+        }
+        // New saves never go to the 2.5.2 picked folder any more, so it is only the last resort.
+        runCatching { latestFallback(context) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+        val t = tree(context) ?: return null
+        return runCatching { latestInTree(context, t) }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     // ---- the shared folder (document tree)
@@ -193,17 +269,19 @@ object BackupFiles {
 
     // ---- the no-permission fallback (Documents/Backups/<app>, this install's own files)
 
-    private fun saveFallback(context: Context, text: String) {
+    private fun saveFallback(context: Context, name: String, bytes: ByteArray, password: CharArray?, expected: BackupCodec.Counts) {
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName())
-            put(MediaStore.MediaColumns.MIME_TYPE, MIME)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, if (BackupCodec.isEncrypted(bytes)) "application/octet-stream" else MIME)
             put(MediaStore.MediaColumns.RELATIVE_PATH, FALLBACK_PATH)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: error("No storage")
         try {
-            resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Not writable")
+            resolver.openOutputStream(uri, "w")?.use { it.write(bytes); it.flush() } ?: error("Not writable")
+            val back = resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Not readable")
+            if (back.size != bytes.size || !BackupCodec.verify(back, password, expected)) error("Did not verify")
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -213,6 +291,27 @@ object BackupFiles {
         }
     }
 
+    /** After a verified automatic save to the fallback folder: its earlier automatic saves go (only this install's own). */
+    private fun pruneFallbackAuto(context: Context, keep: String) {
+        val resolver = context.contentResolver
+        val col = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val old = ArrayList<Long>()
+        resolver.query(
+            col,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+            "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+            arrayOf("$PREFIX%", "$FALLBACK_PATH%"),
+            null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                if (name != keep && isOwn(name) && isAuto(name)) old += c.getLong(0)
+            }
+        }
+        // Files another install made cannot be deleted without asking; they are simply left.
+        for (id in old) runCatching { resolver.delete(android.content.ContentUris.withAppendedId(col, id), null, null) }
+    }
+
     private fun latestFallback(context: Context): String? {
         val resolver = context.contentResolver
         val col = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -220,7 +319,7 @@ object BackupFiles {
             col,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-            arrayOf("$PREFIX%", "$FALLBACK_PATH%"),
+            arrayOf("$PREFIX%$EXT", "$FALLBACK_PATH%"),
             "${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: return null
         val uri = android.content.ContentUris.withAppendedId(col, id)
