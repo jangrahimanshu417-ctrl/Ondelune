@@ -324,7 +324,7 @@
     {
       "id": "marinedrive",
       "name": "Queen's Necklace",
-      "tagline": "Ivory travertine, brass and the Marine Drive lights",
+      "tagline": "Marble, brass and the sea breeze of Marine Drive",
       "files": [
         "skin.json",
         "dusk_full.webp",
@@ -356,7 +356,7 @@
         "portrait_full.webp",
         "preview.webp"
       ],
-      "sizeBytes": 4404039,
+      "sizeBytes": 3991363,
       "signature": true,
       "swatch": [
         "#F4EEE3",
