@@ -320,6 +320,49 @@
         "night_lower_shelf_cover.webp"
       ],
       "sizeBytes": 13013433
+    },
+    {
+      "id": "marinedrive",
+      "name": "Queen's Necklace",
+      "tagline": "Ivory travertine, brass and the Marine Drive lights",
+      "files": [
+        "skin.json",
+        "dusk_full.webp",
+        "dusk_glass_tile.webp",
+        "dusk_lower_carousel.webp",
+        "dusk_lower_carousel_cover.webp",
+        "dusk_lower_glass.webp",
+        "dusk_lower_glass_cover.webp",
+        "dusk_lower_shelf.webp",
+        "dusk_lower_shelf_cover.webp",
+        "dusk_unfolded.webp",
+        "glass_tile.webp",
+        "lower_carousel.webp",
+        "lower_carousel_cover.webp",
+        "lower_glass.webp",
+        "lower_glass_cover.webp",
+        "lower_shelf.webp",
+        "lower_shelf_cover.webp",
+        "night_full.webp",
+        "night_glass_tile.webp",
+        "night_lower_carousel.webp",
+        "night_lower_carousel_cover.webp",
+        "night_lower_glass.webp",
+        "night_lower_glass_cover.webp",
+        "night_lower_shelf.webp",
+        "night_lower_shelf_cover.webp",
+        "night_unfolded.webp",
+        "plate_unfolded.webp",
+        "portrait_full.webp",
+        "preview.webp"
+      ],
+      "sizeBytes": 4404039,
+      "signature": true,
+      "swatch": [
+        "#F4EEE3",
+        "#C9A35B",
+        "#FFD27A"
+      ]
     }
   ]
 }

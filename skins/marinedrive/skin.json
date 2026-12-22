@@ -1,0 +1,332 @@
+{
+  "id": "marinedrive",
+  "name": "Queen's Necklace",
+  "hideViews": [
+    "close",
+    "table"
+  ],
+  "version": 1,
+  "tagline": "Ivory travertine, brass and the Marine Drive lights",
+  "signature": true,
+  "palette": {
+    "accent": "#A67C2E",
+    "accentBright": "#8A6420",
+    "text": "#2B2118",
+    "textDim": "#6E5E4B",
+    "background": "#F4EEE3",
+    "glow": "#FFE2A8",
+    "shadow": "#5B4630",
+    "panelText": "#F4ECDD",
+    "panelTextDim": "#B8AC98",
+    "panelAccent": "#E2C27C"
+  },
+  "fonts": {
+    "display": "CormorantGaramond.ttf",
+    "displayItalic": "CormorantGaramond.ttf",
+    "body": "CormorantGaramond.ttf"
+  },
+  "arm": {
+    "style": "gold",
+    "shape": "straight",
+    "thickness": 1.0
+  },
+  "buttons": "gold-coin",
+  "sounds": {
+    "set": "glass",
+    "volume": 0.22
+  },
+  "recordTint": "#0A0909",
+  "unfolded": {
+    "plate": "plate_unfolded.webp",
+    "imageW": 1536,
+    "imageH": 1024,
+    "platter": {
+      "cx": 0.4668,
+      "cy": 0.6006,
+      "rx": 0.1113,
+      "ry": 0.0303
+    },
+    "spindle": {
+      "x": 0.4668,
+      "y": 0.5986
+    },
+    "armBase": {
+      "x": 0.5948,
+      "y": 0.6142
+    },
+    "armTop": {
+      "x": 0.5948,
+      "y": 0.5942
+    },
+    "armFront": true,
+    "armTrim": 0.2,
+    "lamp": {
+      "x": 0.19,
+      "y": 0.36,
+      "r": 0.075
+    },
+    "ambient": [
+      {
+        "type": "flicker",
+        "x": 0.19,
+        "y": 0.36,
+        "r": 0.05,
+        "color": "#FFD48A",
+        "amount": 0.6
+      },
+      {
+        "type": "twinkle",
+        "path": [
+          0.37,
+          0.372,
+          0.45,
+          0.369,
+          0.52,
+          0.362,
+          0.6,
+          0.359,
+          0.71,
+          0.356
+        ],
+        "count": 26,
+        "r": 0.0022,
+        "color": "#FFD27A",
+        "amount": 0.8
+      },
+      {
+        "type": "water",
+        "path": [
+          0.47,
+          0.378,
+          0.71,
+          0.372,
+          0.71,
+          0.43,
+          0.47,
+          0.43
+        ],
+        "amp": 1.2,
+        "amount": 1.0
+      },
+      {
+        "type": "water",
+        "path": [
+          0.81,
+          0.362,
+          0.92,
+          0.362,
+          0.92,
+          0.45,
+          0.81,
+          0.45
+        ],
+        "amp": 1.2,
+        "amount": 1.0
+      }
+    ]
+  },
+  "portrait": {
+    "full": {
+      "plate": "portrait_full.webp",
+      "imageW": 1024,
+      "imageH": 1440,
+      "platter": {
+        "cx": 0.4897,
+        "cy": 0.6149,
+        "rx": 0.2515,
+        "ry": 0.0406
+      },
+      "spindle": {
+        "x": 0.4897,
+        "y": 0.6135
+      },
+      "armBase": {
+        "x": 0.7789,
+        "y": 0.6332
+      },
+      "armTop": {
+        "x": 0.7789,
+        "y": 0.6117
+      },
+      "armFront": true,
+      "armTrim": 0.2,
+      "lamp": {
+        "x": 0.145,
+        "y": 0.375,
+        "r": 0.12
+      },
+      "ambient": [
+        {
+          "type": "flicker",
+          "x": 0.145,
+          "y": 0.375,
+          "r": 0.07,
+          "color": "#FFD48A",
+          "amount": 0.6
+        },
+        {
+          "type": "twinkle",
+          "path": [
+            0.42,
+            0.305,
+            0.5,
+            0.297,
+            0.6,
+            0.292,
+            0.7,
+            0.289,
+            0.79,
+            0.287
+          ],
+          "count": 20,
+          "r": 0.0035,
+          "color": "#FFD27A",
+          "amount": 0.8
+        },
+        {
+          "type": "water",
+          "path": [
+            0.52,
+            0.31,
+            0.79,
+            0.305,
+            0.79,
+            0.36,
+            0.52,
+            0.36
+          ],
+          "amp": 1.2,
+          "amount": 1.0
+        },
+        {
+          "type": "water",
+          "path": [
+            0.945,
+            0.3,
+            1.0,
+            0.3,
+            1.0,
+            0.5,
+            0.945,
+            0.5
+          ],
+          "amp": 1.2,
+          "amount": 1.0
+        }
+      ]
+    }
+  },
+  "lower": {
+    "shelf": {
+      "image": "lower_shelf.webp",
+      "baseY": 0.55,
+      "castShadow": {
+        "strength": 0.8,
+        "lightX": 0.18,
+        "skew": 0.16,
+        "lean": 0.3,
+        "height": 0.95,
+        "topFade": 0.45,
+        "blur": 0.05,
+        "color": "#301A08"
+      },
+      "cover": {
+        "image": "lower_shelf_cover.webp",
+        "baseY": 0.55,
+        "castShadow": {
+          "strength": 0.8,
+          "lightX": 0.18,
+          "skew": 0.16,
+          "lean": 0.3,
+          "height": 0.95,
+          "topFade": 0.45,
+          "blur": 0.05,
+          "color": "#301A08"
+        }
+      }
+    },
+    "glass": {
+      "image": "lower_glass.webp",
+      "layout": "shelf",
+      "baseY": 0.55,
+      "tile": "glass_tile.webp",
+      "tileAspect": 1.0192,
+      "tileFill": 0.75,
+      "tileStand": 0.9231,
+      "cover": {
+        "image": "lower_glass_cover.webp",
+        "baseY": 0.55
+      }
+    },
+    "carousel": {
+      "image": "lower_carousel.webp",
+      "baseY": 0.597,
+      "arcRise": 0.098,
+      "cover": {
+        "image": "lower_carousel_cover.webp",
+        "baseY": 0.57,
+        "arcRise": 0.029
+      }
+    },
+    "blend": 40
+  },
+  "night": {
+    "unfolded": {
+      "poolX": 0.19,
+      "poolY": 0.67,
+      "poolR": 0.08
+    },
+    "full": {
+      "poolX": 0.145,
+      "poolY": 0.61,
+      "poolR": 0.1
+    }
+  },
+  "evening": {
+    "styles": [
+      "shelf",
+      "glass",
+      "carousel"
+    ],
+    "styleNames": {
+      "shelf": "Travertine Ledge",
+      "glass": "Arcade Niches",
+      "carousel": "Necklace Curve"
+    },
+    "durationMs": 9000,
+    "dusk": {
+      "unfolded": "dusk_unfolded.webp",
+      "full": "dusk_full.webp"
+    },
+    "lowerNight": {
+      "shelf": "night_lower_shelf.webp",
+      "glass": "night_lower_glass.webp",
+      "carousel": "night_lower_carousel.webp",
+      "shelf_cover": "night_lower_shelf_cover.webp",
+      "glass_cover": "night_lower_glass_cover.webp",
+      "carousel_cover": "night_lower_carousel_cover.webp",
+      "glass_tile": "night_glass_tile.webp"
+    },
+    "nightPalette": {
+      "accent": "#D9A951",
+      "accentBright": "#F3C76A",
+      "text": "#FBF4E4",
+      "textDim": "#CBBEA4",
+      "background": "#0B0E16",
+      "glow": "#FFD58A",
+      "shadow": "#000000",
+      "panelText": "#F4ECDD",
+      "panelTextDim": "#B8AC98",
+      "panelAccent": "#E2C27C"
+    },
+    "lowerDusk": {
+      "shelf": "dusk_lower_shelf.webp",
+      "glass": "dusk_lower_glass.webp",
+      "carousel": "dusk_lower_carousel.webp",
+      "shelf_cover": "dusk_lower_shelf_cover.webp",
+      "glass_cover": "dusk_lower_glass_cover.webp",
+      "carousel_cover": "dusk_lower_carousel_cover.webp",
+      "glass_tile": "dusk_glass_tile.webp"
+    }
+  }
+}
