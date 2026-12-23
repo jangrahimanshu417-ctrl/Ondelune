@@ -34,8 +34,8 @@ fun OndeluneYearRow(state: AppState) {
     SettingRow(RowIcon.REPLAY, "Hall of Records", "A framed disc for every album you keep coming back to: gold at 50 plays, platinum at 100, diamond at 250") {
         GoldButton("Open", filled = true) { openHall(state) }
     }
-    // v2.2.0: The Monday Selection.
-    SettingRow(RowIcon.SHELF, "The Monday Selection", "Every Monday at 6 am, seven albums you have not heard in six months or more, laid in a case") {
+    // v2.2.0: The Monday Selection; v2.7.0: The Rediscovery Case, refilled as you play.
+    SettingRow(RowIcon.SHELF, "The Rediscovery Case", "Seven albums you have not heard in six months or more. Play one and a new forgotten album takes its place") {
         GoldButton("Open", filled = true) { openMonday(state) }
     }
 }

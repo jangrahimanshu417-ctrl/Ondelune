@@ -1,6 +1,13 @@
 package com.ondelune.player.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -139,87 +146,118 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         else -> "Latest: " + describe(latest)
     }
 
-    SettingGroup("Backup & restore", first = true) {
-        SettingRow(RowIcon.BACKUP, "Your backups", status + (if (autoFailed && !paused) ". The last automatic backup could not be saved" else "")) {
-            GoldButton("All", enabled = !list.isNullOrEmpty()) { showAll = true }
+    // v2.7.0: three plain cards instead of eleven rows: where you stand (Back up now / Restore), automatic backup,
+    // and everything else folded under "More options". "Replace latest" is gone: Back up now keeps the newest 5.
+    var more by remember { mutableStateOf(false) }
+    // The daily schedule follows the switch (also for older settings and after a restore brings back its own).
+    LaunchedEffect(auto, refresh) {
+        val want = if (Prefs.autoBackup) 24 else 0
+        if (Prefs.backupEveryHours != want) {
+            Prefs.backupEveryHours = want
+            every = want
+            runCatching { AutoBackup.schedule(context) }
         }
-        if (paused) {
-            SettingRow(
-                RowIcon.RESTORE,
-                "Automatic backups are paused",
-                "Your saved playlists could not be read when Ondelune started, so your last good backup is kept as it is. " +
-                    "Restore it, or start fresh with what is here now",
-            ) {
+    }
+    SettingGroup("Backup & restore", first = true) {
+        BackupCard {
+            Text(
+                if (list == null) "Looking for backups…" else if (latest == null) "No backup yet" else "Backed up",
+                color = skinText(), fontFamily = LocalSkin.current.display, fontSize = 22.sp,
+            )
+            Text(
+                if (latest != null) "Latest: " + describe(latest) else "Make your first backup to keep your playlists, favourites and listening history safe",
+                color = skinTextDim(), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
+            )
+            if (autoFailed && !paused) {
+                Text("The last automatic backup could not be saved", color = skinAccent(), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (paused) {
+                Text(
+                    "Automatic backups are paused: your saved playlists could not be read when Ondelune started, so your last good backup is kept as it is. Restore it, or start fresh with what is here now.",
+                    color = skinAccent(), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+                )
+                Spacer(Modifier.height(8.dp))
                 GoldButton("Start fresh") {
                     Store.startFresh()
                     paused = false
                     runCatching { AutoBackup.changed(context) }
                 }
             }
-        }
-        SettingRow(
-            RowIcon.BACKUP,
-            "Backup folder",
-            if (direct) {
-                "Saving to ${BackupFiles.DIRECT_LABEL}"
-            } else {
-                "Saving to ${BackupFiles.label(context)} for now. Allow Ondelune to save in Internal storage/Backups/Ondelune: " +
-                    "turn on \"All files access\" for it, then come back"
-            },
-        ) {
-            if (!direct) GoldButton("Allow") { BackupFiles.askDirect(context) }
-        }
-        SettingRow(RowIcon.BACKUP, "Create new backup", "Keeps a new copy; the newest ${BackupFiles.KEEP} are kept") {
-            GoldButton("Create", enabled = !busy) { save(BackupFiles.SaveMode.NEW) }
-        }
-        SettingRow(RowIcon.BACKUP, "Replace latest backup", "Saves over the newest one, once the new one has been checked") {
-            GoldButton("Replace", enabled = !busy) { save(BackupFiles.SaveMode.REPLACE_LATEST) }
-        }
-        SettingRow(RowIcon.BACKUP, "Create a locked copy", "A new backup that opens only with the password you choose. Automatic backups stay unlocked") {
-            GoldButton("Lock", enabled = !busy) { makeLocked = true }
-        }
-        SettingRow(RowIcon.RESTORE, "Restore latest backup", latest?.let { describe(it) } ?: "No backup found yet") {
-            GoldButton("Restore", enabled = latest != null && !busy) { confirm = latest }
-        }
-        SettingRow(RowIcon.SYNC, "Automatic backup", "Saves by itself about 2 minutes after you change playlists, favourites or EQ") {
-            MetalToggle(auto) {
-                auto = it
-                Prefs.autoBackup = it
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GoldButton("Back up now", Modifier.weight(1f), filled = true, enabled = !busy) { save(BackupFiles.SaveMode.NEW) }
+                GoldButton("Restore", Modifier.weight(1f), enabled = !busy) { showAll = true }
             }
         }
-        SettingStack(RowIcon.CLOCK, "Also save on a schedule", "Even when nothing changed, so your listening history is kept too") {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                for ((h, label) in SCHEDULES) {
-                    Chip(label, every == h) {
-                        every = h
-                        Prefs.backupEveryHours = h
-                        runCatching { AutoBackup.schedule(context) }
+        Spacer(Modifier.height(12.dp))
+        BackupCard {
+            SettingRow(RowIcon.SYNC, "Back up automatically", "After every change, and once a day so your listening history is kept too") {
+                MetalToggle(auto) {
+                    auto = it
+                    Prefs.autoBackup = it
+                    // The schedule is part of the switch now: daily while on, off while off.
+                    val h = if (it) 24 else 0
+                    every = h
+                    Prefs.backupEveryHours = h
+                    runCatching { AutoBackup.schedule(context) }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        BackupCard {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .tap { more = !more }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("More options", color = skinText(), fontFamily = LocalSkin.current.display, fontSize = 18.sp)
+                    Text("Backup folder, password copy, save, share or open a file", color = skinTextDim(), fontSize = 12.sp)
+                }
+                Text(if (more) "–" else "+", color = skinAccent(), fontSize = 22.sp)
+            }
+            if (more) {
+                Spacer(Modifier.height(6.dp))
+                SettingRow(
+                    RowIcon.FOLDER,
+                    "Backup folder",
+                    if (direct) {
+                        "Saving to ${BackupFiles.DIRECT_LABEL}"
+                    } else {
+                        "Saving to ${BackupFiles.label(context)} for now. Allow Ondelune to save in Internal storage/Backups/Ondelune: " +
+                            "turn on \"All files access\" for it, then come back"
+                    },
+                ) {
+                    if (!direct) GoldButton("Allow") { BackupFiles.askDirect(context) }
+                }
+                SettingRow(RowIcon.BACKUP, "Password-locked copy", "A new backup that opens only with a password you choose") {
+                    GoldButton("Lock", enabled = !busy) { makeLocked = true }
+                }
+                SettingRow(
+                    RowIcon.EXPORT,
+                    "Save a copy elsewhere",
+                    "Choose any folder with the file picker" +
+                        if (workProfile) ". Ondelune is installed in your work profile, so its backups stay in work storage" else "",
+                ) {
+                    GoldButton("Save") { onExport() }
+                }
+                SettingRow(RowIcon.EXPORT, "Share latest backup", "Send it to your cloud drive, email or another app") {
+                    GoldButton("Share", enabled = latest != null) {
+                        val e = latest ?: return@GoldButton
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { runCatching { BackupList.share(context, e) }.getOrDefault(false) }
+                            if (!ok) state.toast("That backup could not be shared")
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
                 }
-            }
-        }
-        SettingRow(
-            RowIcon.EXPORT,
-            "Save a copy elsewhere",
-            "Choose any folder with the file picker" +
-                if (workProfile) ". Ondelune is installed in your work profile, so its backups stay in work storage" else "",
-        ) {
-            GoldButton("Export") { onExport() }
-        }
-        SettingRow(RowIcon.EXPORT, "Share latest backup", "Send a copy to another app, e.g. your cloud drive or email") {
-            GoldButton("Share", enabled = latest != null) {
-                val e = latest ?: return@GoldButton
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) { runCatching { BackupList.share(context, e) }.getOrDefault(false) }
-                    if (!ok) state.toast("That backup could not be shared")
+                SettingRow(RowIcon.IMPORT, "Open a backup file", "Restore a backup saved anywhere on the phone") {
+                    GoldButton("Open") {
+                        val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
+                        if (!opened) state.toast("The file picker could not open")
+                    }
                 }
-            }
-        }
-        SettingRow(RowIcon.IMPORT, "Import a file", "Restore a backup from anywhere on the phone") {
-            GoldButton("Import") {
-                val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
-                if (!opened) state.toast("The file picker could not open")
             }
         }
     }
@@ -228,9 +266,18 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         AlertDialog(
             onDismissRequest = { showAll = false },
             confirmButton = { TextButton(onClick = { showAll = false }) { Text("Close") } },
-            title = { Text("All backups") },
+            // v2.7.0: a backup saved elsewhere opens from here too.
+            dismissButton = {
+                TextButton(onClick = {
+                    showAll = false
+                    val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
+                    if (!opened) state.toast("The file picker could not open")
+                }) { Text("Open a file") }
+            },
+            title = { Text("Choose a backup to restore") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (list.isEmpty()) Text("No backups found yet. Open a backup file instead, or tap Back up now first.")
                     for (e in list.take(40)) {
                         val isLatest = e === latest
                         Column(
@@ -354,6 +401,31 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         )
     }
 }
+
+/** v2.7.0: one rounded, softly outlined card of the Backup & restore group. */
+@Composable
+private fun BackupCard(content: @Composable ColumnScope.() -> Unit) {
+    val skin = LocalSkin.current
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(skin.accent.copy(alpha = 0.06f))
+            .border(1.dp, skin.accent.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun skinText() = LocalSkin.current.text
+
+@Composable
+private fun skinTextDim() = LocalSkin.current.textDim
+
+@Composable
+private fun skinAccent() = LocalSkin.current.accent
 
 private val SCHEDULES = listOf(0 to "Off", 6 to "Every 6 hours", 24 to "Daily", 168 to "Weekly")
 

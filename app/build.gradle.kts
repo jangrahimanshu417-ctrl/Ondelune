@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 59 // v2.6.0 (backups: smart restore, auto backup, Backup & restore screen; folder chooser; room updates; sleep fade; breeze; Signature rooms)
-        versionName = "2.6.0" // v2.6.0
+        versionCode = 60 // v2.7.0 (The Rediscovery Case: refills as you play, neat case, lift-out record view; simpler Backup & restore cards)
+        versionName = "2.7.0" // v2.7.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")
