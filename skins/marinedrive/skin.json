@@ -4,12 +4,12 @@
   "hideViews": [
     "close"
   ],
-  "version": 6,
+  "version": 7,
   "tagline": "Marble, brass and the sea breeze of Marine Drive",
   "signature": true,
   "palette": {
-    "accent": "#A67C2E",
-    "accentBright": "#8A6420",
+    "accent": "#A87A2A",
+    "accentBright": "#EBC874",
     "text": "#2B2118",
     "textDim": "#6E5E4B",
     "background": "#F4EEE3",
@@ -159,17 +159,17 @@
     },
     "jewel": {
       "x": 0.4204,
-      "y": 0.7095,
+      "y": 0.7115,
       "r": 0.0033
     },
     "etch": {
       "x": 0.362,
       "x2": 0.4128,
-      "y": 0.7095,
+      "y": 0.7115,
       "h": 0.0078,
       "baked": true,
       "px": 0.4204,
-      "py": 0.7095,
+      "py": 0.7115,
       "pr": 0.003
     }
   },
@@ -280,17 +280,17 @@
       },
       "jewel": {
         "x": 0.341,
-        "y": 0.7521,
+        "y": 0.7507,
         "r": 0.0068
       },
       "etch": {
         "x": 0.209,
         "x2": 0.3252,
-        "y": 0.7521,
+        "y": 0.7507,
         "h": 0.0076,
         "baked": true,
         "px": 0.341,
-        "py": 0.7521,
+        "py": 0.7507,
         "pr": 0.0062
       }
     },
@@ -412,7 +412,7 @@
       "layout": "shelf",
       "baseY": 0.6607,
       "tile": "glass_tile.webp",
-      "tileAspect": 1.2382,
+      "tileAspect": 1.1757,
       "tileFill": 0.58,
       "tileStand": 1.0,
       "cover": {
