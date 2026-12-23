@@ -263,7 +263,7 @@
         "night_lower_glass_cover.webp",
         "night_lower_shelf_cover.webp"
       ],
-      "sizeBytes": 9297828
+      "sizeBytes": 9298193
     },
     {
       "id": "taj",
@@ -319,7 +319,7 @@
         "night_lower_gallery_cover.webp",
         "night_lower_shelf_cover.webp"
       ],
-      "sizeBytes": 13013433
+      "sizeBytes": 13013798
     },
     {
       "id": "marinedrive",
@@ -363,7 +363,7 @@
         "wall_phone.webp",
         "wall_unfolded.webp"
       ],
-      "sizeBytes": 6000783,
+      "sizeBytes": 6001148,
       "signature": true,
       "swatch": [
         "#F4EEE3",
