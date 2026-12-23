@@ -97,8 +97,9 @@ object HallUi {
     var open by mutableStateOf(false)
 }
 
+/** v2.8.0 C1: Settings stays open underneath, so Back returns to the Settings page it came from. */
+@Suppress("UNUSED_PARAMETER")
 fun openHall(state: AppState) {
-    state.ui.rearOpen = false
     HallUi.open = true
 }
 
@@ -366,6 +367,8 @@ fun HallOverlay(state: AppState) {
     Box(
         Modifier
             .fillMaxSize()
+            // v2.8.0 C1: Settings stays open underneath, so the overlay takes every touch (nothing reaches the rows below).
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .graphicsLayer { alpha = fade.value }
             .background(Color(0xFF120D09)),
     ) {

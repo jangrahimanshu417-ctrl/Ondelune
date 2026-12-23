@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -71,6 +74,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -99,11 +104,13 @@ import kotlin.math.roundToInt
  * lived on the rear panel and in the output panel is re-housed in the sections (see RearPanel.kt).
  */
 
-/** The five settings sections, in carousel order. */
+/** The settings sections, in carousel order. v2.8.0 C2: seven, with Touch & Feel and Listening. */
 enum class SettingsSection(val title: String) {
     SOUND("Sound"),
     ROOM("Room"),
+    TOUCH("Touch & Feel"),
     LIBRARY("Library"),
+    LISTENING("Listening"),
     LYRICS("Lyrics"),
     CARE("Care"),
 }
@@ -290,7 +297,12 @@ private fun rememberSummaries(state: AppState, prefsVersion: Int): List<String> 
         val lists = Store.playlists().size
         val library = "${"%,d".format(songs)} song${if (songs == 1) "" else "s"} · $lists playlist${if (lists == 1) "" else "s"}"
         val lyrics = (if (Prefs.lyricsOnline) "Online on Wi-Fi" else "Offline") + " · Embedded first"
-        listOf(sound, room, library, lyrics, "Backup · About")
+        // v2.8.0 C2: one summary per section, in SettingsSection order.
+        val level = listOf(0.1f to "Hush", 0.25f to "Soft", 0.4f to "Clear", 0.6f to "Present")
+            .minByOrNull { abs(it.first - Prefs.soundVolume) }?.second ?: "Soft"
+        val touch = (if (Prefs.haptics) "Haptics on" else "Haptics off") + " · " + (if (Prefs.sounds) "Sounds $level" else "Sounds off")
+        val listening = "The Year · Hall of Records · The Case"
+        listOf(sound, room, touch, library, listening, lyrics, "Backup · About")
     }
 }
 
@@ -468,7 +480,9 @@ private fun CardFace(section: SettingsSection, summary: String, look: SettingsLo
             Spacer(Modifier.weight(0.9f))
             CardIcon(section, look, Modifier.size(cardW * 0.4f))
             Spacer(Modifier.weight(0.45f))
-            Text(section.title, color = look.ink, fontFamily = skin.display, fontSize = titleSize, maxLines = 1)
+            // v2.8.0 C2: longer titles ("Touch & Feel") shrink to fit the card on one line instead of wrapping away.
+            val fit = if (section.title.length > 9) 9f / section.title.length else 1f
+            Text(section.title, color = look.ink, fontFamily = skin.display, fontSize = titleSize * fit, maxLines = 1, softWrap = false)
             Spacer(Modifier.height(6.dp))
             Ornament(look, Modifier.width(cardW * 0.5f).height(10.dp))
             Spacer(Modifier.height(10.dp))
@@ -606,6 +620,40 @@ private fun cardEngraving(section: SettingsSection, s: Float): Engraving = when 
         }
         Engraving(fill, null, 0f, cuts, max(1f, s * 0.007f))
     }
+    SettingsSection.TOUCH -> {
+        // v2.8.0 C2: a knob seen from above: its rim, a pointer, a knurled ring and the scale's ticks.
+        val c = Offset(s / 2f, s / 2f)
+        val lines = Path().apply {
+            addOval(Rect(c, s * 0.27f))
+            for (k in 0..6) {
+                val a = (135.0 + k * 45.0) * kotlin.math.PI / 180.0
+                val cx = kotlin.math.cos(a).toFloat()
+                val sy = kotlin.math.sin(a).toFloat()
+                moveTo(c.x + cx * s * 0.36f, c.y + sy * s * 0.36f)
+                lineTo(c.x + cx * s * 0.44f, c.y + sy * s * 0.44f)
+            }
+        }
+        val fill = Path().apply {
+            addRoundRect(RoundRect(s * 0.485f, s * 0.27f, s * 0.515f, s * 0.45f, CornerRadius(s * 0.015f)))
+        }
+        val cuts = Path().apply { addOval(Rect(c, s * 0.21f)) }
+        Engraving(fill, lines, max(1f, s * 0.04f), cuts, max(1f, s * 0.008f))
+    }
+    SettingsSection.LISTENING -> {
+        // v2.8.0 C2: headphones: the band, its two stems and the ear cups.
+        val lines = Path().apply {
+            addArc(Rect(s * 0.2f, s * 0.2f, s * 0.8f, s * 0.8f), 180f, 180f)
+            moveTo(s * 0.2f, s * 0.5f)
+            lineTo(s * 0.2f, s * 0.6f)
+            moveTo(s * 0.8f, s * 0.5f)
+            lineTo(s * 0.8f, s * 0.6f)
+        }
+        val fill = Path().apply {
+            addRoundRect(RoundRect(s * 0.13f, s * 0.56f, s * 0.29f, s * 0.84f, CornerRadius(s * 0.06f)))
+            addRoundRect(RoundRect(s * 0.71f, s * 0.56f, s * 0.87f, s * 0.84f, CornerRadius(s * 0.06f)))
+        }
+        Engraving(fill, lines, max(1f, s * 0.045f), null, 0f)
+    }
     SettingsSection.LYRICS -> {
         // A quill: the vane, its shaft and a flourish of ink.
         val fill = Path().apply {
@@ -694,6 +742,7 @@ enum class RowIcon {
     THEME, VIEW, SHELF, LAMP, WARMTH, CLOCK, TILT, HAPTIC, LEVEL, TITLE, SCREEN,
     FOLDER, ADD, SYNC, LENGTH, RESCAN, PLAYLIST, IMPORT, EXPORT, SMART, FIND, MOOD,
     LYRICS, FILE, ART, CACHE, BACKUP, RESTORE, INFO, REPLAY, RESET,
+    AWARD, // v2.8.0 C5: the Hall of Records (a framed disc)
 }
 
 private fun rowIconPath(icon: RowIcon, s: Float): Path {
@@ -941,6 +990,12 @@ private fun rowIconPath(icon: RowIcon, s: Float): Path {
             circle(0.5f, 0.5f, 0.38f)
             m(0.42f, 0.34f); l(0.66f, 0.5f); l(0.42f, 0.66f); p.close()
         }
+        RowIcon.AWARD -> {
+            // v2.8.0 C5: a framed disc, as on the Hall of Records wall.
+            box(0.14f, 0.14f, 0.86f, 0.86f)
+            circle(0.5f, 0.5f, 0.27f)
+            circle(0.5f, 0.5f, 0.09f)
+        }
     }
     return p
 }
@@ -1186,18 +1241,35 @@ private fun PageHeader(section: SettingsSection, look: SettingsLook, onBack: () 
             Spacer(Modifier.weight(1f))
             GlyphIcon(Glyph.CLOSE, look.inkDim, 15.dp) { onClose() }
         }
-        Text(section.title, color = look.ink, fontFamily = skin.display, fontSize = 40.sp, maxLines = 1)
+        // v2.8.0 C4: a long title ("Touch & Feel") shrinks to stay on one line on the cover screen instead of wrapping away.
+        val fit = if (section.title.length > 9) 9f / section.title.length else 1f
+        Text(section.title, color = look.ink, fontFamily = skin.display, fontSize = 40.sp * fit, maxLines = 1, softWrap = false)
         Hairline(look.gold.copy(alpha = 0.8f), Modifier.padding(horizontal = 40.dp, vertical = 4.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                if (prev != null) {
-                    SmallCaps("‹ " + prev.title, look.inkDim, Modifier.tap { onSwipe(-1) }.padding(vertical = 6.dp), size = 9.sp)
+        // v2.8.0 C4: larger Prev/Next (48 dp tall targets) and an index of every section between them.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).tap { if (prev != null) onSwipe(-1) }, contentAlignment = Alignment.CenterStart) {
+                if (prev != null) SmallCaps("‹ " + prev.title, look.inkDim, Modifier.padding(start = 8.dp), size = if (prev.title.length > 9) 9.sp else 10.sp, spacing = 1.2.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                for (e in entries) {
+                    val here = e == section
+                    Box(
+                        Modifier
+                            .size(width = 10.dp, height = 40.dp)
+                            .tap { if (!here) onSwipe(e.ordinal - section.ordinal) }
+                            .semantics { contentDescription = e.title },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(if (here) 7.dp else 5.dp)
+                                .background(if (here) look.goldBright else look.inkDim.copy(alpha = 0.45f), CircleShape),
+                        )
+                    }
                 }
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (next != null) {
-                    SmallCaps(next.title + " ›", look.inkDim, Modifier.tap { onSwipe(1) }.padding(vertical = 6.dp), size = 9.sp)
-                }
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).tap { if (next != null) onSwipe(1) }, contentAlignment = Alignment.CenterEnd) {
+                if (next != null) SmallCaps(next.title + " ›", look.inkDim, Modifier.padding(end = 8.dp), size = if (next.title.length > 9) 9.sp else 10.sp, spacing = 1.2.sp)
             }
         }
         Spacer(Modifier.height(4.dp))

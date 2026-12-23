@@ -156,8 +156,9 @@ fun TiltSensor(motion: DeckMotion, enabled: Boolean) {
 @Composable
 fun TrackRoomCover(motion: DeckMotion, state: AppState) {
     val ui = state.ui
-    val hidden = ui.rearOpen || ui.crateOpen || ui.searchOpen || ui.eqScreen != null || ui.mixtape != null ||
-        ui.smartEdit != null || ui.galleryOpen || ui.wallOpen || CertificateUi.open || (RecapUi.open && !RecapUi.wantsTilt) // v0.9 B; v1.0.0 print tilt
+    // v2.8.0 C1: Settings now stays open under the Year, so the Year's own tilt wish is checked first.
+    val hidden = if (RecapUi.open) !RecapUi.wantsTilt else ui.rearOpen || ui.crateOpen || ui.searchOpen || ui.eqScreen != null ||
+        ui.mixtape != null || ui.smartEdit != null || ui.galleryOpen || ui.wallOpen || CertificateUi.open // v0.9 B; v1.0.0 print tilt
     SideEffect { if (motion.roomHidden != hidden) motion.roomHidden = hidden }
 }
 

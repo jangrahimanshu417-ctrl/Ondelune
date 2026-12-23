@@ -1027,7 +1027,7 @@ private class PrintLabel(d: RecapData, c: PlateConfig, f: PlateFonts, val r: Flo
         val head = ArrayList<LLine>()
         val tail = ArrayList<LLine>()
         head += LLine(L_TITLE, pressTitle(d), null)
-        head += LLine(L_PRESSED, "Pressed for " + d.name.ifBlank { "Ansh" }, null)
+        head += LLine(L_PRESSED, "Pressed for " + d.name.ifBlank { "you" }, null)
         val n = d.songs.size
         if (n > 0) {
             val word = if (n < COUNT_WORDS.size) COUNT_WORDS[n] else n.toString()
@@ -2078,7 +2078,7 @@ private fun fillSlot(t: String, d: RecapData?): String {
     s = s.replace("{listener}", listenerLine(d.peakHour))
     s = s.replace("{mood}", hourMood(d.peakHour))
     s = s.replace("{peak}", hourPhrase(d.peakHour))
-    s = s.replace("{name}", d.name.ifBlank { "Ansh" })
+    s = s.replace("{name}", d.name.ifBlank { "you" }) // v2.8.0: no default personal name
     s = s.replace("{ofWhat}", d.period.ofWhat.uppercase(Locale.getDefault()))
     s = s.replace("{title}", pressTitle(d))
     s = s.replace("{newRecords}", plural(d.discoveryCount, "new record"))

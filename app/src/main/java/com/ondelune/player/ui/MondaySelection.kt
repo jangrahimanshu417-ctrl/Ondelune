@@ -61,6 +61,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -102,8 +107,9 @@ object MondayUi {
     var open by mutableStateOf(false)
 }
 
+/** v2.8.0 C1: whatever opened the case (Settings or the crate) stays open underneath, so Back returns to it. */
+@Suppress("UNUSED_PARAMETER")
 fun openMonday(state: AppState) {
-    state.ui.rearOpen = false
     MondayUi.open = true
 }
 
@@ -258,6 +264,8 @@ fun MondayOverlay(state: AppState) {
     Box(
         Modifier
             .fillMaxSize()
+            // v2.8.0 C1: Settings stays open underneath, so the overlay takes every touch (nothing reaches the rows below).
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .graphicsLayer { alpha = fade.value }
             .background(Color(0xFF07090F)),
     ) {
@@ -663,20 +671,28 @@ fun MondayCrescent(state: AppState) {
         if (lib != null && !open) runCatching { MondaySelection.load(lib) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         value = !open && MondaySelection.isNew()
     }
-    if (!fresh || state.library?.isEmpty != false) return
+    // v2.8.0 C3: always in the crate (a quiet door to the case); bright with a glow only when new albums wait.
+    if (state.library?.isEmpty != false) return
     Box(
         Modifier
             .size(40.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (fresh) "The Rediscovery Case, new albums waiting" else "The Rediscovery Case"
+                role = Role.Button
+                onClick(label = "Open") {
+                    openMonday(state)
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures {
                     view.haptic(HapticFeedbackConstants.CONTEXT_CLICK)
-                    state.ui.crateOpen = false
-                    openMonday(state)
+                    openMonday(state) // v2.8.0 C1: the crate stays open underneath
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(18.dp)) {
+        Canvas(Modifier.size(18.dp).graphicsLayer { alpha = if (fresh) 1f else 0.42f }) {
             val r = size.minDimension / 2f
             val disc = Path().apply { addOval(androidx.compose.ui.geometry.Rect(center.x - r, center.y - r, center.x + r, center.y + r)) }
             val bite = Path().apply {
@@ -685,7 +701,7 @@ fun MondayCrescent(state: AppState) {
                 addOval(androidx.compose.ui.geometry.Rect(bc.x - br, bc.y - br, bc.x + br, bc.y + br))
             }
             val moon = Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, disc, bite)
-            drawCircle(Brush.radialGradient(listOf(Color(0x55E2C68A), Color.Transparent), center, r * 1.9f), r * 1.9f, center)
+            if (fresh) drawCircle(Brush.radialGradient(listOf(Color(0x55E2C68A), Color.Transparent), center, r * 1.9f), r * 1.9f, center)
             drawPath(moon, Brush.linearGradient(listOf(Color(0xFFF3DDA0), Color(0xFFC9A257), Color(0xFF8A6A2E)), Offset.Zero, Offset(size.width, size.height)))
         }
     }

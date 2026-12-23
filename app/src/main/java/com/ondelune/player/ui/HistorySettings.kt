@@ -24,14 +24,14 @@ import kotlinx.coroutines.launch
  * calls each with one line.
  */
 
-/** Settings › Library: opens The Ondelune Year. */
+/** Settings › Listening (v2.8.0, was Library): the Year, the Hall of Records and the Rediscovery Case. */
 @Composable
 fun OndeluneYearRow(state: AppState) {
     SettingRow(RowIcon.MOOD, "The Ondelune Year", "Your listening, pressed into a few quiet scenes. Any time of the year") {
         GoldButton("Open", filled = true) { openRecap(state) }
     }
     // v2.2.0: the Hall of Records, next to the Year.
-    SettingRow(RowIcon.REPLAY, "Hall of Records", "A framed disc for every album you keep coming back to: gold at 50 plays, platinum at 100, diamond at 250") {
+    SettingRow(RowIcon.AWARD, "Hall of Records", "A framed disc for every album you keep coming back to: gold at 50 plays, platinum at 100, diamond at 250") {
         GoldButton("Open", filled = true) { openHall(state) }
     }
     // v2.2.0: The Monday Selection; v2.7.0: The Rediscovery Case, refilled as you play.
@@ -49,7 +49,7 @@ fun NowSlipRow(prefsVersion: Int) {
     }
 }
 
-/** Settings › Care: the name on the Year's label, the Year itself, and clearing the history (with a confirm). */
+/** Settings › Listening (v2.8.0, was Care): the name on the Year's label and clearing the history (with a confirm). */
 @Composable
 fun ListeningHistoryCare(state: AppState) {
     val scope = rememberCoroutineScope()
@@ -62,26 +62,23 @@ fun ListeningHistoryCare(state: AppState) {
             DisposableEffect(Unit) {
                 onDispose {
                     val v = latest[0].trim()
-                    if (v.isNotEmpty() && v != Prefs.listenerName) Prefs.listenerName = v
+                    if (v != Prefs.listenerName) Prefs.listenerName = v // v2.8.0: a cleared name stays cleared
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FieldText(
                     value = text,
                     onValueChange = { text = it.take(40) },
-                    placeholder = "Ansh",
+                    placeholder = "Your name", // v2.8.0: was a sample name
                     modifier = Modifier.weight(1f),
                     fontSize = 18.sp,
                     onDone = {
                         val v = text.trim()
-                        if (v.isNotEmpty()) Prefs.listenerName = v
+                        Prefs.listenerName = v
                     },
                 )
                 Spacer(Modifier.width(10.dp))
             }
-        }
-        SettingRow(RowIcon.MOOD, "The Ondelune Year", "Your listening on this phone, recapped") {
-            GoldButton("Open") { openRecap(state) }
         }
         SettingRow(RowIcon.CACHE, "Clear listening history", "Forgets every recorded play on this phone. The Year starts again; play counts and favourites stay") {
             GoldButton("Clear") {

@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 60 // v2.7.0 (The Rediscovery Case: refills as you play, neat case, lift-out record view; simpler Backup & restore cards)
-        versionName = "2.7.0" // v2.7.0
+        versionCode = 61 // v2.8.0 (Back returns to Settings, Touch & Feel + Listening sections, crate crescent, page index, Keep/Undo in Look, no default name)
+        versionName = "2.8.0" // v2.8.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")

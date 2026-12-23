@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -361,6 +362,45 @@ fun LookOverlay(
                 Chip("Next-track slip", nowSlip) {
                     view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                     Prefs.nowSlip = !nowSlip
+                }
+            }
+        }
+        if (ui.lookAsk) LookKeepCard(ui) // v2.8.0 C6
+    }
+}
+
+/** v2.8.0 C6: shown when Back is pressed in Look mode after something changed. Tap outside (or Back) to keep looking. */
+@Composable
+private fun LookKeepCard(ui: UiState) {
+    val skin = LocalSkin.current
+    val view = LocalView.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .pointerInput(Unit) { detectTapGestures { ui.lookAsk = false } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 32.dp)
+                .background(Color(0xF0141009), RoundedCornerShape(18.dp))
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(horizontal = 26.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Keep this look?", color = skin.text, fontFamily = skin.display, fontSize = 24.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("Or go back to how it was before", color = skin.textDim, fontFamily = skin.body, fontSize = 13.sp)
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GoldButton("Undo") {
+                    view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                    ui.revertLook()
+                }
+                GoldButton("Keep", filled = true) {
+                    view.haptic(HapticFeedbackConstants.CONFIRM)
+                    ui.keepLook()
                 }
             }
         }

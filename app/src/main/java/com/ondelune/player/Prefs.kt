@@ -403,9 +403,9 @@ object Prefs {
 
     // ---------- v0.9 B: The Ondelune Year and the next-track slip ----------
 
-    /** The name pressed on the Ondelune Year's label ("Pressed for Ansh · 2026"); edited in Settings › Care. */
+    /** The name pressed on the Ondelune Year's label ("Pressed for <name> · 2026"); edited in Settings › Listening. v2.8.0: no default name (blank = "you"). */
     var listenerName: String
-        get() = (sp.getString("listener_name", "Ansh") ?: "Ansh").trim().ifEmpty { "Ansh" }
+        get() = (sp.getString("listener_name", "") ?: "").trim()
         set(value) = putString("listener_name", value.trim().take(40))
 
     /** The small paper note on the table naming the next track ("Next · …"). */

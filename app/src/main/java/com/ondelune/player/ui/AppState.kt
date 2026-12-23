@@ -185,6 +185,17 @@ class UiState {
     var lookOpen by mutableStateOf(false)
     var lookSnapshot: LookSnapshot? = null
 
+    /** v2.8.0 C6: Back in Look mode asks "Keep this look?" (Keep / Undo) instead of throwing the pick away. */
+    var lookAsk by mutableStateOf(false)
+
+    /** True when something was changed since Look mode opened. */
+    fun lookChanged(): Boolean {
+        val s = lookSnapshot ?: return false
+        val p = com.ondelune.player.Prefs
+        return p.skinId != s.skinId || p.lowerStyle != s.lowerStyle || p.portraitHero != s.portraitHero ||
+            (s.browseStyle.isNotEmpty() && p.browseStyle != s.browseStyle)
+    }
+
     /** Playlist files read by an import, waiting for Keep or Discard. */
     var importResults by mutableStateOf<List<com.ondelune.player.playlistio.ImportCandidate>?>(null)
 
@@ -277,12 +288,14 @@ class UiState {
 
     /** Keeps whatever is showing now. */
     fun keepLook() {
+        lookAsk = false
         lookSnapshot = null
         lookOpen = false
     }
 
     /** Leaves Look mode and restores what was active before it opened. */
     fun revertLook() {
+        lookAsk = false
         val snap = lookSnapshot
         if (snap != null) {
             val p = com.ondelune.player.Prefs
@@ -299,7 +312,8 @@ class UiState {
     fun back(): Boolean {
         when {
             deleteTrack != null -> deleteTrack = null
-            lookOpen -> revertLook()
+            lookOpen && lookAsk -> lookAsk = false // v2.8.0 C6: Back again closes the question, Look stays open
+            lookOpen -> if (lookChanged()) lookAsk = true else revertLook()
             importResults != null -> importResults = null
             samsungCard -> {
                 samsungCard = false

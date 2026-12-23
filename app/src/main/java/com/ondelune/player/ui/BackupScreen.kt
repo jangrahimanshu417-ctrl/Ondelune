@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -265,14 +264,14 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
     if (showAll && list != null) {
         AlertDialog(
             onDismissRequest = { showAll = false },
-            confirmButton = { TextButton(onClick = { showAll = false }) { Text("Close") } },
+            confirmButton = { GoldButton("Close") { showAll = false } },
             // v2.7.0: a backup saved elsewhere opens from here too.
             dismissButton = {
-                TextButton(onClick = {
+                GoldButton("Open a file") {
                     showAll = false
                     val opened = launchPicker { pkg -> importer.launch(pkg to arrayOf("application/json", "application/octet-stream", "*/*")) }
                     if (!opened) state.toast("The file picker could not open")
-                }) { Text("Open a file") }
+                }
             },
             title = { Text("Choose a backup to restore") },
             text = {
@@ -319,12 +318,12 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirm = null },
             confirmButton = {
-                TextButton(onClick = {
+                GoldButton("Restore", filled = true) {
                     confirm = null
                     restore(c, null)
-                }) { Text("Restore") }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            dismissButton = { GoldButton("Cancel") { confirm = null } },
             title = { Text("Restore this backup?") },
             text = {
                 Text(
@@ -342,15 +341,15 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         AlertDialog(
             onDismissRequest = { makeLocked = false },
             confirmButton = {
-                TextButton(enabled = good && !busy, onClick = {
+                GoldButton("Save", filled = true, enabled = good && !busy) {
                     val chars = p1.toCharArray()
                     p1 = ""
                     p2 = ""
                     makeLocked = false
                     save(BackupFiles.SaveMode.NEW, chars)
-                }) { Text("Save") }
+                }
             },
-            dismissButton = { TextButton(onClick = { makeLocked = false }) { Text("Cancel") } },
+            dismissButton = { GoldButton("Cancel") { makeLocked = false } },
             title = { Text("Choose a password") },
             text = {
                 Column {
@@ -378,13 +377,13 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         AlertDialog(
             onDismissRequest = { locked = null },
             confirmButton = {
-                TextButton(enabled = pw.isNotEmpty() && !busy, onClick = {
+                GoldButton("Open", filled = true, enabled = pw.isNotEmpty() && !busy) {
                     val chars = pw.toCharArray()
                     pw = ""
                     restore(l, chars)
-                }) { Text("Open") }
+                }
             },
-            dismissButton = { TextButton(onClick = { locked = null }) { Text("Cancel") } },
+            dismissButton = { GoldButton("Cancel") { locked = null } },
             title = { Text("This backup has a password") },
             text = {
                 Column {
@@ -499,7 +498,7 @@ internal fun FirstRunRestore(state: AppState) {
     AlertDialog(
         onDismissRequest = { offer = null },
         confirmButton = {
-            TextButton(onClick = {
+            GoldButton("Restore", filled = true) {
                 offer = null
                 scope.launch {
                     val out = restoreEntry(context, state, e, null)
@@ -507,9 +506,9 @@ internal fun FirstRunRestore(state: AppState) {
                         state.toast("That backup has a password: restore it from Settings, Care, Backup & restore")
                     }
                 }
-            }) { Text("Restore") }
+            }
         },
-        dismissButton = { TextButton(onClick = { offer = null }) { Text("Not now") } },
+        dismissButton = { GoldButton("Not now") { offer = null } },
         title = { Text("Restore your latest backup?") },
         text = {
             Text(

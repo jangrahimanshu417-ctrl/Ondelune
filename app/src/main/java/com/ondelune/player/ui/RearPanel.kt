@@ -61,7 +61,9 @@ fun SettingsSectionContent(section: SettingsSection, state: AppState, prefsVersi
     when (section) {
         SettingsSection.SOUND -> SoundSection(state, prefsVersion)
         SettingsSection.ROOM -> RoomSection(state, prefsVersion)
+        SettingsSection.TOUCH -> TouchSection(prefsVersion) // v2.8.0 C2
         SettingsSection.LIBRARY -> LibrarySection(state, prefsVersion)
+        SettingsSection.LISTENING -> ListeningSection(state) // v2.8.0 C2
         SettingsSection.LYRICS -> LyricsSection(state, prefsVersion)
         SettingsSection.CARE -> CareSection(state)
     }
@@ -186,12 +188,9 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
 @Composable
 private fun RoomSection(state: AppState, prefsVersion: Int) {
     val ui = state.ui
-    val view = LocalView.current
     val skin = LocalSkin.current
     val tilt = remember(prefsVersion) { Prefs.tilt }
     val dayLight = remember(prefsVersion) { Prefs.dayLight }
-    val haptics = remember(prefsVersion) { Prefs.haptics }
-    val sounds = remember(prefsVersion) { Prefs.sounds }
     val keepOn = remember(prefsVersion) { Prefs.keepScreenOn }
 
     SettingGroup("The room", first = true) {
@@ -258,39 +257,18 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
             }
         }
     }
-    SettingGroup("Touch and sound") {
+    // v2.8.0 C2: Haptics and the mechanical sounds moved to Touch & Feel, the Nightstand to Listening.
+    SettingGroup("Motion and screen") {
         SettingRow(RowIcon.TILT, "Tilt effects", "Light moves across the record and the metal as you tilt") { MetalToggle(tilt) { Prefs.tilt = it } }
         // v2.0: the rooms' gentle movements; drawing only, the sound is never touched.
         SettingRow(RowIcon.TILT, "Room movement", "City lights, water, fog and flames move gently. Never affects the sound") {
             val amb = remember(prefsVersion) { Prefs.ambientMotion }
             MetalToggle(amb) { Prefs.ambientMotion = it }
         }
-        // v2.2.0: the Nightstand, a full-screen turning record that stays over the lock screen.
-        SettingRow(RowIcon.VIEW, "Nightstand", "A turning record and a quiet clock. Lock the phone from it and it stays on the lock screen") {
-            GoldButton("Open") {
-                ui.rearOpen = false
-                ui.nightstandOpen = true
-            }
-        }
         // v2.2.0: the album as a record on the lock screen (from the next song or queue).
         SettingRow(RowIcon.VIEW, "Lock-screen record", "The lock screen, Now Bar and notification show the album as a record, its cover the label (Android Auto keeps the cover). From the next song") {
             val lr = remember(prefsVersion) { Prefs.lockRecord }
             MetalToggle(lr) { Prefs.lockRecord = it }
-        }
-        SettingRow(RowIcon.HAPTIC, "Haptics", "Soft ticks and detents · strength follows the phone's touch vibration setting") {
-            MetalToggle(haptics) {
-                Prefs.haptics = it
-                if (it) view.haptic(HapticFeedbackConstants.CONFIRM)
-            }
-        }
-        SettingRow(RowIcon.SPEAKER, "Mechanical sounds", "Never while Ondelune Direct is active") { MetalToggle(sounds) { Prefs.sounds = it } }
-        SettingRow(RowIcon.LEVEL, "Sound level", "How loud the mechanical sounds are") {
-            val opts = listOf(0.1f, 0.25f, 0.4f, 0.6f)
-            val cur = remember(prefsVersion) { Prefs.soundVolume }
-            RotaryDial(listOf("Hush", "Soft", "Clear", "Present"), opts.indexOfFirst { kotlin.math.abs(it - cur) < 0.02f }.let { if (it < 0) 1 else it }) {
-                Prefs.soundVolume = opts[it]
-                SoundFx.play(SoundFx.Kind.CLICK)
-            }
         }
         SettingStack(RowIcon.TITLE, "Title size", "The minimal views") {
             val opts = listOf(0.85f, 1f, 1.2f)
@@ -301,6 +279,51 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
         }
         SettingRow(RowIcon.SCREEN, "Keep screen on", "While music is playing") { MetalToggle(keepOn) { Prefs.keepScreenOn = it } }
     }
+}
+
+// ---------------------------------------------------------------- Touch & Feel (v2.8.0 C2)
+
+@Composable
+private fun TouchSection(prefsVersion: Int) {
+    val view = LocalView.current
+    val haptics = remember(prefsVersion) { Prefs.haptics }
+    val sounds = remember(prefsVersion) { Prefs.sounds }
+    SettingGroup("In your hand", first = true) {
+        SettingRow(RowIcon.HAPTIC, "Haptics", "Soft ticks and detents · strength follows the phone's touch vibration setting") {
+            MetalToggle(haptics) {
+                Prefs.haptics = it
+                if (it) view.haptic(HapticFeedbackConstants.CONFIRM)
+            }
+        }
+    }
+    SettingGroup("Mechanical sounds") {
+        SettingRow(RowIcon.SPEAKER, "Mechanical sounds", "The clicks of the arm, the lamp and the dials. Never while Ondelune Direct is active") { MetalToggle(sounds) { Prefs.sounds = it } }
+        SettingRow(RowIcon.LEVEL, "Sound level", "How loud the mechanical sounds are") {
+            val opts = listOf(0.1f, 0.25f, 0.4f, 0.6f)
+            val cur = remember(prefsVersion) { Prefs.soundVolume }
+            RotaryDial(listOf("Hush", "Soft", "Clear", "Present"), opts.indexOfFirst { kotlin.math.abs(it - cur) < 0.02f }.let { if (it < 0) 1 else it }) {
+                Prefs.soundVolume = opts[it]
+                SoundFx.play(SoundFx.Kind.CLICK)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Listening (v2.8.0 C2)
+
+@Composable
+private fun ListeningSection(state: AppState) {
+    val ui = state.ui
+    SettingGroup("Your listening", first = true) { OndeluneYearRow(state) } // the Year, the Hall of Records, the Rediscovery Case
+    SettingGroup("By the bed") {
+        // v2.2.0: the Nightstand, a full-screen turning record that stays over the lock screen.
+        SettingRow(RowIcon.VIEW, "Nightstand", "A turning record and a quiet clock. Lock the phone from it and it stays on the lock screen") {
+            GoldButton("Open") {
+                ui.nightstandOpen = true // v2.8.0 C1: Settings stays open underneath, so Back returns here
+            }
+        }
+    }
+    ListeningHistoryCare(state) // your name on the Year's label and clearing the history (moved from Care)
 }
 
 // ---------------------------------------------------------------- Library
@@ -461,7 +484,6 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
             color = skin.textDim, fontSize = 11.sp, fontFamily = skin.body, modifier = Modifier.padding(start = 38.dp, top = 2.dp),
         )
     }
-    SettingGroup("Your listening") { OndeluneYearRow(state) } // v0.9 B: The Ondelune Year
     LibraryAuditGroup(state) // v0.9.5 T11: library audit + "Not a true master"
 }
 
@@ -545,7 +567,6 @@ private fun CareSection(state: AppState) {
             if (!opened) saveToDownloads()
         },
     )
-    ListeningHistoryCare(state) // v0.9 B: your name, the Year, clear the listening history
     CrashLogCare(state) // v0.9.5 T5: local-only crash log (view, copy, clear)
     SettingGroup("Once more") {
         SettingRow(RowIcon.REPLAY, "Replay intro", "The pressing room and the gesture hints, once more") {

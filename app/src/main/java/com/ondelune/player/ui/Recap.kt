@@ -78,6 +78,8 @@ fun RecapOverlay(state: AppState) {
     Box(
         Modifier
             .fillMaxSize()
+            // v2.8.0 C1: Settings stays open underneath, so the overlay takes every touch (nothing reaches the rows below).
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .graphicsLayer { alpha = fade.value }
             .semantics { contentDescription = "The Ondelune Year" },
     ) {
@@ -188,8 +190,8 @@ private fun RecapUnpacking() {
     }
 }
 
-/** Opens The Ondelune Year (the settings card is closed first, so Back returns to the room). */
+/** Opens The Ondelune Year. v2.8.0 C1: Settings stays open underneath, so Back returns to the Settings page it came from. */
+@Suppress("UNUSED_PARAMETER")
 fun openRecap(state: AppState) {
-    state.ui.rearOpen = false
     RecapUi.open = true
 }
