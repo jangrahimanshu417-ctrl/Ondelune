@@ -448,6 +448,11 @@ data class ConsoleSpec(
     /** Dial feel: a soft thud and a springy bounce at either end; the dial's click volume relative to the room's sounds. */
     val endBounce: Boolean = true,
     val soundVolume: Float = 1f,
+    /** v2.10.0 D3: the dial from the room's art: a still face (its light stays where the lamp is) and a knurled ring that turns. */
+    val knobFaceArt: String? = null,
+    val knobRingArt: String? = null,
+    /** The engraved pointer and crescent (transparent around them), turning with the dial; null: engraved in code. */
+    val knobMarksArt: String? = null,
 )
 
 /**
@@ -703,6 +708,9 @@ data class SkinSpec(
                 microTickDeg = f(o, "microTickDeg", 6f).coerceIn(2f, 30f),
                 endBounce = o.optBoolean("endBounce", true),
                 soundVolume = f(o, "soundVolume", 1f).coerceIn(0f, 2f),
+                knobFaceArt = art("knobFaceArt"),
+                knobRingArt = art("knobRingArt"),
+                knobMarksArt = art("knobMarksArt"),
             )
         }
 

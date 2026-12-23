@@ -52,6 +52,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
@@ -96,7 +99,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
     val consoleSkin = remember(skin, cs) {
         val p = skin.spec.palette
         SkinUi(
-            skin.spec.copy(palette = p.copy(text = cs.ink, textDim = cs.inkDim, accent = cs.metal, accentBright = cs.metalBright)),
+            skin.spec.copy(palette = p.copy(text = cs.ink, textDim = cs.inkDim, accent = cs.metalDeep, accentBright = cs.metal) /* v2.10.0 D1: headings in a gold that reads on the light glass */),
             skin.displayTf,
             skin.displayItalicTf,
             skin.bodyTf,
@@ -105,6 +108,10 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
     }
     val face = rememberSkinImage(skin.spec.id, cs.faceArt, 1440, 2560)
     val inlay = rememberSkinImage(skin.spec.id, cs.inlayArt, 256, 256)
+    // v2.10.0 D3: the dial as the concepts draw it, from the room's art: a still face (its light stays put) and a turning knurled ring.
+    val knobFace = rememberSkinImage(skin.spec.id, cs.knobFaceArt, 640, 640)
+    val knobRing = rememberSkinImage(skin.spec.id, cs.knobRingArt, 640, 640)
+    val knobMarks = rememberSkinImage(skin.spec.id, cs.knobMarksArt, 640, 640)
 
     fun choose(i: Int) {
         val k = i.coerceIn(0, sections.size - 1)
@@ -213,7 +220,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
         dialOnPress = { open() }
     }
 
-    CompositionLocalProvider(LocalSkin provides consoleSkin, LocalContentColor provides cs.ink) {
+    CompositionLocalProvider(LocalSkin provides consoleSkin, LocalContentColor provides cs.ink, LocalConsoleSpec provides cs) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -234,20 +241,20 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
                 if (wide) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         Column(Modifier.weight(0.36f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            ConsoleWindow(cs, inlay, Modifier.weight(1f).fillMaxWidth()) {
+                            ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth()) {
                                 TuningScale(cs, sel, rail = false, onPick = { choose(it) })
                             }
-                            DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 150.dp, onIndex = dialOnIndex, onPress = dialOnPress, onPushLeft = { pushBack() })
+                            DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 150.dp, onIndex = dialOnIndex, onPress = dialOnPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
                         }
                         Spacer(Modifier.width(18.dp))
-                        ConsoleWindow(cs, inlay, Modifier.weight(0.64f).fillMaxHeight(), lit = inside) {
+                        ConsoleWindow(cs, inlay, face, Modifier.weight(0.64f).fillMaxHeight(), lit = inside) {
                             Crossfade(targetState = section, animationSpec = tween(260), label = "consolePage") { s ->
                                 SectionPage(cs, s, rowsOf(s), state, prefsVersion, backPlaque = false, onBack = { pushBack() })
                             }
                         }
                     }
                 } else {
-                    ConsoleWindow(cs, inlay, Modifier.weight(1f).fillMaxWidth()) {
+                    ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth()) {
                         val scaleW by animateDpAsState(if (inside) 22.dp else fullW * 0.31f, spring(dampingRatio = 0.85f, stiffness = 300f), label = "scaleW")
                         Row(Modifier.fillMaxSize()) {
                             Box(Modifier.width(scaleW).fillMaxHeight()) {
@@ -265,7 +272,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
                             }
                         }
                     }
-                    DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 118.dp, onIndex = dialOnIndex, onPress = dialOnPress, onPushLeft = { pushBack() })
+                    DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 118.dp, onIndex = dialOnIndex, onPress = dialOnPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
                 }
             }
         }
@@ -303,6 +310,9 @@ private fun DialArea(
     onIndex: (Int) -> Unit,
     onPress: () -> Unit,
     onPushLeft: () -> Unit,
+    knobFace: ImageBitmap? = null,
+    knobRing: ImageBitmap? = null,
+    knobMarks: ImageBitmap? = null,
 ) {
     // A grabbed choice shows the option the dial is on; holding the dial sets it.
     if (caption != null) {
@@ -331,6 +341,9 @@ private fun DialArea(
                 label = label,
                 onPress = onPress,
                 onPushLeft = onPushLeft,
+                faceArt = knobFace,
+                ringArt = knobRing,
+                marksArt = knobMarks,
             )
         }
         Box(Modifier.weight(1f).height(1.dp).background(cs.metal.copy(alpha = 0.55f)))
@@ -339,9 +352,10 @@ private fun DialArea(
 
 /** A bezel of the console's metal around frosted glass; an inlay band (the room's art, tiled) when it has one. */
 @Composable
-private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, modifier: Modifier, lit: Boolean = false, content: @Composable () -> Unit) {
+private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitmap?, modifier: Modifier, lit: Boolean = false, content: @Composable () -> Unit) {
     val glow by animateFloatAsState(if (lit) 1f else 0f, tween(320), label = "windowLit")
     val band = if (inlay != null && inlay.isAlive()) inlay else null
+    val art = if (face != null && face.isAlive()) face else null
     val inset = if (band != null) 17.dp else 10.dp
     Box(
         modifier.drawWithCache {
@@ -374,7 +388,26 @@ private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, modifier: Modifi
                     )
                 }
                 val r2 = CornerRadius((rad.x - inner).coerceAtLeast(2f), (rad.y - inner).coerceAtLeast(2f))
-                drawRoundRect(cs.face, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
+                // v2.10.0 D2: the room's face shows through the frosted glass, as in the concepts.
+                if (art != null) {
+                    val iw = size.width - inner * 2
+                    val ih = size.height - inner * 2
+                    val clip = Path().apply { addRoundRect(RoundRect(inner, inner, inner + iw, inner + ih, r2)) }
+                    clipPath(clip) {
+                        val sc = maxOf(iw / art.width, ih / art.height)
+                        val sw = (iw / sc).roundToInt().coerceIn(1, art.width)
+                        val sh = (ih / sc).roundToInt().coerceIn(1, art.height)
+                        drawImage(
+                            art,
+                            srcOffset = IntOffset((art.width - sw) / 2, (art.height - sh) / 2),
+                            srcSize = IntSize(sw, sh),
+                            dstOffset = IntOffset(inner.roundToInt(), inner.roundToInt()),
+                            dstSize = IntSize(iw.roundToInt(), ih.roundToInt()),
+                        )
+                    }
+                } else {
+                    drawRoundRect(cs.face, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
+                }
                 drawRoundRect(cs.glass, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
                 drawRoundRect(
                     Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), inner, inner + size.height * 0.25f),

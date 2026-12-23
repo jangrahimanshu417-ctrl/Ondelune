@@ -350,6 +350,12 @@ fun GoldButton(
     val view = LocalView.current
     val shape = RoundedCornerShape(50)
     RegisterPress(enabled, onClick) // v2.9.0 C12: the console's dial can press it
+    // v2.10.0 D1: inside the Signature console, the console's own gold button.
+    val cs = LocalConsoleSpec.current
+    if (cs != null) {
+        ConsoleButton(cs, text, modifier, filled, enabled, onClick)
+        return
+    }
     Box(
         modifier
             .clip(shape)
@@ -378,6 +384,11 @@ fun GoldButton(
 /** A chip used for filters and choices. */
 @Composable
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val cs = LocalConsoleSpec.current // v2.10.0 D1
+    if (cs != null) {
+        ConsoleChip(cs, text, selected, modifier, onClick)
+        return
+    }
     val skin = LocalSkin.current
     val shape = RoundedCornerShape(50)
     Box(
@@ -400,6 +411,11 @@ fun MetalToggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Bool
     val view = LocalView.current
     val angle by animateFloatAsState(if (checked) 32f else -32f, tween(220), label = "toggle") // v0.6.2: lever leans RIGHT when on
     RegisterToggle(checked, onChange) // v2.9.0 C12: the console's dial can flip it
+    val cs = LocalConsoleSpec.current // v2.10.0 D1: the console's gold switch
+    if (cs != null) {
+        ConsoleSwitch(cs, checked, modifier, onChange)
+        return
+    }
     Canvas(
         modifier
             .size(width = 44.dp, height = 44.dp)
@@ -441,6 +457,11 @@ fun RotaryDial(
     val target = -135f + 270f * selected.coerceIn(0, n - 1) / (n - 1)
     val angle by animateFloatAsState(target, tween(240), label = "dial")
     RegisterChoice(options, selected, onSelect) // v2.9.0 C12: the console's dial can turn through it
+    val cs = LocalConsoleSpec.current // v2.10.0 D1: the console's gold selector
+    if (cs != null) {
+        ConsoleSelector(cs, options, selected, modifier, size, onSelect)
+        return
+    }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(
             Modifier

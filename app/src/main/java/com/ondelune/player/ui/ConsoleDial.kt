@@ -20,6 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -62,6 +66,9 @@ import kotlin.math.sin
 
 private const val HOLD_MS = 320L
 
+/** v2.10.0 D3: the art knob's face radius as a share of the whole knob (the ring is the rest). */
+private const val KNOB_FACE = 0.8f
+
 @Composable
 internal fun ConsoleDial(
     spec: ConsoleSpec,
@@ -72,8 +79,15 @@ internal fun ConsoleDial(
     label: String = "Dial",
     onPress: () -> Unit = {},
     onPushLeft: () -> Unit = {},
+    faceArt: ImageBitmap? = null,
+    ringArt: ImageBitmap? = null,
+    marksArt: ImageBitmap? = null,
 ) {
     val context = LocalContext.current
+    // v2.10.0 D3: the room's knob art when it has it (a still face and a turning ring); else the drawn knob.
+    val faceImg = faceArt?.takeIf { it.isAlive() }
+    val ringImg = ringArt?.takeIf { it.isAlive() }
+    val marksImg = marksArt?.takeIf { it.isAlive() }
     val scope = rememberCoroutineScope()
     val reduce = rememberReduceMotion()
     val deg = spec.detentDeg
@@ -308,6 +322,33 @@ internal fun ConsoleDial(
                 r * 1.12f,
                 c + drop,
             )
+            if (faceImg != null && ringImg != null) {
+                // The art knob: the ring turns with the dial, the face keeps its light; the marks are engraved on top.
+                val side = (r * 2f).roundToInt()
+                rotate(a, c) {
+                    drawImage(ringImg, dstOffset = IntOffset((c.x - r).roundToInt(), (c.y - r).roundToInt()), dstSize = IntSize(side, side))
+                }
+                val fr = r * KNOB_FACE
+                val fs = (fr * 2f).roundToInt()
+                drawImage(faceImg, dstOffset = IntOffset((c.x - fr).roundToInt(), (c.y - fr).roundToInt()), dstSize = IntSize(fs, fs))
+                if (marksImg != null) {
+                    rotate(a, c) {
+                        drawImage(marksImg, dstOffset = IntOffset((c.x - fr).roundToInt(), (c.y - fr).roundToInt()), dstSize = IntSize(fs, fs))
+                    }
+                } else rotate(a, c) {
+                    val pw = (r * 0.032f).coerceAtLeast(1.5f)
+                    drawLine(spec.metalDeep.copy(alpha = 0.85f), Offset(c.x, c.y - fr * 0.94f), Offset(c.x, c.y - fr * 0.55f), pw, cap = StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.45f), Offset(c.x + pw * 0.6f, c.y - fr * 0.94f), Offset(c.x + pw * 0.6f, c.y - fr * 0.55f), pw * 0.4f, cap = StrokeCap.Round)
+                    val mr = fr * 0.16f
+                    val disc = Path().apply { addOval(Rect(c, mr)) }
+                    val bite = Path().apply { addOval(Rect(c + Offset(mr * 0.42f, -mr * 0.22f), mr * 0.86f)) }
+                    val moon = Path.combine(PathOperation.Difference, disc, bite)
+                    translate(0.8f, 1.2f) { drawPath(moon, Color.White.copy(alpha = 0.35f)) }
+                    drawPath(moon, spec.metalDeep.copy(alpha = 0.8f))
+                }
+                if (p > 0f) drawCircle(Color.Black.copy(alpha = 0.12f * p), fr, c)
+                return@Canvas
+            }
             // The knurled ring: the metal's fixed light, then its ridges, which turn.
             drawCircle(
                 Brush.sweepGradient(
