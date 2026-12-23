@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 27,
+  "version": 28,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -614,6 +614,8 @@
     "tickStrength": 0.5,
     "microTickDeg": 6,
     "endBounce": true,
-    "soundVolume": 1.0
+    "soundVolume": 1.0,
+    "faceArt": "console_face.webp",
+    "inlayArt": "console_inlay.webp"
   }
 }

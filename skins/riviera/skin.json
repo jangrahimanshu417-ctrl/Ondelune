@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 19,
+  "version": 20,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -659,6 +659,7 @@
     "tickStrength": 0.5,
     "microTickDeg": 6,
     "endBounce": true,
-    "soundVolume": 1.0
+    "soundVolume": 1.0,
+    "faceArt": "console_face.webp"
   }
 }

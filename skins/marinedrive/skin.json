@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 8,
+  "version": 9,
   "tagline": "Marble, brass and the sea breeze of Marine Drive",
   "signature": true,
   "palette": {
@@ -543,6 +543,8 @@
     "tickStrength": 0.5,
     "microTickDeg": 6,
     "endBounce": true,
-    "soundVolume": 1.0
+    "soundVolume": 1.0,
+    "faceArt": "console_face.webp",
+    "inlayArt": "console_inlay.webp"
   }
 }
