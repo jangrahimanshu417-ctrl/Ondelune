@@ -732,7 +732,7 @@ fun LowerPanel(
                 .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),
             contentAlignment = if (geo.inlineTransport) Alignment.CenterEnd else Alignment.Center,
         ) {
-            TransportRow(spec.buttons, state.now.isPlaying, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = tDp)
+            TransportRow(spec.buttons, state.now.isPlaying, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = tDp, night = { state.motion.night })
         }
     }
 }

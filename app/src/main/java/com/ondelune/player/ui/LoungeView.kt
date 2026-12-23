@@ -241,7 +241,7 @@ internal fun LoungePortrait(
                 TransportRow(
                     spec.buttons, state.now.isPlaying, big = false,
                     onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() },
-                    mainSize = 52.dp,
+                    mainSize = 52.dp, night = { state.motion.night },
                 )
             }
         }

@@ -153,7 +153,7 @@ fun LandscapeBar(
                 TransportRow(
                     spec.buttons, state.now.isPlaying, big = true,
                     onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() },
-                    mainSize = mainDp,
+                    mainSize = mainDp, night = { state.motion.night },
                 )
             }
         }

@@ -453,6 +453,12 @@ data class ConsoleSpec(
     val knobRingArt: String? = null,
     /** The engraved pointer and crescent (transparent around them), turning with the dial; null: engraved in code. */
     val knobMarksArt: String? = null,
+    /** v2.11.0 F1: the console's chosen-option gold (a satin champagne pill: top and lower colours) and its lettering. */
+    val pill: Color? = null,
+    val pillDeep: Color? = null,
+    val pillInk: Color? = null,
+    /** v2.11.0 F1: the console's typeface weight (variable fonts; 400 regular, about 500-560 medium, never bold). */
+    val fontWeight: Int = 400,
 )
 
 /**
@@ -514,6 +520,12 @@ data class SkinSpec(
     val wideTable: UnfoldedSpec? = null,
     /** v2.2.0: portrait views this room leaves out (Prefs.PORTRAIT_VIEWS ids, e.g. "close"); a saved one plays as "full". */
     val hideViews: Set<String> = emptySet(),
+    /**
+     * v2.11.0 F3: the room's own playback buttons as art plates ("prev", "play", "pause", "next" -> file in the room
+     * folder). The art keeps its colours; the room's light (day, dusk, night) is drawn over it, never a dimming.
+     * Empty: the [buttons] style drawn in code.
+     */
+    val transportArt: Map<String, String> = emptyMap(),
     /** v2.9.0 C8: the Signature console for Settings; null: the room offers Cards and List only. */
     val console: ConsoleSpec? = null,
 ) {
@@ -683,6 +695,12 @@ data class SkinSpec(
                     if (hv == null) emptySet() else (0 until hv.length()).map { hv.optString(it).lowercase() }.filter { it.isNotBlank() && it != "full" }.toSet()
                 }.getOrDefault(emptySet()),
                 console = runCatching { parseConsole(o.optJSONObject("console"), palette) }.getOrNull(),
+                transportArt = runCatching {
+                    val t = o.optJSONObject("transportArt")
+                    if (t == null) emptyMap() else listOf("prev", "play", "pause", "next").mapNotNull { k ->
+                        t.optString(k, "").trim().takeIf { it.isNotEmpty() && !it.contains("..") && !it.contains('/') }?.let { k to it }
+                    }.toMap()
+                }.getOrDefault(emptyMap()),
             )
         }
 
@@ -711,6 +729,10 @@ data class SkinSpec(
                 knobFaceArt = art("knobFaceArt"),
                 knobRingArt = art("knobRingArt"),
                 knobMarksArt = art("knobMarksArt"),
+                pill = optColor(o, "pill", null),
+                pillDeep = optColor(o, "pillDeep", null),
+                pillInk = optColor(o, "pillInk", null),
+                fontWeight = o.optInt("fontWeight", 400).coerceIn(300, 650),
             )
         }
 

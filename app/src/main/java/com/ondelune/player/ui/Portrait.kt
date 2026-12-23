@@ -941,7 +941,7 @@ private fun MinimalPortrait(
                 TransportRow(
                     spec.buttons, state.now.isPlaying, big = false,
                     onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() },
-                    mainSize = 64.dp,
+                    mainSize = 64.dp, night = { state.motion.night },
                 )
             }
             Spacer(Modifier.height(6.dp))

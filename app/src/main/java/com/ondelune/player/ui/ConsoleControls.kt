@@ -45,6 +45,11 @@ import kotlin.math.sin
 
 internal val LocalConsoleSpec = compositionLocalOf<ConsoleSpec?> { null }
 
+/** v2.11.0 F1: the chosen-option gold and its lettering (the room's pill colours, else its metal). */
+internal val ConsoleSpec.pillTop: Color get() = pill ?: metalBright
+internal val ConsoleSpec.pillLow: Color get() = pillDeep ?: metal
+internal val ConsoleSpec.pillText: Color get() = pillInk ?: ink
+
 /** The console's button: a gold pill (filled) or a gold outline on the glass; dark ink either way. */
 @Composable
 internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
@@ -52,15 +57,15 @@ internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, fi
     val view = LocalView.current
     val shape = RoundedCornerShape(50)
     val fill = if (filled) {
-        Brush.verticalGradient(listOf(cs.metalBright, cs.metal, cs.metal.copy(alpha = 1f).darken(0.12f)))
+        Brush.verticalGradient(listOf(cs.pillTop, cs.pillLow))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.25f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.36f)))
     }
     Box(
         modifier
             .clip(shape)
             .background(fill)
-            .border(if (filled) 0.8.dp else 1.dp, cs.metalDeep.copy(alpha = if (enabled) 0.55f else 0.2f), shape)
+            .border(0.8.dp, (if (filled) cs.metalDeep else cs.pillLow).copy(alpha = if (enabled) 0.7f else 0.25f), shape)
             .drawBehind {
                 // A fine light line along the top edge, as on polished metal.
                 drawRoundRect(
@@ -81,7 +86,7 @@ internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, fi
     ) {
         Text(
             text,
-            color = if (enabled) cs.ink else cs.inkDim.copy(alpha = 0.5f),
+            color = if (!enabled) cs.inkDim.copy(alpha = 0.5f) else if (filled) cs.pillText else cs.ink,
             fontFamily = skin.body,
             fontSize = 13.sp,
             letterSpacing = 1.2.sp,
@@ -99,16 +104,27 @@ internal fun ConsoleChip(cs: ConsoleSpec, text: String, selected: Boolean, modif
         modifier
             .clip(shape)
             .background(
-                if (selected) Brush.verticalGradient(listOf(cs.metalBright, cs.metal))
-                else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.18f))),
+                if (selected) Brush.verticalGradient(listOf(cs.pillTop, cs.pillLow))
+                else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.32f))),
             )
-            .border(if (selected) 0.8.dp else 0.8.dp, cs.metalDeep.copy(alpha = if (selected) 0.6f else 0.38f), shape)
+            .border(0.8.dp, if (selected) cs.metalDeep.copy(alpha = 0.55f) else cs.pillLow.copy(alpha = 0.75f), shape)
+            .drawBehind {
+                // v2.11.0 F1: the fine highlight along the top of the chosen pill.
+                if (selected) {
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.55f),
+                        Offset(size.height * 0.35f, 1.dp.toPx()),
+                        Size(size.width - size.height * 0.7f, 0.8.dp.toPx()),
+                        CornerRadius(1f),
+                    )
+                }
+            }
             .tap(onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(
             text,
-            color = if (selected) cs.ink else cs.ink.copy(alpha = 0.78f),
+            color = if (selected) cs.pillText else cs.ink.copy(alpha = 0.85f),
             fontSize = 12.sp,
             letterSpacing = 1.3.sp,
             fontFamily = skin.body,
@@ -223,5 +239,3 @@ internal fun ConsoleSelector(cs: ConsoleSpec, options: List<String>, selected: I
     }
 }
 
-/** A little darker, for the lower edge of polished gold. */
-private fun Color.darken(f: Float): Color = Color(red * (1f - f), green * (1f - f), blue * (1f - f), alpha)

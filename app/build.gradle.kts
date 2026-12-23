@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 63 // v2.10.0 (Signature console as the concept: gold controls in ink, room surface through the glass, concept knob art)
-        versionName = "2.10.0" // v2.10.0
+        versionCode = 64 // v2.11.0 (console legibility + satin gold + gold band, room button art lit by the room, backup step in first-time setup)
+        versionName = "2.11.0" // v2.11.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")

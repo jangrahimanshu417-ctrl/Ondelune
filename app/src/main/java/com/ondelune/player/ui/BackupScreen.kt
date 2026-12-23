@@ -429,6 +429,9 @@ private fun skinAccent() = LocalSkin.current.accent
 private val SCHEDULES = listOf(0 to "Off", 6 to "Every 6 hours", 24 to "Daily", 168 to "Weekly")
 
 /** "Today, 14:05 · automatic · 4 playlists · 120 favourites". */
+/** v2.11.0 F4: shared with the setup step. */
+internal fun describeBackup(e: BackupList.Entry): String = describe(e)
+
 private fun describe(e: BackupList.Entry): String {
     val parts = ArrayList<String>()
     parts += BackupList.whenText(e.savedAt)

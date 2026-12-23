@@ -451,6 +451,9 @@ object Prefs {
             val key = keys.next()
             // v2.5.2: the backup folder belongs to this install (its permission); a restore never replaces it.
             if (key == "backup_tree") continue
+            // v2.11.0 F4: setup's own state stays with this install, so a restore during first-time setup keeps setup
+            // on screen (it then asks where the music lives on this phone).
+            if (key == "onboarding_done" || key == "onboard_step") continue
             val item = o.optJSONObject(key) ?: continue
             // v2.2.0 final3: a value whose type differs from the stored one would make every typed getter throw
             // ClassCastException (crash on each launch); skip it, and skip NaN/Infinity floats.

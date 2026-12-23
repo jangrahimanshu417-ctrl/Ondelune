@@ -1097,7 +1097,7 @@ private fun SettingLabel(label: String, hint: String?, modifier: Modifier) {
         if (hint != null) {
             Text(
                 hint,
-                color = skin.text.copy(alpha = 0.6f),
+                color = LocalConsoleSpec.current?.inkDim ?: skin.text.copy(alpha = 0.6f), // v2.11.0 F1: the console's own hint ink
                 fontFamily = skin.body,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,

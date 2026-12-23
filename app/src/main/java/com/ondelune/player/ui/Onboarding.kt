@@ -122,7 +122,7 @@ fun IntroOverlay(onDone: () -> Unit) {
     }
 }
 
-enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF, VIEW, FOLDERS } // 2.6.0 F1: FOLDERS (Ondelune's own chooser)
+enum class OnboardStep { PERMISSION, SOURCE, GALLERY, SHELF, VIEW, FOLDERS, BACKUP } // 2.6.0 F1: FOLDERS (Ondelune's own chooser); v2.11.0 F4: BACKUP
 
 /** Permission, music source, the skin gallery, the shelf and the portrait view, shown once. */
 @Composable
@@ -138,12 +138,14 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
     val context = LocalContext.current
     var step by remember {
         val saved = runCatching { OnboardStep.valueOf(Prefs.onboardStep) }.getOrNull()
-        mutableStateOf(saved ?: if (granted) OnboardStep.SOURCE else OnboardStep.PERMISSION)
+        mutableStateOf(saved ?: if (granted) OnboardStep.BACKUP else OnboardStep.PERMISSION) // v2.11.0 F4: the backup question comes first
     }
     // Remember the step, so changing the room (which reloads the theme) or leaving the app never sends
     // the listener back to the start of setup.
     LaunchedEffect(step) { Prefs.onboardStep = step.name }
-    LaunchedEffect(granted) { if (granted && step == OnboardStep.PERMISSION) step = OnboardStep.SOURCE }
+    LaunchedEffect(granted) { if (granted && step == OnboardStep.PERMISSION) step = OnboardStep.BACKUP }
+    // v2.11.0 F4: after a backup was restored in setup, the room, shelf and view it brought back are kept (setup ends after the music source).
+    val afterSource: () -> Unit = { if (consumeSetupRestored(context)) onFinish() else step = OnboardStep.GALLERY }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -152,7 +154,7 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
             Prefs.sourceMode = "folders"
             state.libraryVersion++
         }
-        step = OnboardStep.GALLERY
+        afterSource()
     }
     Box(
         Modifier
@@ -177,7 +179,7 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
                     "Ondelune plays the music stored on this phone, an SD card or a USB drive. Allow access, and it will gather your records into a crate. Nothing leaves your phone.",
                 ) {
                     GoldButton("Allow access", filled = true) { onAskPermission() }
-                    GoldButton("Not now") { step = OnboardStep.SOURCE }
+                    GoldButton("Not now") { step = OnboardStep.BACKUP }
                 }
                 OnboardStep.SOURCE -> StepCard(
                     "Where does your music live?",
@@ -186,7 +188,7 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
                     GoldButton("Whole phone", filled = true) {
                         Prefs.sourceMode = "all"
                         state.libraryVersion++
-                        step = OnboardStep.GALLERY
+                        afterSource()
                     }
                     GoldButton("Choose folders") { step = OnboardStep.FOLDERS } // 2.6.0 F1: in-app list, no system picker
                 }
@@ -194,13 +196,18 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
                     state,
                     onSystemPicker = { treePicker.launch(null) },
                     onBack = { step = OnboardStep.SOURCE },
-                    onDone = { step = OnboardStep.GALLERY },
+                    onDone = { afterSource() },
                 )
                 OnboardStep.GALLERY -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     GalleryContent(state, onboarding = true) { step = OnboardStep.SHELF }
                 }
                 OnboardStep.SHELF -> ShelfStep { step = OnboardStep.VIEW }
                 OnboardStep.VIEW -> ViewStep(onFinish)
+                OnboardStep.BACKUP -> SetupBackupStep(
+                    state,
+                    card = { title, body, buttons -> StepCard(title, body, buttons) },
+                    onDone = { step = OnboardStep.SOURCE },
+                )
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.ondelune.player.ui
 
+import android.graphics.Typeface
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -52,6 +53,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Path
@@ -72,6 +78,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.skin.ConsoleSpec
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.ondelune.player.skin.SkinStore
 import kotlin.math.roundToInt
 
 /*
@@ -96,13 +105,28 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
     val section = sections[sel]
     val inside = ui.settingsPage != null
     // The rows read the skin's colours: on the console's glass they take the console's ink and metal.
-    val consoleSkin = remember(skin, cs) {
+    // v2.11.0 F1: the room's typefaces at the console's weight (one step heavier than the hairline 400, never bold).
+    val context = LocalContext.current
+    val weighted by produceState<Triple<Typeface?, Typeface?, Typeface?>?>(null, skin.spec.id, cs.fontWeight) {
+        value = if (cs.fontWeight == 400) null else withContext(Dispatchers.IO) {
+            runCatching {
+                val f = skin.spec.fonts
+                Triple(
+                    SkinStore.font(context, f.display, cs.fontWeight),
+                    SkinStore.font(context, f.displayItalic, cs.fontWeight),
+                    SkinStore.font(context, f.body, cs.fontWeight),
+                )
+            }.getOrNull()
+        }
+    }
+    val consoleSkin = remember(skin, cs, weighted) {
         val p = skin.spec.palette
+        val w = weighted
         SkinUi(
             skin.spec.copy(palette = p.copy(text = cs.ink, textDim = cs.inkDim, accent = cs.metalDeep, accentBright = cs.metal) /* v2.10.0 D1: headings in a gold that reads on the light glass */),
-            skin.displayTf,
-            skin.displayItalicTf,
-            skin.bodyTf,
+            w?.first ?: skin.displayTf,
+            w?.second ?: skin.displayItalicTf,
+            w?.third ?: skin.bodyTf,
             skin.handTf,
         )
     }
@@ -444,7 +468,27 @@ private fun TuningScale(cs: ConsoleSpec, sel: Int, rail: Boolean, onPick: (Int) 
                 drawLine(tickC, Offset(x0, y), Offset(x0 + (if (major) 9.dp else 5.dp).toPx(), y), 1.dp.toPx())
             }
             val y = (at + 0.5f) * step
-            val len = if (rail) size.width - x0 else 26.dp.toPx()
+            // v2.11.0 F2: the chosen section sits in a satin champagne band across the window, gliding with the needle.
+            if (!rail) {
+                val bh = 32.dp.toPx().coerceAtMost(step * 0.8f)
+                val bl = 30.dp.toPx()
+                val br = size.width - 6.dp.toPx()
+                val top = y - bh / 2f
+                val rad = CornerRadius(bh / 2f)
+                drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(bl, top + 1.5.dp.toPx()), Size(br - bl, bh), rad)
+                drawRoundRect(Brush.verticalGradient(listOf(cs.pillTop, cs.pillLow), top, top + bh), Offset(bl, top), Size(br - bl, bh), rad)
+                drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(bl + bh * 0.4f, top + 1.dp.toPx()), Size(br - bl - bh * 0.8f, 0.8.dp.toPx()), CornerRadius(1f))
+                drawRoundRect(cs.metalDeep.copy(alpha = 0.55f), Offset(bl, top), Size(br - bl, bh), rad, style = Stroke(0.8.dp.toPx()))
+                // A small engraved crescent at the band's right end.
+                val mr = bh * 0.22f
+                val mc = Offset(br - bh * 0.55f, y)
+                val disc = Path().apply { addOval(Rect(mc, mr)) }
+                val bite = Path().apply { addOval(Rect(mc + Offset(mr * 0.42f, -mr * 0.22f), mr * 0.86f)) }
+                val moon = Path.combine(PathOperation.Difference, disc, bite)
+                translate(0.6f, 0.9f) { drawPath(moon, Color.White.copy(alpha = 0.45f)) }
+                drawPath(moon, cs.metalDeep.copy(alpha = 0.8f))
+            }
+            val len = if (rail) size.width - x0 else 18.dp.toPx()
             drawLine(cs.needle.copy(alpha = 0.35f), Offset(0f, y), Offset(x0 + len, y), 6.dp.toPx())
             drawLine(cs.needle, Offset(0f, y), Offset(x0 + len, y), 2.dp.toPx())
             drawCircle(cs.needle, 3.dp.toPx(), Offset(x0 + len, y))
@@ -455,10 +499,9 @@ private fun TuningScale(cs: ConsoleSpec, sel: Int, rail: Boolean, onPick: (Int) 
                     Box(Modifier.weight(1f).fillMaxWidth().tap { onPick(i) }, contentAlignment = Alignment.CenterStart) {
                         Text(
                             s.title.uppercase(),
-                            color = if (i == sel) cs.needle else cs.ink.copy(alpha = 0.78f),
+                            color = if (i == sel) cs.pillText else cs.inkDim, // v2.11.0 F2: dark ink on the gold band
                             fontFamily = skin.display,
-                            fontSize = if (s.title.length > 9) 10.sp else 12.sp,
-                            fontWeight = if (i == sel) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = if (i == sel) (if (s.title.length > 9) 12.sp else 14.sp) else (if (s.title.length > 9) 10.sp else 12.sp),
                             letterSpacing = 1.6.sp,
                             maxLines = 1,
                             softWrap = false,
