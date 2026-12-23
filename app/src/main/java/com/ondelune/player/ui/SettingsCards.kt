@@ -200,6 +200,12 @@ fun Modifier.settingsBackdrop(state: AppState): Modifier = composed {
 
 // ---------------------------------------------------------------- The screen
 
+/** v2.9.0 C8: the style Settings actually uses: the Console only in a room that has one (otherwise the Cards). */
+internal fun effectiveSettingsStyle(spec: com.ondelune.player.skin.SkinSpec): String {
+    val s = Prefs.settingsStyle
+    return if (s == "console" && spec.console == null) "cards" else s
+}
+
 /** The settings screen: shown while [UiState.rearOpen]; [UiState.settingsPage] picks a section (null = the carousel). */
 @Composable
 fun SettingsScreen(state: AppState, prefsVersion: Int) {
@@ -259,6 +265,15 @@ fun SettingsScreen(state: AppState, prefsVersion: Int) {
 
         MaterialBackdrop(look, Modifier.fillMaxSize())
 
+        // v2.9.0 C7: the List style shows every section on one scrolling page instead of the cards.
+        val spec = LocalSkin.current.spec
+        val style = remember(prefsVersion, spec.id) { effectiveSettingsStyle(spec) }
+        val console = spec.console
+        if (style == "console" && console != null) {
+            ConsoleSettings(state, prefsVersion, console) // v2.9.0 C11: the Signature console
+        } else if (style == "list") {
+            SettingsListPage(state, prefsVersion, look, pageW)
+        } else {
         val grow = remember { Animatable(0f) }
         SettingsCarousel(
             state = state,
@@ -271,6 +286,7 @@ fun SettingsScreen(state: AppState, prefsVersion: Int) {
             fade = { (1f - grow.value / 0.4f).coerceIn(0f, 1f) },
         )
         SettingsPageLayer(state, prefsVersion, look, grow, cardRect, pageRect, pageW)
+        }
     }
 }
 
@@ -699,7 +715,7 @@ private fun cardEngraving(section: SettingsSection, s: Float): Engraving = when 
 }
 
 @Composable
-private fun CardIcon(section: SettingsSection, look: SettingsLook, modifier: Modifier) {
+internal fun CardIcon(section: SettingsSection, look: SettingsLook, modifier: Modifier) {
     Spacer(
         modifier.drawWithCache {
             val s = size.minDimension
@@ -1046,8 +1062,8 @@ fun SettingGroup(title: String, first: Boolean = false, content: @Composable Col
 
 /** A row: an engraved icon, the label in the serif, a helper line in small Jost, and the control at the right. */
 @Composable
-fun SettingRow(icon: RowIcon, label: String, hint: String? = null, control: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+fun SettingRow(icon: RowIcon, label: String, hint: String? = null, control: @Composable () -> Unit) = ConsoleRowScope(label) { focusMod -> // v2.9.0 C12: the console's dial can rest here
+    Row(Modifier.fillMaxWidth().then(focusMod).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         // v2.2.0 polish: the icon sits beside the label's first line, not adrift in the middle of a long hint.
         // v2.2.0 final: icon+label share their own row, so a label-only row stays centred against the 44 dp toggle (Top alone dropped the icon 10 dp above its label).
         Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1061,8 +1077,8 @@ fun SettingRow(icon: RowIcon, label: String, hint: String? = null, control: @Com
 
 /** A row whose control is wide (pills, several buttons): the label above, the control below. */
 @Composable
-fun SettingStack(icon: RowIcon, label: String, hint: String? = null, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+fun SettingStack(icon: RowIcon, label: String, hint: String? = null, control: @Composable () -> Unit) = ConsoleRowScope(label) { focusMod -> // v2.9.0 C12
+    Column(Modifier.fillMaxWidth().then(focusMod).padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             EngravedRowIcon(icon, Modifier.align(Alignment.Top).size(24.dp)) // v2.2.0 polish: beside the label's first line, as in SettingRow
             Spacer(Modifier.width(14.dp))

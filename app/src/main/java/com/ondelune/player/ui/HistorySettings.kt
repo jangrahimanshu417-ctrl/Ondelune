@@ -56,13 +56,15 @@ fun ListeningHistoryCare(state: AppState) {
     SettingGroup("Listening history") {
         SettingStack(RowIcon.TITLE, "Your name", "Pressed on the label of The Ondelune Year") {
             var text by remember { mutableStateOf(Prefs.listenerName) }
+            // v2.9.0: only a copy that was edited saves on leaving (the console can show this row twice while it fades).
+            val initial = remember { Prefs.listenerName }
             // Saved when leaving the page or pressing Done, not on every letter (each save redraws the room).
             val latest = remember { arrayOf(text) }
             latest[0] = text
             DisposableEffect(Unit) {
                 onDispose {
                     val v = latest[0].trim()
-                    if (v != Prefs.listenerName) Prefs.listenerName = v // v2.8.0: a cleared name stays cleared
+                    if (v != initial.trim() && v != Prefs.listenerName) Prefs.listenerName = v // v2.8.0: a cleared name stays cleared
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

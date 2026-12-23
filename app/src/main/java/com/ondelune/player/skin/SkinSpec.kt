@@ -419,6 +419,38 @@ data class ArmSpec(val style: String = "gold", val shape: String = "straight", v
 data class SoundSpec(val set: String = "glass", val volume: Float = 0.25f)
 
 /**
+ * v2.9.0 C8: the Signature console, the Settings style "Console", dressed in the room's own materials. Only a
+ * room whose skin.json has a "console" block offers it. Every art file is optional: without [faceArt] the face is
+ * drawn in [face]; without [inlayArt] the window frames have no inlay. The dial-feel numbers let a room update
+ * tune the clicks without a new app.
+ */
+data class ConsoleSpec(
+    /** The console's surface colour (marble, lacquer, travertine), and an optional texture for it (room folder file). */
+    val face: Color,
+    val faceArt: String? = null,
+    /** An optional decorative strip drawn along the window frames (pietra dura, a strand of pearls). */
+    val inlayArt: String? = null,
+    /** The bezels, the knob and the toggles. */
+    val metal: Color,
+    val metalBright: Color,
+    val metalDeep: Color,
+    /** The frosted glass of the windows (alpha included), and the text on it. */
+    val glass: Color,
+    val ink: Color,
+    val inkDim: Color,
+    /** The glowing needle and the row glow. */
+    val needle: Color,
+    /** Dial feel: degrees per section, the firm click's strength (0-2), the light knurl ticks (0-1) and their spacing. */
+    val detentDeg: Float = 36f,
+    val detentStrength: Float = 1f,
+    val tickStrength: Float = 0.5f,
+    val microTickDeg: Float = 6f,
+    /** Dial feel: a soft thud and a springy bounce at either end; the dial's click volume relative to the room's sounds. */
+    val endBounce: Boolean = true,
+    val soundVolume: Float = 1f,
+)
+
+/**
  * A data-driven skin pack, parsed from skin.json (schema v2, tolerant of v1) with a sensible
  * default for every field. Unknown keys, including the retired "meters", are ignored.
  */
@@ -477,6 +509,8 @@ data class SkinSpec(
     val wideTable: UnfoldedSpec? = null,
     /** v2.2.0: portrait views this room leaves out (Prefs.PORTRAIT_VIEWS ids, e.g. "close"); a saved one plays as "full". */
     val hideViews: Set<String> = emptySet(),
+    /** v2.9.0 C8: the Signature console for Settings; null: the room offers Cards and List only. */
+    val console: ConsoleSpec? = null,
 ) {
     /** v1.0.10: the room as drawn in the given posture (the flex room replaces the unfolded one in tabletop). */
     fun forPosture(tabletop: Boolean): SkinSpec =
@@ -643,6 +677,32 @@ data class SkinSpec(
                     val hv = o.optJSONArray("hideViews")
                     if (hv == null) emptySet() else (0 until hv.length()).map { hv.optString(it).lowercase() }.filter { it.isNotBlank() && it != "full" }.toSet()
                 }.getOrDefault(emptySet()),
+                console = runCatching { parseConsole(o.optJSONObject("console"), palette) }.getOrNull(),
+            )
+        }
+
+        /** v2.9.0 C8: the console block; null when absent. Colours fall back to the room's palette. */
+        private fun parseConsole(o: JSONObject?, pal: Palette): ConsoleSpec? {
+            if (o == null) return null
+            fun art(key: String): String? = o.optString(key, "").trim().takeIf { it.isNotEmpty() && !it.contains("..") && !it.contains('/') }
+            val metal = color(o, "metal", pal.accent)
+            return ConsoleSpec(
+                face = color(o, "face", pal.background),
+                faceArt = art("faceArt"),
+                inlayArt = art("inlayArt"),
+                metal = metal,
+                metalBright = color(o, "metalBright", pal.glow),
+                metalDeep = color(o, "metalDeep", pal.shadow),
+                glass = color(o, "glass", pal.background.copy(alpha = 0.55f)),
+                ink = color(o, "ink", pal.text),
+                inkDim = color(o, "inkDim", pal.textDim),
+                needle = color(o, "needle", pal.glow),
+                detentDeg = f(o, "detentDeg", 36f).coerceIn(15f, 60f),
+                detentStrength = f(o, "detentStrength", 1f).coerceIn(0f, 2f),
+                tickStrength = f(o, "tickStrength", 0.5f).coerceIn(0f, 1f),
+                microTickDeg = f(o, "microTickDeg", 6f).coerceIn(2f, 30f),
+                endBounce = o.optBoolean("endBounce", true),
+                soundVolume = f(o, "soundVolume", 1f).coerceIn(0f, 2f),
             )
         }
 

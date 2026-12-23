@@ -51,12 +51,13 @@ object SoundFx {
         if (sig != 0) signatureId = p.load(context, sig, 1)
     }
 
-    fun play(kind: Kind, rate: Float = 1f) {
+    /** [gain] (v2.9.0 C9) scales this one sound, e.g. the console dial's clicks; 1 = the usual level. */
+    fun play(kind: Kind, rate: Float = 1f, gain: Float = 1f) {
         if (!Prefs.sounds) return
         if (directActive()) return
         val p = pool ?: return
         val id = ids["sfx_${set}_${kind.file}"] ?: ids["sfx_glass_${kind.file}"] ?: return
-        val v = (Prefs.soundVolume * (skinVolume / 0.25f)).coerceIn(0f, 1f)
+        val v = (Prefs.soundVolume * (skinVolume / 0.25f) * gain.coerceIn(0f, 2f)).coerceIn(0f, 1f)
         if (v <= 0f) return
         p.play(id, v, v, 1, 0, rate.coerceIn(0.5f, 2f))
     }

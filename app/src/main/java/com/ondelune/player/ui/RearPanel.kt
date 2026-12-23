@@ -78,6 +78,7 @@ private fun StatusWord(text: String, lit: Boolean = false) {
 
 @Composable
 private fun Pills(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    RegisterChoice(options, selected, onSelect) // v2.9.0 C12: the console's dial can turn through them
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, o -> Chip(o, i == selected) { onSelect(i) } }
     }
@@ -211,6 +212,18 @@ private fun RoomSection(state: AppState, prefsVersion: Int) {
             val cur = remember(prefsVersion, skin.spec) { effectivePortraitView(skin.spec, Prefs.portraitHero) }
             RotaryDial(viewChoices.map { Prefs.PORTRAIT_LABELS[it] }, viewChoices.indexOfFirst { Prefs.PORTRAIT_VIEWS[it] == cur }.coerceAtLeast(0)) {
                 viewChoices.getOrNull(it)?.let { i -> Prefs.portraitHero = Prefs.PORTRAIT_VIEWS[i] }
+            }
+        }
+        // v2.9.0 C7: how Settings itself is laid out.
+        // v2.9.0 C8: a Signature room with a console block also offers the Console.
+        val hasConsole = skin.spec.console != null
+        SettingStack(RowIcon.VIEW, "Settings style", if (hasConsole) "Cards to turn through, one list to scroll, or this room's console with its dial" else "Cards to turn through, or one list to scroll") {
+            val st = remember(prefsVersion) { effectiveSettingsStyle(skin.spec) }
+            val opts = if (hasConsole) listOf("cards", "list", "console") else listOf("cards", "list")
+            val labels = if (hasConsole) listOf("Cards", "List", "Console") else listOf("Cards", "List")
+            Pills(labels, opts.indexOf(st).coerceAtLeast(0)) {
+                if (opts[it] == "list") ui.settingsPage = null // the list has no open card page to go back to
+                Prefs.settingsStyle = opts[it]
             }
         }
         SettingRow(RowIcon.SHELF, "Shelf", "The lower panel, unfolded and on phones") {

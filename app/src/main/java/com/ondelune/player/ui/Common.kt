@@ -349,6 +349,7 @@ fun GoldButton(
     val skin = LocalSkin.current
     val view = LocalView.current
     val shape = RoundedCornerShape(50)
+    RegisterPress(enabled, onClick) // v2.9.0 C12: the console's dial can press it
     Box(
         modifier
             .clip(shape)
@@ -398,6 +399,7 @@ fun MetalToggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Bool
     val skin = LocalSkin.current
     val view = LocalView.current
     val angle by animateFloatAsState(if (checked) 32f else -32f, tween(220), label = "toggle") // v0.6.2: lever leans RIGHT when on
+    RegisterToggle(checked, onChange) // v2.9.0 C12: the console's dial can flip it
     Canvas(
         modifier
             .size(width = 44.dp, height = 44.dp)
@@ -438,6 +440,7 @@ fun RotaryDial(
     val n = options.size.coerceAtLeast(2)
     val target = -135f + 270f * selected.coerceIn(0, n - 1) / (n - 1)
     val angle by animateFloatAsState(target, tween(240), label = "dial")
+    RegisterChoice(options, selected, onSelect) // v2.9.0 C12: the console's dial can turn through it
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(
             Modifier

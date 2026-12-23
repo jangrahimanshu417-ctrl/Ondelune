@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 61 // v2.8.0 (Back returns to Settings, Touch & Feel + Listening sections, crate crescent, page index, Keep/Undo in Look, no default name)
-        versionName = "2.8.0" // v2.8.0
+        versionCode = 62 // v2.9.0 (Settings styles: Cards / List / Signature Console with the dial; room console blocks)
+        versionName = "2.9.0" // v2.9.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")

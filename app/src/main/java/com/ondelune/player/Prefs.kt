@@ -392,6 +392,12 @@ object Prefs {
 
     /** How the music is browsed (the record box): "room" (each room's own), "cards", "crate" or "wall". */
     val BROWSE_STYLES = listOf("room", "cards", "crate", "wall")
+
+    /** v2.9.0 C7: how Settings is shown: "cards" (the carousel), "list" (one page) or "console" (Signature rooms only). */
+    val SETTINGS_STYLES = listOf("cards", "list", "console")
+    var settingsStyle: String
+        get() = (sp.getString("settings_style", "cards") ?: "cards").takeIf { it in SETTINGS_STYLES } ?: "cards"
+        set(value) = putString("settings_style", if (value in SETTINGS_STYLES) value else "cards")
     val BROWSE_LABELS = listOf("Room's choice", "Music cards", "Record crate", "The wall")
 
     /** One of [BROWSE_STYLES]; saved in the backup with every other preference. */
