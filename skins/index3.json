@@ -265,9 +265,13 @@
         "console_face.webp",
         "console_knob_face.webp",
         "console_knob_ring.webp",
-        "console_knob_marks.webp"
+        "console_knob_marks.webp",
+        "transport_prev.webp",
+        "transport_play.webp",
+        "transport_pause.webp",
+        "transport_next.webp"
       ],
-      "sizeBytes": 9531300
+      "sizeBytes": 9569970
     },
     {
       "id": "taj",
@@ -326,9 +330,13 @@
         "console_inlay.webp",
         "console_knob_face.webp",
         "console_knob_ring.webp",
-        "console_knob_marks.webp"
+        "console_knob_marks.webp",
+        "transport_prev.webp",
+        "transport_play.webp",
+        "transport_pause.webp",
+        "transport_next.webp"
       ],
-      "sizeBytes": 13330025
+      "sizeBytes": 13510668
     },
     {
       "id": "marinedrive",
@@ -375,9 +383,13 @@
         "console_inlay.webp",
         "console_knob_face.webp",
         "console_knob_ring.webp",
-        "console_knob_marks.webp"
+        "console_knob_marks.webp",
+        "transport_prev.webp",
+        "transport_play.webp",
+        "transport_pause.webp",
+        "transport_next.webp"
       ],
-      "sizeBytes": 6387546,
+      "sizeBytes": 6788113,
       "signature": true,
       "swatch": [
         "#F4EEE3",

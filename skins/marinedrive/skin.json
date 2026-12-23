@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 11,
+  "version": 12,
   "tagline": "Marble, brass and the sea breeze of Marine Drive",
   "signature": true,
   "palette": {
@@ -535,8 +535,8 @@
     "metalBright": "#EBC874",
     "metalDeep": "#5B4630",
     "glass": "#B3DCEDE8",
-    "ink": "#2B2118",
-    "inkDim": "#5E5244",
+    "ink": "#3A2E22",
+    "inkDim": "#6A5B49",
     "needle": "#B98526",
     "detentDeg": 36,
     "detentStrength": 1.0,
@@ -548,6 +548,16 @@
     "inlayArt": "console_inlay.webp",
     "knobFaceArt": "console_knob_face.webp",
     "knobRingArt": "console_knob_ring.webp",
-    "knobMarksArt": "console_knob_marks.webp"
+    "knobMarksArt": "console_knob_marks.webp",
+    "pill": "#E3CC94",
+    "pillDeep": "#CFAE68",
+    "pillInk": "#2E2418",
+    "fontWeight": 520
+  },
+  "transportArt": {
+    "prev": "transport_prev.webp",
+    "play": "transport_play.webp",
+    "pause": "transport_pause.webp",
+    "next": "transport_next.webp"
   }
 }
