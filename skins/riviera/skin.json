@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 20,
+  "version": 22,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -67,7 +67,7 @@
     "recordBox": {
       "x": 0.805,
       "y": 0.44,
-      "w": 0.145,
+      "w": 0.1,
       "h": 0.22
     },
     "volume": {
@@ -650,7 +650,7 @@
     "metal": "#B88A2E",
     "metalBright": "#F6DA8E",
     "metalDeep": "#6A4C14",
-    "glass": "#C8F6EEDF",
+    "glass": "#9EF6EEDF",
     "ink": "#2B2118",
     "inkDim": "#6E5E4B",
     "needle": "#C7922F",
@@ -660,6 +660,9 @@
     "microTickDeg": 6,
     "endBounce": true,
     "soundVolume": 1.0,
-    "faceArt": "console_face.webp"
+    "faceArt": "console_face.webp",
+    "knobFaceArt": "console_knob_face.webp",
+    "knobRingArt": "console_knob_ring.webp",
+    "knobMarksArt": "console_knob_marks.webp"
   }
 }

@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 28,
+  "version": 30,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -605,7 +605,7 @@
     "metal": "#B8862F",
     "metalBright": "#F3D48A",
     "metalDeep": "#6E4E17",
-    "glass": "#CCF7F2EA",
+    "glass": "#99F7F2EA",
     "ink": "#2A2218",
     "inkDim": "#6B5D48",
     "needle": "#C9952E",
@@ -616,6 +616,9 @@
     "endBounce": true,
     "soundVolume": 1.0,
     "faceArt": "console_face.webp",
-    "inlayArt": "console_inlay.webp"
+    "inlayArt": "console_inlay.webp",
+    "knobFaceArt": "console_knob_face.webp",
+    "knobRingArt": "console_knob_ring.webp",
+    "knobMarksArt": "console_knob_marks.webp"
   }
 }

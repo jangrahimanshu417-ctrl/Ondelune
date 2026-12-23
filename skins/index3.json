@@ -262,9 +262,12 @@
         "night_lower_carousel_cover.webp",
         "night_lower_glass_cover.webp",
         "night_lower_shelf_cover.webp",
-        "console_face.webp"
+        "console_face.webp",
+        "console_knob_face.webp",
+        "console_knob_ring.webp",
+        "console_knob_marks.webp"
       ],
-      "sizeBytes": 9321629
+      "sizeBytes": 9531300
     },
     {
       "id": "taj",
@@ -320,9 +323,12 @@
         "night_lower_gallery_cover.webp",
         "night_lower_shelf_cover.webp",
         "console_face.webp",
-        "console_inlay.webp"
+        "console_inlay.webp",
+        "console_knob_face.webp",
+        "console_knob_ring.webp",
+        "console_knob_marks.webp"
       ],
-      "sizeBytes": 13120352
+      "sizeBytes": 13330025
     },
     {
       "id": "marinedrive",
@@ -366,9 +372,12 @@
         "wall_phone.webp",
         "wall_unfolded.webp",
         "console_face.webp",
-        "console_inlay.webp"
+        "console_inlay.webp",
+        "console_knob_face.webp",
+        "console_knob_ring.webp",
+        "console_knob_marks.webp"
       ],
-      "sizeBytes": 6177872,
+      "sizeBytes": 6387546,
       "signature": true,
       "swatch": [
         "#F4EEE3",
