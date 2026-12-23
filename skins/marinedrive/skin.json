@@ -2,10 +2,9 @@
   "id": "marinedrive",
   "name": "Queen's Necklace",
   "hideViews": [
-    "close",
-    "table"
+    "close"
   ],
-  "version": 3,
+  "version": 4,
   "tagline": "Marble, brass and the sea breeze of Marine Drive",
   "signature": true,
   "palette": {
@@ -141,7 +140,34 @@
         "h": 0.34,
         "amp": 4
       }
-    ]
+    ],
+    "plinthFrontY": 0.708,
+    "tabletopTopY": 0.745,
+    "recordBox": {
+      "x": 0.615,
+      "y": 0.42,
+      "w": 0.145,
+      "h": 0.245
+    },
+    "volume": {
+      "type": "dial",
+      "cx": 0.6016,
+      "cy": 0.683,
+      "r": 0.01,
+      "startDeg": -135,
+      "sweepDeg": 270
+    },
+    "jewel": {
+      "x": 0.365,
+      "y": 0.708,
+      "r": 0.006
+    },
+    "etch": {
+      "x": 0.365,
+      "y": 0.708,
+      "h": 0.0085,
+      "ink": 0.9
+    }
   },
   "portrait": {
     "full": {
@@ -232,13 +258,118 @@
           "h": 0.22,
           "amp": 4
         }
+      ],
+      "plinthFrontY": 0.7475,
+      "recordBox": {
+        "x": 0.7,
+        "y": 0.43,
+        "w": 0.3,
+        "h": 0.235
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.776,
+        "cy": 0.722,
+        "r": 0.02,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.215,
+        "y": 0.7475,
+        "r": 0.006
+      },
+      "etch": {
+        "x": 0.215,
+        "y": 0.7475,
+        "h": 0.008,
+        "ink": 0.9
+      }
+    },
+    "table": {
+      "plate": "portrait_table.webp",
+      "imageW": 1024,
+      "imageH": 1536,
+      "platter": {
+        "cx": 0.522,
+        "cy": 0.5221,
+        "rx": 0.2305,
+        "ry": 0.1556,
+        "r": 0.2305
+      },
+      "spindle": {
+        "x": 0.522,
+        "y": 0.5221
+      },
+      "sleeve": {
+        "cx": 0.27,
+        "cy": 0.5221,
+        "size": 0.42,
+        "rotDeg": -8
+      },
+      "armBase": {
+        "x": 0.7422,
+        "y": 0.4082
+      },
+      "armTop": {
+        "x": 0.7422,
+        "y": 0.403
+      },
+      "lamp": {
+        "x": 0.2227,
+        "y": 0.0671,
+        "r": 0.15
+      },
+      "plinthFrontY": 0.6979,
+      "recordBox": {
+        "x": 0.7,
+        "y": 0.0,
+        "w": 0.3,
+        "h": 0.3
+      },
+      "volume": {
+        "type": "dial",
+        "cx": 0.7578,
+        "cy": 0.6693,
+        "r": 0.016,
+        "startDeg": -135,
+        "sweepDeg": 270
+      },
+      "jewel": {
+        "x": 0.32,
+        "y": 0.6875,
+        "r": 0.006
+      },
+      "etch": {
+        "x": 0.32,
+        "y": 0.6875,
+        "h": 0.0055,
+        "ink": 0.9
+      },
+      "ambient": [
+        {
+          "type": "flicker",
+          "x": 0.2227,
+          "y": 0.0671,
+          "r": 0.09,
+          "color": "#FFD48A",
+          "amount": 0.6
+        },
+        {
+          "type": "breeze",
+          "x": 0.0,
+          "y": 0.0,
+          "w": 0.12,
+          "h": 1.0,
+          "amp": 4
+        }
       ]
     }
   },
   "lower": {
     "shelf": {
       "image": "lower_shelf.webp",
-      "baseY": 0.56,
+      "baseY": 0.7,
       "castShadow": {
         "strength": 0.8,
         "lightX": 0.18,
@@ -251,7 +382,7 @@
       },
       "cover": {
         "image": "lower_shelf_cover.webp",
-        "baseY": 0.54,
+        "baseY": 0.64,
         "castShadow": {
           "strength": 0.8,
           "lightX": 0.18,
@@ -267,23 +398,23 @@
     "glass": {
       "image": "lower_glass.webp",
       "layout": "shelf",
-      "baseY": 0.55,
+      "baseY": 0.7,
       "tile": "glass_tile.webp",
-      "tileAspect": 1.0192,
-      "tileFill": 0.75,
-      "tileStand": 0.9075,
+      "tileAspect": 0.6667,
+      "tileFill": 0.62,
+      "tileStand": 0.645,
       "cover": {
         "image": "lower_glass_cover.webp",
-        "baseY": 0.55
+        "baseY": 0.7
       }
     },
     "carousel": {
       "image": "lower_carousel.webp",
-      "baseY": 0.597,
+      "baseY": 0.7,
       "arcRise": 0.05,
       "cover": {
         "image": "lower_carousel_cover.webp",
-        "baseY": 0.57,
+        "baseY": 0.64,
         "arcRise": 0.029
       }
     },
@@ -299,6 +430,11 @@
       "poolX": 0.14,
       "poolY": 0.68,
       "poolR": 0.1
+    },
+    "table": {
+      "poolX": 0.22,
+      "poolY": 0.12,
+      "poolR": 0.12
     }
   },
   "evening": {
@@ -315,7 +451,8 @@
     "durationMs": 9000,
     "dusk": {
       "unfolded": "dusk_unfolded.webp",
-      "full": "dusk_full.webp"
+      "full": "dusk_full.webp",
+      "table": "dusk_table.webp"
     },
     "lowerNight": {
       "shelf": "night_lower_shelf.webp",

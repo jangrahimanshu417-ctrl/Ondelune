@@ -335,6 +335,7 @@
         "dusk_lower_glass_cover.webp",
         "dusk_lower_shelf.webp",
         "dusk_lower_shelf_cover.webp",
+        "dusk_table.webp",
         "dusk_unfolded.webp",
         "glass_tile.webp",
         "lower_carousel.webp",
@@ -351,12 +352,14 @@
         "night_lower_glass_cover.webp",
         "night_lower_shelf.webp",
         "night_lower_shelf_cover.webp",
+        "night_table.webp",
         "night_unfolded.webp",
         "plate_unfolded.webp",
         "portrait_full.webp",
+        "portrait_table.webp",
         "preview.webp"
       ],
-      "sizeBytes": 3991363,
+      "sizeBytes": 4629520,
       "signature": true,
       "swatch": [
         "#F4EEE3",
