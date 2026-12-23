@@ -327,6 +327,8 @@
       "tagline": "Marble, brass and the sea breeze of Marine Drive",
       "files": [
         "skin.json",
+        "crate_phone.webp",
+        "crate_unfolded.webp",
         "dusk_full.webp",
         "dusk_glass_tile.webp",
         "dusk_lower_carousel.webp",
@@ -357,9 +359,11 @@
         "plate_unfolded.webp",
         "portrait_full.webp",
         "portrait_table.webp",
-        "preview.webp"
+        "preview.webp",
+        "wall_phone.webp",
+        "wall_unfolded.webp"
       ],
-      "sizeBytes": 4629520,
+      "sizeBytes": 6003201,
       "signature": true,
       "swatch": [
         "#F4EEE3",

@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 4,
+  "version": 6,
   "tagline": "Marble, brass and the sea breeze of Marine Drive",
   "signature": true,
   "palette": {
@@ -158,15 +158,19 @@
       "sweepDeg": 270
     },
     "jewel": {
-      "x": 0.365,
-      "y": 0.708,
-      "r": 0.006
+      "x": 0.4204,
+      "y": 0.7095,
+      "r": 0.0033
     },
     "etch": {
-      "x": 0.365,
-      "y": 0.708,
-      "h": 0.0085,
-      "ink": 0.9
+      "x": 0.362,
+      "x2": 0.4128,
+      "y": 0.7095,
+      "h": 0.0078,
+      "baked": true,
+      "px": 0.4204,
+      "py": 0.7095,
+      "pr": 0.003
     }
   },
   "portrait": {
@@ -275,15 +279,19 @@
         "sweepDeg": 270
       },
       "jewel": {
-        "x": 0.215,
-        "y": 0.7475,
-        "r": 0.006
+        "x": 0.341,
+        "y": 0.7521,
+        "r": 0.0068
       },
       "etch": {
-        "x": 0.215,
-        "y": 0.7475,
-        "h": 0.008,
-        "ink": 0.9
+        "x": 0.209,
+        "x2": 0.3252,
+        "y": 0.7521,
+        "h": 0.0076,
+        "baked": true,
+        "px": 0.341,
+        "py": 0.7521,
+        "pr": 0.0062
       }
     },
     "table": {
@@ -336,15 +344,19 @@
         "sweepDeg": 270
       },
       "jewel": {
-        "x": 0.32,
-        "y": 0.6875,
-        "r": 0.006
+        "x": 0.4285,
+        "y": 0.682,
+        "r": 0.0062
       },
       "etch": {
-        "x": 0.32,
-        "y": 0.6875,
-        "h": 0.0055,
-        "ink": 0.9
+        "x": 0.2969,
+        "x2": 0.4141,
+        "y": 0.682,
+        "h": 0.0065,
+        "baked": true,
+        "px": 0.4285,
+        "py": 0.682,
+        "pr": 0.0056
       },
       "ambient": [
         {
@@ -398,14 +410,14 @@
     "glass": {
       "image": "lower_glass.webp",
       "layout": "shelf",
-      "baseY": 0.7,
+      "baseY": 0.6607,
       "tile": "glass_tile.webp",
-      "tileAspect": 0.6667,
-      "tileFill": 0.62,
-      "tileStand": 0.645,
+      "tileAspect": 1.2382,
+      "tileFill": 0.58,
+      "tileStand": 1.0,
       "cover": {
         "image": "lower_glass_cover.webp",
-        "baseY": 0.7
+        "baseY": 0.6998
       }
     },
     "carousel": {
@@ -484,5 +496,37 @@
       "carousel_cover": "dusk_lower_carousel_cover.webp",
       "glass_tile": "dusk_glass_tile.webp"
     }
+  },
+  "browse": {
+    "style": "crate",
+    "crate": {
+      "phone": {
+        "innerL": 0.15,
+        "innerR": 0.915,
+        "backY": 0.44,
+        "frontY": 0.487,
+        "labelY": 0.7
+      },
+      "unfolded": {
+        "innerL": 0.215,
+        "innerR": 0.79,
+        "backY": 0.425,
+        "frontY": 0.496,
+        "labelY": 0.8
+      }
+    },
+    "wall": {
+      "phone": {
+        "top": 0.24,
+        "bottom": 0.6,
+        "ledgeY": 0.628
+      },
+      "unfolded": {
+        "top": 0.2,
+        "bottom": 0.76,
+        "ledgeY": 0.786
+      }
+    },
+    "ink": "#2B2118"
   }
 }
