@@ -91,6 +91,13 @@ object SkinStore {
     /** sizeBytes per skin from the repository's index.json; a change means the pack was updated. */
     private val remoteSizes = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /**
+     * v2.12.1: the pack version per skin from the index (its skin.json "version"); 0 when the index names none.
+     * A download whose skin.json is older (the repository's file cache still serving the previous copy) is not
+     * stamped as current, so the next check offers the update again instead of saying the room is up to date.
+     */
+    private val remoteVersions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     /** Bumped whenever a pack is (re)downloaded, so an open room reloads its updated art. */
     val packVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
 
@@ -214,6 +221,7 @@ object SkinStore {
                 signature = o.optBoolean("signature", false),
             )
             remoteSizes[id] = o.optLong("sizeBytes", 0L)
+            remoteVersions[id] = o.optInt("version", 0)
         }
         out
     }.getOrDefault(emptyList())
@@ -228,7 +236,7 @@ object SkinStore {
      * is read first; older apps only know index.json, so they never list a room they cannot show.
      */
     private fun fetchIndex(): String? =
-        runCatching { String(httpGet(BASE_URL + "index3.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull()
+        runCatching { String(httpGet(BASE_URL + "index3.json?t=" + System.currentTimeMillis() / 60_000L) { _, _ -> }, Charsets.UTF_8) }.getOrNull()
             ?.takeIf { runCatching { JSONObject(it).optJSONArray("skins") != null }.getOrDefault(false) }
             ?: runCatching { String(httpGet(BASE_URL + "index.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull()
 
@@ -607,7 +615,8 @@ object SkinStore {
         val fetched = ArrayList<String>()
         files.forEachIndexed { index, name ->
             val bytes = try {
-                httpGet("$BASE_URL$id/$name") { read, total ->
+                // v2.12.1: the pack's size in the query, so a cached copy of the previous file is not reused.
+                httpGet("$BASE_URL$id/$name?v=${remoteSizes[id] ?: 0L}") { read, total ->
                     val fileFrac = if (total > 0) read.toFloat() / total else 0.5f
                     setState(id, DownloadState((index + fileFrac.coerceIn(0f, 1f)) / files.size, running = true))
                 }
@@ -624,7 +633,7 @@ object SkinStore {
         // Verify: skin.json parses and every image decodes.
         val json = File(part, "skin.json")
         if (!json.exists()) error("The pack has no skin.json")
-        JSONObject(json.readText())
+        val gotVersion = JSONObject(json.readText()).optInt("version", 0)
         for (name in fetched) {
             if (name.endsWith(".webp") || name.endsWith(".png") || name.endsWith(".jpg")) {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -642,7 +651,13 @@ object SkinStore {
             bitmaps.keys.filter { it.startsWith("$id/") || it.startsWith("thumb/$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
         }
         val size = remoteSizes[id] ?: 0L
-        if (size > 0L) runCatching { stampFile(context, id).writeText(size.toString()) }
+        val want = remoteVersions[id] ?: 0
+        if (want > 0 && gotVersion < want) {
+            // v2.12.1: an older copy arrived; leave the room unstamped so the update is offered (and fetched) again.
+            runCatching { stampFile(context, id).delete() }
+        } else if (size > 0L) {
+            runCatching { stampFile(context, id).writeText(size.toString()) }
+        }
     }
 
     /** GET with redirects followed by hand (also across protocols), reporting progress. */

@@ -104,7 +104,10 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
     // v2.12.0 G1: when the room's lamp has lit the night, the console turns to its night look (the room's night
     // scene behind frosted night glass, light ink), easing over 0.7 s; rooms without night glass keep the day look.
     val motion = state.motion
-    val nightOn by remember(csDay) { derivedStateOf { csDay.nightGlass != null && Evening.nightAlpha(motion.night) > 0.5f } }
+    // v2.12.1: the room's night either way: the lamp's evening or the clock's (Daylight: evening and late night).
+    val nightOn by remember(csDay) {
+        derivedStateOf { csDay.nightGlass != null && maxOf(Evening.nightAlpha(motion.night), DayLight.nightMix) > 0.5f }
+    }
     val nk by animateFloatAsState(if (nightOn) 1f else 0f, tween(700), label = "consoleNight")
     val cs = remember(csDay, nk) { csDay.atNight(nk) }
     val ui = state.ui
