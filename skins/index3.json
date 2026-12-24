@@ -272,7 +272,8 @@
         "transport_next.webp",
         "console_night.webp"
       ],
-      "sizeBytes": 9820642
+      "sizeBytes": 9820671,
+      "version": 25
     },
     {
       "id": "taj",
@@ -338,7 +339,8 @@
         "transport_next.webp",
         "console_night.webp"
       ],
-      "sizeBytes": 13761170
+      "sizeBytes": 13761199,
+      "version": 33
     },
     {
       "id": "marinedrive",
@@ -392,13 +394,14 @@
         "transport_next.webp",
         "console_night.webp"
       ],
-      "sizeBytes": 7473749,
+      "sizeBytes": 7473778,
       "signature": true,
       "swatch": [
         "#F4EEE3",
         "#C9A35B",
         "#FFD27A"
-      ]
+      ],
+      "version": 14
     }
   ]
 }

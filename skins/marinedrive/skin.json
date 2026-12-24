@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 13,
+  "version": 14,
   "tagline": "Marble, brass and the sea breeze of Marine Drive",
   "signature": true,
   "palette": {
@@ -563,5 +563,6 @@
     "play": "transport_play.webp",
     "pause": "transport_pause.webp",
     "next": "transport_next.webp"
-  }
+  },
+  "packDate": "2026-12-24b"
 }

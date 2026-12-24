@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 24,
+  "version": 25,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -678,5 +678,6 @@
     "play": "transport_play.webp",
     "pause": "transport_pause.webp",
     "next": "transport_next.webp"
-  }
+  },
+  "packDate": "2026-12-24b"
 }

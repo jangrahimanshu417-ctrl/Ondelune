@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 32,
+  "version": 33,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -634,5 +634,6 @@
     "play": "transport_play.webp",
     "pause": "transport_pause.webp",
     "next": "transport_next.webp"
-  }
+  },
+  "packDate": "2026-12-24b"
 }
