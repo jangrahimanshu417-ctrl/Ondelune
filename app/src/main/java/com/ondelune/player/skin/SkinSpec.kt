@@ -459,6 +459,17 @@ data class ConsoleSpec(
     val pillInk: Color? = null,
     /** v2.11.0 F1: the console's typeface weight (variable fonts; 400 regular, about 500-560 medium, never bold). */
     val fontWeight: Int = 400,
+    /**
+     * v2.12.0 G1: the console at night (when the room's lamp has lit the night): the room's night scene behind the
+     * console (soft-focus art, room folder file), the frosted night glass (alpha included) and the light ink on it.
+     * No night glass: the console keeps its day look at night.
+     */
+    val nightArt: String? = null,
+    val nightGlass: Color? = null,
+    val nightInk: Color? = null,
+    val nightInkDim: Color? = null,
+    /** Not from skin.json: how far the console has turned to its night look (0 day, 1 night), set by the screen. */
+    val nightK: Float = 0f,
 )
 
 /**
@@ -733,6 +744,10 @@ data class SkinSpec(
                 pillDeep = optColor(o, "pillDeep", null),
                 pillInk = optColor(o, "pillInk", null),
                 fontWeight = o.optInt("fontWeight", 400).coerceIn(300, 650),
+                nightArt = art("nightArt"),
+                nightGlass = optColor(o, "nightGlass", null),
+                nightInk = optColor(o, "nightInk", null),
+                nightInkDim = optColor(o, "nightInkDim", null),
             )
         }
 

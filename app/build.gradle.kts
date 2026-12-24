@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 64 // v2.11.0 (console legibility + satin gold + gold band, room button art lit by the room, backup step in first-time setup)
-        versionName = "2.11.0" // v2.11.0
+        versionCode = 65 // v2.12.0 (console night mode: room night scene behind frosted glass; polished satin gold)
+        versionName = "2.12.0" // v2.12.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")

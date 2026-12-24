@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -50,6 +51,35 @@ internal val ConsoleSpec.pillTop: Color get() = pill ?: metalBright
 internal val ConsoleSpec.pillLow: Color get() = pillDeep ?: metal
 internal val ConsoleSpec.pillText: Color get() = pillInk ?: ink
 
+/**
+ * v2.12.0 G3: polished satin gold for the chosen pills and the band: a bright crown, the room's pill gold through
+ * the middle and its deeper gold at the foot, so the gold reads as metal, not flat paint.
+ */
+internal fun ConsoleSpec.pillBrush(top: Float = 0f, bottom: Float = Float.POSITIVE_INFINITY): Brush = Brush.verticalGradient(
+    0f to lerp(pillTop, Color.White, 0.38f),
+    0.42f to pillTop,
+    0.86f to pillLow,
+    1f to lerp(pillLow, metalDeep, 0.30f),
+    startY = top,
+    endY = bottom,
+)
+
+/** v2.12.0 G1: the glass behind an unchosen pill: milky on the day glass, clear on the night glass. */
+internal fun ConsoleSpec.offPill(a: Float): Color = Color.White.copy(alpha = a * (1f - nightK))
+
+/** v2.12.0 G1: the console turned [k] of the way to its night look (the room's night glass and light ink). */
+internal fun ConsoleSpec.atNight(k: Float): ConsoleSpec {
+    val g = nightGlass ?: return this
+    val t = k.coerceIn(0f, 1f)
+    if (t <= 0f) return copy(nightK = 0f)
+    return copy(
+        glass = lerp(glass, g, t),
+        ink = lerp(ink, nightInk ?: Color(0xFFF2E6CC), t),
+        inkDim = lerp(inkDim, nightInkDim ?: Color(0xFFCDBB98), t),
+        nightK = t,
+    )
+}
+
 /** The console's button: a gold pill (filled) or a gold outline on the glass; dark ink either way. */
 @Composable
 internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
@@ -57,9 +87,9 @@ internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, fi
     val view = LocalView.current
     val shape = RoundedCornerShape(50)
     val fill = if (filled) {
-        Brush.verticalGradient(listOf(cs.pillTop, cs.pillLow))
+        cs.pillBrush()
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.36f)))
+        Brush.verticalGradient(listOf(cs.offPill(0.60f), cs.offPill(0.36f)))
     }
     Box(
         modifier
@@ -69,7 +99,7 @@ internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, fi
             .drawBehind {
                 // A fine light line along the top edge, as on polished metal.
                 drawRoundRect(
-                    Color.White.copy(alpha = if (filled) 0.45f else 0.6f),
+                    Color.White.copy(alpha = if (filled) 0.70f else 0.6f * (1f - cs.nightK)),
                     Offset(size.height * 0.3f, 1.2.dp.toPx()),
                     Size(size.width - size.height * 0.6f, 0.8.dp.toPx()),
                     CornerRadius(1f),
@@ -104,15 +134,15 @@ internal fun ConsoleChip(cs: ConsoleSpec, text: String, selected: Boolean, modif
         modifier
             .clip(shape)
             .background(
-                if (selected) Brush.verticalGradient(listOf(cs.pillTop, cs.pillLow))
-                else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.32f))),
+                if (selected) cs.pillBrush()
+                else Brush.verticalGradient(listOf(cs.offPill(0.55f), cs.offPill(0.32f))),
             )
             .border(0.8.dp, if (selected) cs.metalDeep.copy(alpha = 0.55f) else cs.pillLow.copy(alpha = 0.75f), shape)
             .drawBehind {
                 // v2.11.0 F1: the fine highlight along the top of the chosen pill.
                 if (selected) {
                     drawRoundRect(
-                        Color.White.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.70f),
                         Offset(size.height * 0.35f, 1.dp.toPx()),
                         Size(size.width - size.height * 0.7f, 0.8.dp.toPx()),
                         CornerRadius(1f),

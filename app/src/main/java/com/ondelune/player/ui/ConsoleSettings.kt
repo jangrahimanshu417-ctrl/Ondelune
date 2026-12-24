@@ -62,6 +62,9 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
@@ -97,7 +100,13 @@ import kotlin.math.roundToInt
  */
 
 @Composable
-internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec) {
+internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleSpec) {
+    // v2.12.0 G1: when the room's lamp has lit the night, the console turns to its night look (the room's night
+    // scene behind frosted night glass, light ink), easing over 0.7 s; rooms without night glass keep the day look.
+    val motion = state.motion
+    val nightOn by remember(csDay) { derivedStateOf { csDay.nightGlass != null && Evening.nightAlpha(motion.night) > 0.5f } }
+    val nk by animateFloatAsState(if (nightOn) 1f else 0f, tween(700), label = "consoleNight")
+    val cs = remember(csDay, nk) { csDay.atNight(nk) }
     val ui = state.ui
     val skin = LocalSkin.current
     val sections = SettingsSection.entries
@@ -123,7 +132,8 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
         val p = skin.spec.palette
         val w = weighted
         SkinUi(
-            skin.spec.copy(palette = p.copy(text = cs.ink, textDim = cs.inkDim, accent = cs.metalDeep, accentBright = cs.metal) /* v2.10.0 D1: headings in a gold that reads on the light glass */),
+            // v2.10.0 D1: headings in a gold that reads on the light glass; v2.12.0 G1: a bright gold on the night glass.
+            skin.spec.copy(palette = p.copy(text = cs.ink, textDim = cs.inkDim, accent = lerp(cs.metalDeep, cs.metalBright, cs.nightK), accentBright = lerp(cs.metal, cs.metalBright, cs.nightK))),
             w?.first ?: skin.displayTf,
             w?.second ?: skin.displayItalicTf,
             w?.third ?: skin.bodyTf,
@@ -131,6 +141,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
         )
     }
     val face = rememberSkinImage(skin.spec.id, cs.faceArt, 1440, 2560)
+    val nightArt = rememberSkinImage(skin.spec.id, csDay.nightArt, 1440, 2560)
     val inlay = rememberSkinImage(skin.spec.id, cs.inlayArt, 256, 256)
     // v2.10.0 D3: the dial as the concepts draw it, from the room's art: a still face (its light stays put) and a turning knurled ring.
     val knobFace = rememberSkinImage(skin.spec.id, cs.knobFaceArt, 640, 640)
@@ -146,7 +157,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
         ui.settingsPage = sections[ui.settingsCard.coerceIn(0, sections.size - 1)]
     }
     // v2.9.0 C12: each section's page keeps a register of its rows, so the dial can walk them when inside.
-    val registries = remember(cs) { HashMap<SettingsSection, ConsoleRows>() }
+    val registries = remember(csDay) { HashMap<SettingsSection, ConsoleRows>() }
     fun rowsOf(s: SettingsSection): ConsoleRows = registries.getOrPut(s) { ConsoleRows(cs.needle) }
     val rows = rowsOf(section)
     val scope = rememberCoroutineScope()
@@ -249,7 +260,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, cs: ConsoleSpec
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { } }
-                .consoleFace(cs, face),
+                .consoleFace(cs, face, nightArt),
         ) {
             val wide = maxWidth >= 600.dp
             val fullW = maxWidth // read here: maxWidth is not reachable from inside the Column (DSL marker)
@@ -393,9 +404,29 @@ private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitma
             )
             val bandBrush = band?.let { ShaderBrush(ImageShader(it, TileMode.Repeated, TileMode.Repeated)) }
             onDrawBehind {
+                // v2.12.0 G1: the bezel and band are drawn as a ring (the window's opening left clear), so at night the
+                // room's scene behind the console shows through the frosted glass, registered with the rest of it.
+                val opening = bezel + (if (bandBrush != null) bandW else 0f)
+                val hole = Path().apply {
+                    addRoundRect(RoundRect(opening, opening, size.width - opening, size.height - opening, CornerRadius((rad.x - opening).coerceAtLeast(2f), (rad.y - opening).coerceAtLeast(2f))))
+                }
+                var inner = bezel
+                clipPath(hole, ClipOp.Difference) {
                 drawRoundRect(Color.Black.copy(alpha = 0.18f), Offset(0f, 3.dp.toPx()), size, rad)
                 drawRoundRect(metal, cornerRadius = rad)
-                var inner = bezel
+                // v2.12.0 G3: a polished highlight along the top of the bezel and a soft shade along its foot.
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Transparent), 0f, bezel * 1.6f),
+                    Offset(rad.x * 0.6f, 0.6f),
+                    Size(size.width - rad.x * 1.2f, bezel * 0.7f),
+                    CornerRadius(bezel),
+                )
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)), size.height - bezel, size.height),
+                    Offset(rad.x * 0.6f, size.height - bezel),
+                    Size(size.width - rad.x * 1.2f, bezel),
+                    CornerRadius(bezel),
+                )
                 if (bandBrush != null) {
                     drawRoundRect(
                         bandBrush,
@@ -410,6 +441,7 @@ private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitma
                         Size(size.width - inner * 2 + 2f, size.height - inner * 2 + 2f),
                         CornerRadius(rad.x - inner, rad.y - inner),
                     )
+                }
                 }
                 val r2 = CornerRadius((rad.x - inner).coerceAtLeast(2f), (rad.y - inner).coerceAtLeast(2f))
                 // v2.10.0 D2: the room's face shows through the frosted glass, as in the concepts.
@@ -427,14 +459,15 @@ private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitma
                             srcSize = IntSize(sw, sh),
                             dstOffset = IntOffset(inner.roundToInt(), inner.roundToInt()),
                             dstSize = IntSize(iw.roundToInt(), ih.roundToInt()),
+                            alpha = 1f - cs.nightK, // v2.12.0 G1: at night the room's scene glows through instead
                         )
                     }
                 } else {
-                    drawRoundRect(cs.face, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
+                    drawRoundRect(cs.face, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2, alpha = 1f - cs.nightK)
                 }
                 drawRoundRect(cs.glass, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
                 drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), inner, inner + size.height * 0.25f),
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f - 0.08f * cs.nightK), Color.Transparent), inner, inner + size.height * 0.25f),
                     Offset(inner, inner),
                     Size(size.width - inner * 2, size.height * 0.25f),
                     r2,
@@ -476,8 +509,8 @@ private fun TuningScale(cs: ConsoleSpec, sel: Int, rail: Boolean, onPick: (Int) 
                 val top = y - bh / 2f
                 val rad = CornerRadius(bh / 2f)
                 drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(bl, top + 1.5.dp.toPx()), Size(br - bl, bh), rad)
-                drawRoundRect(Brush.verticalGradient(listOf(cs.pillTop, cs.pillLow), top, top + bh), Offset(bl, top), Size(br - bl, bh), rad)
-                drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(bl + bh * 0.4f, top + 1.dp.toPx()), Size(br - bl - bh * 0.8f, 0.8.dp.toPx()), CornerRadius(1f))
+                drawRoundRect(cs.pillBrush(top, top + bh), Offset(bl, top), Size(br - bl, bh), rad)
+                drawRoundRect(Color.White.copy(alpha = 0.70f), Offset(bl + bh * 0.4f, top + 1.dp.toPx()), Size(br - bl - bh * 0.8f, 0.8.dp.toPx()), CornerRadius(1f))
                 drawRoundRect(cs.metalDeep.copy(alpha = 0.55f), Offset(bl, top), Size(br - bl, bh), rad, style = Stroke(0.8.dp.toPx()))
                 // A small engraved crescent at the band's right end.
                 val mr = bh * 0.22f
@@ -620,9 +653,8 @@ private fun consoleHint(s: SettingsSection): String = when (s) {
 }
 
 /** The console's face: the room's art (cropped to fill) or its colour, with a soft sheen from above. */
-private fun Modifier.consoleFace(cs: ConsoleSpec, face: ImageBitmap?): Modifier = this.drawBehind {
-    val img = face?.takeIf { it.isAlive() }
-    if (img != null) {
+private fun Modifier.consoleFace(cs: ConsoleSpec, face: ImageBitmap?, night: ImageBitmap? = null): Modifier = this.drawBehind {
+    fun cover(img: ImageBitmap, alpha: Float) {
         val scale = maxOf(size.width / img.width, size.height / img.height)
         val sw = (size.width / scale).roundToInt().coerceIn(1, img.width)
         val sh = (size.height / scale).roundToInt().coerceIn(1, img.height)
@@ -631,9 +663,14 @@ private fun Modifier.consoleFace(cs: ConsoleSpec, face: ImageBitmap?): Modifier 
             srcOffset = IntOffset((img.width - sw) / 2, (img.height - sh) / 2),
             srcSize = IntSize(sw, sh),
             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            alpha = alpha,
         )
-    } else {
-        drawRect(cs.face)
     }
-    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.10f))))
+    val img = face?.takeIf { it.isAlive() }
+    val k = cs.nightK
+    if (img != null) cover(img, 1f) else drawRect(cs.face)
+    // v2.12.0 G1: the room's night scene, soft-focus, fading in over the day face.
+    val nimg = night?.takeIf { it.isAlive() }
+    if (nimg != null && k > 0f) cover(nimg, k)
+    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f * (1f - k)), Color.Transparent, Color.Black.copy(alpha = 0.10f + 0.12f * k))))
 }
