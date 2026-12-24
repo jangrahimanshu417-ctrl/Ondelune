@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 31,
+  "version": 32,
   "tagline": "Lapis, marble and moonlight over the Yamuna",
   "palette": {
     "accent": "#B8862F",
@@ -623,7 +623,11 @@
     "pill": "#E3CC94",
     "pillDeep": "#CFAE68",
     "pillInk": "#2E2418",
-    "fontWeight": 520
+    "fontWeight": 520,
+    "nightArt": "console_night.webp",
+    "nightGlass": "#B81A2650",
+    "nightInk": "#F4E9D0",
+    "nightInkDim": "#CFC0A0"
   },
   "transportArt": {
     "prev": "transport_prev.webp",

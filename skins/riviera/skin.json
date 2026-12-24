@@ -4,7 +4,7 @@
   "hideViews": [
     "close"
   ],
-  "version": 23,
+  "version": 24,
   "tagline": "Ivory, gold and a Mediterranean afternoon",
   "signature": true,
   "palette": {
@@ -667,7 +667,11 @@
     "pill": "#E3CC94",
     "pillDeep": "#CFAE68",
     "pillInk": "#2E2418",
-    "fontWeight": 520
+    "fontWeight": 520,
+    "nightArt": "console_night.webp",
+    "nightGlass": "#BA2A2218",
+    "nightInk": "#F3E7CF",
+    "nightInkDim": "#D2C1A0"
   },
   "transportArt": {
     "prev": "transport_prev.webp",
