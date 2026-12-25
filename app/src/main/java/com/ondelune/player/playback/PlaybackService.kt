@@ -22,6 +22,7 @@ import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.source.DefaultShuffleOrder
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -72,10 +73,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Background playback with lock screen and notification controls.
@@ -136,11 +139,21 @@ class PlaybackService : MediaLibraryService() {
     private var sleepFadeStart = 0L
     private var currentAlbum: String? = null
 
+    // v2.12.2: shuffle order and the saved queue (car restarts, a stopped service).
+    private var freshQueue = false // a new queue was asked for: when shuffle is on it gets a fresh order
+    private var pendingOrder: IntArray? = null // a saved shuffle order waiting for its queue to load
+    private var keepOrderUntil = 0L // a carried-over order is not replaced by a fresh one before this time
+    private var saveJob: Job? = null
+    private var lastSaveAt = 0L
+    private val mainExecutor = Executor { main.post(it) }
+    private val carStart = Runnable { startForCar() }
+
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             onTrackChanged()
             onTransition(mediaItem, reason)
             updateWidget()
+            saveSoon()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -148,6 +161,8 @@ class PlaybackService : MediaLibraryService() {
             if (isPlaying) {
                 lastTick = SystemClock.elapsedRealtime()
                 errorSkips = 0 // v2.2.0 final3
+            } else {
+                saveSoon(300L) // v2.12.2: the exact spot where it paused (the car switched off)
             }
             updateWidget()
         }
@@ -157,16 +172,25 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) errorSkips = 0 // v2.2.0 final3: a new queue gets a fresh broken-file allowance
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                errorSkips = 0 // v2.2.0 final3: a new queue gets a fresh broken-file allowance
+                onQueueChanged()
+            }
             probeNext()
+            saveSoon()
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             updateCustomLayout()
+            // v2.12.2: shuffle switched on starts a fresh random order from the song that is playing, so every
+            // other song comes once before any repeats (unless a carried-over order was just restored).
+            if (shuffleModeEnabled) main.post { if (SystemClock.elapsedRealtime() >= keepOrderUntil) player?.let { if (it.shuffleModeEnabled) freshShuffle(it) } }
+            saveSoon()
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             updateCustomLayout()
+            saveSoon()
         }
 
         // v0.9.5 T4: headphones unplugged on the Android path: Media3 already paused; say so gently.
@@ -450,8 +474,14 @@ class PlaybackService : MediaLibraryService() {
     private inner class LibraryCallback : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             if (isCar(controller)) {
+                val first = carControllers.isEmpty()
                 carControllers += controller
                 updateCar()
+                // v2.12.2: the car switched on: carry on with the last song (Android Auto's own resume goes first).
+                if (first) {
+                    main.removeCallbacks(carStart)
+                    main.postDelayed(carStart, CAR_START_DELAY_MS)
+                }
             }
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(CMD_SHUFFLE)
@@ -464,7 +494,34 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
-            if (carControllers.remove(controller)) updateCar()
+            if (carControllers.remove(controller)) {
+                updateCar()
+                if (carControllers.isEmpty()) {
+                    main.removeCallbacks(carStart)
+                    saveNow()
+                }
+            }
+        }
+
+        /**
+         * v2.12.2: Play pressed with nothing loaded (Android Auto starting up, a Bluetooth play button, the
+         * system's resume card): the saved queue, at the same song and spot, with its shuffle and repeat.
+         */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val app = applicationContext
+            val restored = worker.submit(Callable { QueueMemory.restore(app) ?: throw IllegalStateException("No saved queue") })
+            return Futures.transform(
+                restored,
+                com.google.common.base.Function<QueueMemory.Restored, MediaSession.MediaItemsWithStartPosition> { r ->
+                    val p = player
+                    if (p != null) prepareModes(p, r)
+                    MediaSession.MediaItemsWithStartPosition(r.items, r.index.coerceIn(0, r.items.size - 1), r.positionMs.coerceAtLeast(0L))
+                },
+                mainExecutor,
+            )
         }
 
         override fun onCustomCommand(
@@ -604,6 +661,7 @@ class PlaybackService : MediaLibraryService() {
             val browse = single != null && CarLibrary.isBrowseId(id)
             val search = single != null && query != null && !browse
             if (!browse && !search) {
+                freshQueue = true // v2.12.2
                 return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(resolveUris(mediaItems), startIndex, startPositionMs))
             }
             val p = mediaSession.player
@@ -613,6 +671,9 @@ class PlaybackService : MediaLibraryService() {
                 if (p.mediaItemCount > 0) {
                     val items = ArrayList<MediaItem>(p.mediaItemCount)
                     for (i in 0 until p.mediaItemCount) items += p.getMediaItemAt(i)
+                    // v2.12.2: the same queue is set again; its shuffle order is put back unchanged.
+                    pendingOrder = if (p.shuffleModeEnabled) QueueMemory.shuffleOrderOf(p) else null
+                    freshQueue = false
                     return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, p.currentMediaItemIndex, p.currentPosition))
                 }
                 target = CarLibrary.SHUFFLE
@@ -621,13 +682,25 @@ class PlaybackService : MediaLibraryService() {
             val app = applicationContext
             val extras = single?.requestMetadata?.extras
             val spoken = if (search && target != CarLibrary.SHUFFLE) query.orEmpty() else null
-            return worker.submit(
+            // v2.12.2: with shuffle on, a playlist, album, artist or folder starts at a random song (a tapped song stays).
+            val randomStart = p.shuffleModeEnabled && spoken == null && !target.startsWith("track:")
+            val resolved = worker.submit(
                 Callable {
                     val q = if (spoken != null) CarLibrary.playFromSearch(app, spoken, extras) else CarLibrary.resolve(app, target)
                     if (q == null) throw IllegalArgumentException("Nothing to play for this request")
                     CarLibrary.remember(q)
-                    MediaSession.MediaItemsWithStartPosition(CarLibrary.mediaItems(q), q.start, 0L)
+                    val start = if (randomStart && q.tracks.size > 1) Random.nextInt(q.tracks.size) else q.start
+                    MediaSession.MediaItemsWithStartPosition(CarLibrary.mediaItems(q), start, 0L)
                 },
+            )
+            // v2.12.2: only a request that found something counts as a new queue (a failed one changes nothing).
+            return Futures.transform(
+                resolved,
+                com.google.common.base.Function<MediaSession.MediaItemsWithStartPosition, MediaSession.MediaItemsWithStartPosition> { r ->
+                    freshQueue = true
+                    r
+                },
+                mainExecutor,
             )
         }
     }
@@ -718,6 +791,8 @@ class PlaybackService : MediaLibraryService() {
         }
         val repeat = old.repeatMode
         val shuffle = old.shuffleModeEnabled
+        val order = if (shuffle) QueueMemory.shuffleOrderOf(old) else null // v2.12.2: the same shuffle order goes on
+        keepOrderUntil = SystemClock.elapsedRealtime() + 1500L
         old.removeListener(listener)
         old.pause()
         val keptId = statId
@@ -731,6 +806,7 @@ class PlaybackService : MediaLibraryService() {
         p.shuffleModeEnabled = shuffle
         if (items.isNotEmpty()) {
             p.setMediaItems(items, index.coerceIn(0, items.size - 1), position.coerceAtLeast(0L))
+            if (order != null && order.size == items.size) applyOrder(p, order)
             p.prepare()
         }
         statId = keptId
@@ -863,6 +939,8 @@ class PlaybackService : MediaLibraryService() {
 
     private fun tick() {
         val p = player ?: return
+        // v2.12.2: while playing, the spot is saved every 15 seconds (a car switched off mid-song resumes close by).
+        if (p.isPlaying && SystemClock.elapsedRealtime() - lastSaveAt > 15_000L) saveNow()
         // Car mode can start or end without a browser connecting (every two seconds is plenty).
         carTicks += tickMs.toInt()
         if (carTicks >= 2000) {
@@ -951,6 +1029,110 @@ class PlaybackService : MediaLibraryService() {
         applyVolume()
     }
 
+    // ---------- v2.12.2: shuffle order, the saved queue and the car start ----------
+
+    /** A fresh random order that starts with the current song, so every other song plays once before repeats. */
+    @OptIn(UnstableApi::class)
+    private fun freshShuffle(p: ExoPlayer) {
+        val n = p.mediaItemCount
+        if (n < 2) return
+        val cur = p.currentMediaItemIndex.coerceIn(0, n - 1)
+        val rest = (0 until n).filter { it != cur }.shuffled()
+        val order = IntArray(n)
+        order[0] = cur
+        rest.forEachIndexed { i, v -> order[i + 1] = v }
+        applyOrder(p, order)
+    }
+
+    /** Sets a shuffle order (a permutation of the queue's indexes); anything else is ignored. */
+    @OptIn(UnstableApi::class)
+    private fun applyOrder(p: ExoPlayer, order: IntArray) {
+        val n = p.mediaItemCount
+        if (order.size != n || n == 0) return
+        val seen = BooleanArray(n)
+        for (v in order) {
+            if (v < 0 || v >= n || seen[v]) return
+            seen[v] = true
+        }
+        runCatching { p.setShuffleOrder(DefaultShuffleOrder(order, SystemClock.elapsedRealtime())) }
+    }
+
+    /** A new queue arrived: a saved order is put back, or (shuffle on) a fresh one starts from the chosen song. */
+    private fun onQueueChanged() {
+        val p = player ?: return
+        val saved = pendingOrder
+        if (saved != null) {
+            pendingOrder = null
+            freshQueue = false
+            if (saved.size == p.mediaItemCount) {
+                keepOrderUntil = SystemClock.elapsedRealtime() + 1500L
+                main.post { player?.let { applyOrder(it, saved) } }
+                return
+            }
+            freshQueue = true
+        }
+        if (!freshQueue) return
+        freshQueue = false
+        if (SystemClock.elapsedRealtime() < keepOrderUntil) return // an order was just carried over
+        if (p.shuffleModeEnabled) main.post { player?.let { if (it.shuffleModeEnabled) freshShuffle(it) } }
+    }
+
+    /** Shuffle, repeat and the saved order for a restored queue (set before its songs load). */
+    private fun prepareModes(p: ExoPlayer, r: QueueMemory.Restored) {
+        // A saved order is protected from the shuffle-on fresh order; without one, a fresh order is wanted.
+        keepOrderUntil = if (r.shuffle && r.order != null) SystemClock.elapsedRealtime() + 1500L else 0L
+        p.repeatMode = r.repeat
+        p.shuffleModeEnabled = r.shuffle
+        pendingOrder = if (r.shuffle) r.order else null
+        freshQueue = r.shuffle && r.order == null
+    }
+
+    private fun saveSoon(delayMs: Long = 1500L) {
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(delayMs)
+            saveNow()
+        }
+    }
+
+    /** Saves the queue as it is now (the file is written on the worker thread). */
+    private fun saveNow() {
+        val p = player ?: return
+        lastSaveAt = SystemClock.elapsedRealtime()
+        if (RecapAudio.isActive()) return // the Ondelune Year's songs are not the listener's queue
+        val s = QueueMemory.capture(p) ?: return
+        val app = applicationContext
+        runCatching { worker.execute { QueueMemory.write(app, s) } }
+    }
+
+    /** Android Auto connected: play on from where it stopped; with nothing loaded, the saved queue. */
+    private fun startForCar() {
+        if (carControllers.isEmpty()) return
+        val p = player ?: return
+        if (p.mediaItemCount > 0) {
+            if (!p.playWhenReady || p.playbackState != Player.STATE_READY) {
+                if (p.playbackState == Player.STATE_ENDED) p.seekTo(p.currentMediaItemIndex, 0L)
+                if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                p.play()
+            }
+            return
+        }
+        val app = applicationContext
+        runCatching {
+            worker.execute {
+                val r = runCatching { QueueMemory.restore(app) }.getOrNull() ?: return@execute
+                main.post {
+                    val pl = player ?: return@post
+                    if (pl.mediaItemCount > 0 || carControllers.isEmpty()) return@post
+                    prepareModes(pl, r)
+                    pl.setMediaItems(r.items, r.index.coerceIn(0, r.items.size - 1), r.positionMs.coerceAtLeast(0L))
+                    pl.prepare()
+                    pl.play()
+                }
+            }
+        }
+    }
+
     private fun fireSleep() {
         AudioBus.sleep.value = null
         sleepFadeStart = 0L
@@ -971,6 +1153,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         if (current === this) current = null
+        main.removeCallbacks(carStart)
+        saveJob?.cancel()
+        saveNow() // v2.12.2
         history?.onStop() // v0.9 B
         Store.flush()
         val s = session
@@ -999,6 +1184,7 @@ class PlaybackService : MediaLibraryService() {
 }
 
 private const val GEARHEAD = "com.google.android.projection.gearhead"
+private const val CAR_START_DELAY_MS = 2500L // v2.12.2: after Android Auto's own resume, before ours
 private const val ACTION_SHUFFLE = "com.ondelune.player.SHUFFLE"
 private const val ACTION_REPEAT = "com.ondelune.player.REPEAT"
 private val CMD_SHUFFLE = SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY)
