@@ -111,5 +111,9 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <!-- v2.13.0: Android Auto's accent (playback controls, progress, tab indicator) in Ondelune gold. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application.theme"
+            android:resource="@style/OndeluneCarTheme" />
     </application>
 </manifest>

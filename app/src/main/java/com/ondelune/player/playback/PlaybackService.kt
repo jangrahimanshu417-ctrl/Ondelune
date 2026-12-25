@@ -22,7 +22,7 @@ import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
-import androidx.media3.exoplayer.source.DefaultShuffleOrder
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -153,6 +153,7 @@ class PlaybackService : MediaLibraryService() {
             onTrackChanged()
             onTransition(mediaItem, reason)
             updateWidget()
+            updateCustomLayout() // v2.13.0: the heart follows the song
             saveSoon()
         }
 
@@ -298,6 +299,13 @@ class PlaybackService : MediaLibraryService() {
             AudioBus.path.collect { applyVolume() }
         }
         scope.launch {
+            // v2.13.0: the heart follows favourites changed on the phone (or by sync) while a song plays.
+            Store.version
+                .map { player?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> Store.isFavourite(id) } }
+                .distinctUntilChanged()
+                .collect { updateCustomLayout() }
+        }
+        scope.launch {
             var first = true
             DirectEngine.pauseRequests.collect {
                 if (first) {
@@ -434,7 +442,15 @@ class PlaybackService : MediaLibraryService() {
             )
             .setSessionCommand(CMD_REPEAT)
             .build()
-        return ImmutableList.of(shuffleButton, repeatButton)
+        // v2.13.0: favourite the song that is playing (the heart), beside Shuffle and Repeat.
+        val id = p.currentMediaItem?.mediaId?.toLongOrNull()
+        val fav = id != null && runCatching { Store.isFavourite(id) }.getOrDefault(false)
+        val heartButton = CommandButton.Builder()
+            .setDisplayName(if (fav) "Favourite" else "Add to favourites")
+            .setIconResId(if (fav) R.drawable.ic_heart_on else R.drawable.ic_heart_off)
+            .setSessionCommand(CMD_FAV)
+            .build()
+        return ImmutableList.of(shuffleButton, repeatButton, heartButton)
     }
 
     private fun updateCustomLayout() {
@@ -486,6 +502,7 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(CMD_SHUFFLE)
                 .add(CMD_REPEAT)
+                .add(CMD_FAV)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -533,6 +550,12 @@ class PlaybackService : MediaLibraryService() {
             val p = session.player
             when (customCommand.customAction) {
                 ACTION_SHUFFLE -> p.shuffleModeEnabled = !p.shuffleModeEnabled
+                ACTION_FAV -> {
+                    // v2.13.0: the heart in the car and the notification.
+                    val id = p.currentMediaItem?.mediaId?.toLongOrNull()
+                    if (id != null && !RecapAudio.isActive()) runCatching { Store.toggleFavourite(id) }
+                    updateCustomLayout()
+                }
                 ACTION_REPEAT -> p.repeatMode = when (p.repeatMode) {
                     Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                     Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
@@ -1189,6 +1212,8 @@ private const val ACTION_SHUFFLE = "com.ondelune.player.SHUFFLE"
 private const val ACTION_REPEAT = "com.ondelune.player.REPEAT"
 private val CMD_SHUFFLE = SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY)
 private val CMD_REPEAT = SessionCommand(ACTION_REPEAT, Bundle.EMPTY)
+private const val ACTION_FAV = "com.ondelune.player.FAVOURITE"
+private val CMD_FAV = SessionCommand(ACTION_FAV, Bundle.EMPTY)
 
 /**
  * Exposes the DAC's hardware volume as remote device volume, so the volume keys move the DAC even when

@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 67 // v2.12.2 (Android Auto: resumes on car start, real shuffle, clearer shuffle/repeat icons)
-        versionName = "2.12.2" // v2.12.2
+        versionCode = 68 // v2.13.0 (Android Auto: Noir Listening Bar look, resume on car start, real shuffle, heart button)
+        versionName = "2.13.0" // v2.13.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")

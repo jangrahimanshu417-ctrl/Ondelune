@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.13.0 Noir Listening Bar: Android Auto reads colorAccent from this style for its playback controls. -->
+<resources>
+    <style name="OndeluneCarTheme">
+        <item name="android:colorPrimary">#FF121212</item>
+        <item name="android:colorPrimaryDark">#FF0A0A0A</item>
+        <item name="android:colorAccent">#FFD4AF62</item>
+    </style>
+</resources>

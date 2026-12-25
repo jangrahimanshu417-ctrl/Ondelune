@@ -391,11 +391,26 @@ fun Track.toMediaItem(): MediaItem =
                 .setArtist(artist)
                 .setAlbumTitle(album)
                 .setAlbumArtist(albumArtist ?: artist)
+                // v2.13.0: the car's now-playing detail line, e.g. "Kind of Blue · Hi-Res FLAC 24-bit / 96 kHz".
+                .setDescription(qualityLine())
                 // Served by Ondelune's own artwork provider, so Android Auto and the notification can read it.
                 .setArtworkUri(com.ondelune.player.playback.CarArt.nowPlaying(albumId)) // v2.2.0: the Lock-screen record when on
                 .build(),
         )
         .build()
+
+/** v2.13.0: "Album · Hi-Res FLAC 24-bit / 96 kHz" (only the parts that are known). */
+fun Track.qualityLine(): String {
+    val hi = isLossless && ((bits ?: 0) > 16 || (sampleRate ?: 0) > 48_000)
+    val parts = ArrayList<String>()
+    bits?.takeIf { it > 0 && isLossless }?.let { parts += "$it-bit" }
+    sampleRate?.takeIf { it > 0 }?.let { sr ->
+        val khz = sr / 1000.0
+        parts += if (sr % 1000 == 0) "${sr / 1000} kHz" else "${"%.1f".format(java.util.Locale.US, khz)} kHz"
+    }
+    val fmt = (if (hi) "Hi-Res " else "") + codec + (if (parts.isEmpty()) "" else " " + parts.joinToString(" / "))
+    return if (album.isBlank()) fmt else "$album · $fmt"
+}
 
 /** Album artwork cache shared by the deck, the sleeves and the crate. */
 object ArtCache {
