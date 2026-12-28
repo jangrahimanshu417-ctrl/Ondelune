@@ -19,6 +19,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.ondelune.player.library.Album
 import com.ondelune.player.library.Library
@@ -105,6 +106,12 @@ enum class CrateTab(val label: String) {
     SMART("Smart lists"),
 }
 
+/** 2.16.0: the section the browse screen opens on (Settings' default crate view); anything unknown is Albums. */
+fun defaultCrateTab(): CrateTab {
+    val d = runCatching { com.ondelune.player.Prefs.crateDefault }.getOrDefault("ALBUMS")
+    return CrateTab.entries.firstOrNull { it.name == d } ?: CrateTab.ALBUMS
+}
+
 sealed class CrateDest {
     data class AlbumAt(val id: Long) : CrateDest()
     data class ArtistAt(val name: String) : CrateDest()
@@ -146,7 +153,7 @@ data class PlayContext(val kind: String, val id: String, val name: String) {
 /** Which overlays are open. Back closes them in a fixed order, topmost first. */
 class UiState {
     var crateOpen by mutableStateOf(false)
-    var crateTab by mutableStateOf(CrateTab.ALBUMS)
+    var crateTab by mutableStateOf(defaultCrateTab()) // 2.16.0: the chosen default view
     var crateStack by mutableStateOf<List<CrateDest>>(emptyList())
     var searchOpen by mutableStateOf(false)
     var queueOpen by mutableStateOf(false)
@@ -155,6 +162,9 @@ class UiState {
     var rearOpen by mutableStateOf(false)
     var outputOpen by mutableStateOf(false)
     var galleryOpen by mutableStateOf(false)
+
+    /** 2.16.0: the open analysis report ("audit" or "mood"), full screen over everything; null when none. */
+    var report by mutableStateOf<String?>(null)
 
     /** v2.2.0: the Nightstand (a full-screen turning record that stays over the lock screen). */
     var nightstandOpen by mutableStateOf(false)
@@ -257,7 +267,7 @@ class UiState {
     // ---------- end v0.8 ----------
 
     val anyOpen: Boolean
-        get() = deleteTrack != null || samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
+        get() = report != null || deleteTrack != null || samsungCard || choice != null || menu != null || trackInfo != null || addToPlaylist != null || sleepDial ||
             eqScreen != null || mixtape != null || smartEdit != null || galleryOpen || outputOpen || searchOpen ||
             lyricsOpen || queueOpen || crateOpen || rearOpen || lightsDown || eggOpen || lookOpen || importResults != null ||
             wallOpen
@@ -267,10 +277,27 @@ class UiState {
      * [dest] when given; [origin] is the screen point it grows from (the record box).
      */
     fun openCrate(tab: CrateTab? = null, dest: CrateDest? = null, origin: androidx.compose.ui.geometry.Offset? = null) {
-        if (tab != null) crateTab = tab
+        if (crateOpen && dest != null) {
+            // 2.16.0: "Go to album / artist / folder" from inside the browse screen goes one level deeper (section kept),
+            // so Back returns to the list, artist or folder the listener came from.
+            if (crateStack.lastOrNull() != dest) crateStack = crateStack + dest
+            if (dest is CrateDest.AlbumAt) pullFrom = androidx.compose.ui.geometry.Rect.Zero else browsePage = true
+            lyricsOpen = false
+            queueOpen = false
+            searchOpen = false
+            if (wallOpen) {
+                wallDirect = false
+                wallOpen = false
+            }
+            return
+        }
+        // 2.16.0: a plain open of the closed browse screen starts on the default view (its page, unless Albums).
+        val home = !crateOpen && tab == null && dest == null
+        val t = if (home) defaultCrateTab() else tab
+        if (t != null) crateTab = t
         crateStack = if (dest != null) listOf(dest) else emptyList()
         if (dest is CrateDest.AlbumAt) pullFrom = androidx.compose.ui.geometry.Rect.Zero
-        browsePage = tab != null && dest !is CrateDest.AlbumAt
+        browsePage = if (home) t != CrateTab.ALBUMS else tab != null && dest !is CrateDest.AlbumAt
         if (!crateOpen) crateOrigin = origin
         // The lyrics belong to the room under the browse screen; Back should close the browse screen first.
         lyricsOpen = false
@@ -321,6 +348,7 @@ class UiState {
     /** Closes the topmost overlay. Returns false when nothing was open. */
     fun back(): Boolean {
         when {
+            report != null -> report = null // 2.16.0: the analysis report is above everything
             deleteTrack != null -> deleteTrack = null
             lookOpen && lookAsk -> lookAsk = false // v2.8.0 C6: Back again closes the question, Look stays open
             lookOpen -> if (lookChanged()) lookAsk = true else revertLook()
@@ -351,6 +379,12 @@ class UiState {
             lyricsOpen -> lyricsOpen = false
             queueOpen -> queueOpen = false
             crateOpen && crateStack.isNotEmpty() -> crateStack = crateStack.dropLast(1)
+            // 2.16.0: the default view's page is "home": Back closes the browse screen. In the crate style, Recent and
+            // Playlists have no page step (browsePage changes nothing on screen), so Back closes there too.
+            crateOpen && browsePage && (
+                (crateTab != CrateTab.ALBUMS && crateTab == defaultCrateTab()) ||
+                    (com.ondelune.player.Prefs.browseStyle == "crate" && (crateTab == CrateTab.RECENT || crateTab == CrateTab.PLAYLISTS))
+                ) -> crateOpen = false
             crateOpen && browsePage -> browsePage = false
             crateOpen -> crateOpen = false
             rearOpen && settingsPage != null -> settingsPage = null
@@ -472,11 +506,20 @@ class AppState(val context: Context) {
     fun togglePlay() {
         val c = controller ?: return
         if (c.mediaItemCount == 0) {
-            library?.albums?.firstOrNull()?.let { play(it.tracks) }
+            // 2.16.0: the saved queue first (the app was closed), at its song and spot; the first album only without one.
+            val f = c.sendCustomCommand(SessionCommand(PlaybackService.CMD_RESUME, Bundle.EMPTY), Bundle().apply { putBoolean("play", true) })
+            f.addListener(
+                {
+                    val ok = runCatching { f.get().resultCode == SessionResult.RESULT_SUCCESS }.getOrDefault(false)
+                    if (!ok && controller === c && c.mediaItemCount == 0) library?.albums?.firstOrNull()?.let { play(it.tracks) }
+                },
+                ContextCompat.getMainExecutor(context),
+            )
             return
         }
         if (c.playbackState == Player.STATE_ENDED) {
-            c.seekTo(0, 0L)
+            // 2.16.0: again from the first song of the play order (with shuffle on, not queue item 0).
+            c.seekTo(c.currentTimeline.getFirstWindowIndex(c.shuffleModeEnabled).coerceAtLeast(0), 0L)
             c.play()
             return
         }

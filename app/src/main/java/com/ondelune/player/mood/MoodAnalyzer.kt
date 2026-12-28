@@ -80,8 +80,13 @@ object MoodAnalyzer {
         if (shouldStop()) return null
         val (x, fs) = pcm
         if (x.size < fs * 5) return null
-        return features(x, fs)
+        // 2.16.0: a NaN/infinite reading (e.g. a float decoder emitting NaN) would make moods.json unwritable
+        // (JSONObject rejects NaN), so every later mood would go unsaved; it counts as a failed read instead.
+        return features(x, fs).takeIf { finite(it) }
     }
+
+    private fun finite(f: MoodFeatures): Boolean =
+        listOf(f.rmsDb, f.crestDb, f.dynamics, f.centroidHz, f.tempo, f.tempoConfidence, f.percussive).all { it.isFinite() }
 
     private fun decode(context: Context, uri: Uri, durationMs: Long, shouldStop: () -> Boolean): Pair<FloatArray, Int>? {
         val extractor = MediaExtractor()

@@ -1,7 +1,9 @@
 package com.ondelune.player.mood
 
+import android.content.Context
 import com.ondelune.player.library.Track
 import com.ondelune.player.store.MoodFeatures
+import com.ondelune.player.store.Store
 import com.ondelune.player.store.TrackStats
 import kotlin.math.abs
 import kotlin.math.ln
@@ -72,14 +74,24 @@ object MoodEngine {
         }
     }
 
-    fun score(mood: Mood, t: Track, f: MoodFeatures?, stats: TrackStats, hour: Int): Float {
+    /** 2.16.0: measured loudness on a 0..1 scale (-30 dB RMS → 0, -8 dB → 1). */
+    fun energy(f: MoodFeatures): Float = clamp((f.rmsDb + 30f) / 22f)
+
+    /** 2.16.0: spectral brightness on a 0..1 scale (centroid 800 Hz → 0, 3,500 Hz → 1). */
+    fun brightness(f: MoodFeatures): Float = clamp((f.centroidHz - 800f) / 2700f)
+
+    /** 2.16.0: tempo on a 0..1 scale (60 BPM → 0, 180 BPM → 1); 0.5 when no beat was found ([MoodFeatures.tempo] 0). */
+    fun tempo(f: MoodFeatures): Float = if (f.tempo > 0f) clamp((f.tempo - 60f) / 120f) else 0.5f
+
+    // 2.16.0: the hour- and habit-free part of [score] (unchanged maths), shared with [dominant].
+    private fun base(mood: Mood, t: Track, f: MoodFeatures?): Float {
         val tags = tagScore(mood, t)
-        val base = if (f == null || f.failed) {
+        return if (f == null || f.failed) {
             tags
         } else {
-            val energy = clamp((f.rmsDb + 30f) / 22f)
-            val bright = clamp((f.centroidHz - 800f) / 2700f)
-            val tempo = if (f.tempo > 0f) clamp((f.tempo - 60f) / 120f) else 0.5f
+            val energy = this.energy(f)
+            val bright = this.brightness(f)
+            val tempo = this.tempo(f)
             val perc = clamp(f.percussive)
             val dyn = clamp(f.dynamics / 8f)
             val audio = when (mood) {
@@ -92,6 +104,99 @@ object MoodEngine {
             }
             audio * 0.72f + tags * 0.28f
         }
-        return clamp(base * hourWeight(mood, hour) * behaviour(stats))
+    }
+
+    fun score(mood: Mood, t: Track, f: MoodFeatures?, stats: TrackStats, hour: Int): Float =
+        clamp(base(mood, t, f) * hourWeight(mood, hour) * behaviour(stats))
+
+    /** 2.16.0: the mood a track fits best from its sound and tags alone (no hour, no habits) — for the mood report. */
+    fun dominant(t: Track, f: MoodFeatures?): Mood = Mood.entries.maxBy { base(it, t, f) }
+}
+
+/**
+ * 2.16.0: read-only figures for the mood report. [analysed] tracks have a reading, [failed] could not be read,
+ * [unheard] were never tried (analysed + failed + unheard == tracks); [pending] = unheard + failed ones due a retry
+ * (what "Listen now" would do). [moods]: every [Mood] with the number of analysed tracks it fits best
+ * ([MoodEngine.dominant]). Averages are on MoodEngine's 0..1 scales over analysed tracks ([tempo] and [bpm] only
+ * over tracks with a detected beat; 0 when none). Histograms have [BINS] bins over 0..1 (bin i = [i/BINS, (i+1)/BINS)).
+ */
+data class MoodSummary(
+    val tracks: Int,
+    val analysed: Int,
+    val failed: Int,
+    val unheard: Int,
+    val pending: Int,
+    val moods: Map<Mood, Int>,
+    val energy: Float,
+    val brightness: Float,
+    val tempo: Float,
+    val bpm: Float,
+    val energyHistogram: List<Int>,
+    val brightnessHistogram: List<Int>,
+    val tempoHistogram: List<Int>,
+) {
+    companion object {
+        const val BINS = 10
+    }
+}
+
+object MoodStats {
+    /** 2.16.0: the whole report from the Store's moods for [tracks]. Reads the retry records: call off the main thread. */
+    fun summary(context: Context, tracks: List<Track>): MoodSummary {
+        val bins = MoodSummary.BINS
+        val moods = LinkedHashMap<Mood, Int>().apply { Mood.entries.forEach { put(it, 0) } }
+        val eh = IntArray(bins)
+        val bh = IntArray(bins)
+        val th = IntArray(bins)
+        var analysed = 0
+        var failed = 0
+        var unheard = 0
+        var eSum = 0.0
+        var bSum = 0.0
+        var tSum = 0.0
+        var bpmSum = 0.0
+        var beats = 0
+        fun bin(x: Float) = (x * bins).toInt().coerceIn(0, bins - 1)
+        for (t in tracks) {
+            val f = Store.mood(t.id)
+            when {
+                f == null -> unheard++
+                f.failed -> failed++
+                else -> {
+                    analysed++
+                    val d = MoodEngine.dominant(t, f)
+                    moods[d] = (moods[d] ?: 0) + 1
+                    val e = MoodEngine.energy(f)
+                    val b = MoodEngine.brightness(f)
+                    eSum += e
+                    bSum += b
+                    eh[bin(e)]++
+                    bh[bin(b)]++
+                    if (f.tempo > 0f) {
+                        val tp = MoodEngine.tempo(f)
+                        tSum += tp
+                        bpmSum += f.tempo
+                        beats++
+                        th[bin(tp)]++
+                    }
+                }
+            }
+        }
+        val pending = runCatching { MoodRunner.pending(context, tracks) }.getOrDefault(unheard)
+        return MoodSummary(
+            tracks = tracks.size,
+            analysed = analysed,
+            failed = failed,
+            unheard = unheard,
+            pending = pending,
+            moods = moods,
+            energy = if (analysed > 0) (eSum / analysed).toFloat() else 0f,
+            brightness = if (analysed > 0) (bSum / analysed).toFloat() else 0f,
+            tempo = if (beats > 0) (tSum / beats).toFloat() else 0f,
+            bpm = if (beats > 0) (bpmSum / beats).toFloat() else 0f,
+            energyHistogram = eh.toList(),
+            brightnessHistogram = bh.toList(),
+            tempoHistogram = th.toList(),
+        )
     }
 }

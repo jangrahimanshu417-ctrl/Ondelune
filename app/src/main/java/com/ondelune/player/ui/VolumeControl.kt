@@ -93,7 +93,12 @@ class SystemVolume(private val am: AudioManager?) {
     var step by mutableIntStateOf(0)
         private set
 
+    // 2.16.0: the max is state too, so Direct 15/30 -> Android 15/15 redraws the knob (same step, new level)
+    var max by mutableIntStateOf(1)
+        private set
+
     init {
+        max = maxStep
         step = read()
     }
 
@@ -104,9 +109,11 @@ class SystemVolume(private val am: AudioManager?) {
             runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
         }
 
-    val fraction: Float get() = (step.toFloat() / maxStep).coerceIn(0f, 1f)
+    val fraction: Float get() = (step.toFloat() / max).coerceIn(0f, 1f)
 
     fun refresh() {
+        val m = maxStep
+        if (m != max) max = m
         val v = read()
         if (v != step) step = v
     }
@@ -121,6 +128,7 @@ class SystemVolume(private val am: AudioManager?) {
             val target = (f.coerceIn(0f, 1f) * DAC_STEPS).roundToInt()
             if (target == step) return false
             DirectEngine.setVolumeFraction(target / DAC_STEPS.toFloat())
+            max = DAC_STEPS
             step = target
             return true
         }
@@ -132,6 +140,7 @@ class SystemVolume(private val am: AudioManager?) {
             refresh()
             return false
         }
+        max = sysMax
         step = target
         return true
     }
@@ -321,7 +330,7 @@ fun rememberVolumeController(geo: RoomGeo, spec: VolumeSpec, sprite: ImageBitmap
     val minHalf = with(dens) { 30.dp.toPx() }
     val vg = remember(geo, spec, sprite, minHalf) { VolumeGeo(spec, geo.fit, sprite, minHalf) }
     val ctrl = remember(vg, sv) { VolumeController(spec, sprite, vg, sv, scope, view) }
-    LaunchedEffect(ctrl, sv.step, ctrl.dragging) {
+    LaunchedEffect(ctrl, sv.step, sv.max, ctrl.dragging) {
         if (!ctrl.dragging) ctrl.shown.animateTo(sv.fraction, spring(dampingRatio = 0.85f, stiffness = 220f))
     }
     return ctrl

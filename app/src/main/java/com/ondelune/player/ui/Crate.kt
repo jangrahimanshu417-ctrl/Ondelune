@@ -66,6 +66,7 @@ import com.ondelune.player.library.Album
 import com.ondelune.player.library.FolderNode
 import com.ondelune.player.library.Library
 import com.ondelune.player.library.Track
+import com.ondelune.player.library.normalize
 import com.ondelune.player.store.Playlist
 import com.ondelune.player.store.SmartEngine
 import com.ondelune.player.store.SmartList
@@ -220,9 +221,19 @@ internal fun smartMenu(state: AppState, s: SmartList, scope: CoroutineScope) {
 @Composable
 internal fun BrowseEmpty(loading: Boolean, look: SettingsLook, modifier: Modifier = Modifier) {
     val skin = LocalSkin.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val noAccess = remember(loading) {
+        androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_MEDIA_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
     Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Text(
-            if (loading) "Gathering your records…" else "The crate is empty for now. Add music to the phone, or choose other folders in Settings → Library.",
+            when {
+                loading -> "Gathering your records…"
+                // 2.16.0: without music access the crate can never fill; say what actually helps.
+                !noAccess -> "The crate is empty for now. Add music to the phone, or choose other folders in Settings → Library."
+                else -> "Ondelune needs access to your music. Allow Music and audio for Ondelune in App info, then come back."
+            },
             color = look.inkDim,
             fontFamily = skin.displayItalic,
             fontStyle = FontStyle.Italic,
@@ -722,7 +733,8 @@ private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
         } else {
             val m = LinkedHashMap<Char, Int>()
             songs.forEachIndexed { i, t ->
-                val c = t.title.firstOrNull()?.let { if (it.isLetter()) it.uppercaseChar() else '#' } ?: '#'
+                // 2.16.0: the same normalised key songsAZ is sorted by (raw "É"/"(" gave stray letters and '#' mid-list).
+                val c = normalize(t.title).firstOrNull()?.let { if (it.isLetter()) it.uppercaseChar() else '#' } ?: '#'
                 if (c !in m) m[c] = i
             }
             m

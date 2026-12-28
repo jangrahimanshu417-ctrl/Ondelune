@@ -1,6 +1,7 @@
 package com.ondelune.player.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,16 +63,35 @@ import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
 import com.ondelune.player.library.Saf
 import com.ondelune.player.store.Store
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** First-launch cinematic: the smoked dust cover lifts away from the deck. Tap to skip. */
 @Composable
 fun IntroOverlay(onDone: () -> Unit) {
     // v1.0.0: the Year's pressing room (press, steam, the glowing record) when its pictures are in the app.
     val ctx = LocalContext.current
-    val press = remember { runCatching { pressIntroAvailable(ctx) }.getOrDefault(false) }
-    if (press) {
+    // 2.16.0: the asset check (and the press scene's config and fonts) is read off the main thread, so the very first
+    // frame has no hitch; both caches are then warm for PressIntro. Until it answers, the stage stays black.
+    val press by produceState<Boolean?>(null) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                pressIntroAvailable(ctx).also {
+                    if (it) {
+                        RecapPlates.config(ctx)
+                        RecapPlates.fonts(ctx)
+                    }
+                }
+            }.getOrDefault(false)
+        }
+    }
+    if (press == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+    if (press == true) {
         PressIntro(onDone)
         return
     }
@@ -145,6 +166,17 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
     LaunchedEffect(step) { Prefs.onboardStep = step.name }
     LaunchedEffect(granted) { if (granted && step == OnboardStep.PERMISSION) step = OnboardStep.BACKUP }
     // v2.11.0 F4: after a backup was restored in setup, the room, shelf and view it brought back are kept (setup ends after the music source).
+    // 2.16.0: Back goes to the previous step; on the first step it leaves the app as before.
+    val prev = when (step) {
+        OnboardStep.SOURCE -> OnboardStep.BACKUP
+        OnboardStep.FOLDERS -> OnboardStep.SOURCE
+        OnboardStep.GALLERY -> OnboardStep.SOURCE
+        OnboardStep.SHELF -> OnboardStep.GALLERY
+        OnboardStep.VIEW -> OnboardStep.SHELF
+        OnboardStep.BACKUP -> if (granted) null else OnboardStep.PERMISSION
+        OnboardStep.PERMISSION -> null
+    }
+    BackHandler(enabled = prev != null) { prev?.let { step = it } }
     val afterSource: () -> Unit = { if (consumeSetupRestored(context)) onFinish() else step = OnboardStep.GALLERY }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -186,14 +218,19 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
                     "Listen to everything on the phone, or only to the folders you choose. You can change this later in Settings.",
                 ) {
                     GoldButton("Whole phone", filled = true) {
-                        Prefs.sourceMode = "all"
-                        state.libraryVersion++
+                        // 2.16.0: "all" is the default; bumping anyway started a second, redundant scan during setup.
+                        if (Prefs.sourceMode != "all") {
+                            Prefs.sourceMode = "all"
+                            state.libraryVersion++
+                        }
                         afterSource()
                     }
                     GoldButton("Choose folders") { step = OnboardStep.FOLDERS } // 2.6.0 F1: in-app list, no system picker
                 }
                 OnboardStep.FOLDERS -> FolderStep(
                     state,
+                    granted,
+                    onAskPermission,
                     onSystemPicker = { treePicker.launch(null) },
                     onBack = { step = OnboardStep.SOURCE },
                     onDone = { afterSource() },

@@ -123,10 +123,11 @@ object BackupFiles {
      * v2.6.0 B1: writes [payload] as a backup, safely. The bytes go to a hidden .part file, are flushed and synced,
      * read back and decoded (with [password] when set) and their counts compared with what was saved; only then is the
      * file renamed into place. A file that fails is deleted and the old backups stay untouched. After a good save:
-     * REPLACE_LATEST removes the backup that was newest before it, AUTO removes the previous automatic one, and only
-     * the newest [KEEP] stay. Throws when nothing could be saved. Call off the main thread.
+     * REPLACE_LATEST removes the backup that was newest before it; AUTO keeps the newest [KEEP] of this install's own
+     * automatic saves ([ownAutos], newest first); manual saves keep the newest [KEEP] of the rest (2.16.0).
+     * Throws when nothing could be saved. Call off the main thread.
      */
-    fun save(context: Context, payload: org.json.JSONObject, mode: SaveMode, password: CharArray?, previousAuto: String? = null): Saved {
+    fun save(context: Context, payload: org.json.JSONObject, mode: SaveMode, password: CharArray?, ownAutos: List<String> = emptyList()): Saved {
         val encrypted = password != null && password.isNotEmpty()
         val kind = if (mode == SaveMode.AUTO) "auto" else "manual"
         val bytes = BackupCodec.encode(payload, kind, password)
@@ -137,7 +138,7 @@ object BackupFiles {
                 writeVerified(directDir(), fileName(mode == SaveMode.AUTO, encrypted), bytes, password, expected)
             }.getOrNull()
             if (made != null) {
-                prune(context, made, mode, before, previousAuto)
+                prune(context, made, mode, before, ownAutos)
                 scan(context, made)
                 return Saved(DIRECT_LABEL, made.name, made.absolutePath)
             }
@@ -146,7 +147,8 @@ object BackupFiles {
         saveFallback(context, name, bytes, password, expected)
         // Without All files access, MediaStore shows (and lets us delete) only this install's own files; with it, it
         // would show every install's, so then nothing is removed here.
-        if (mode == SaveMode.AUTO && !hasDirect()) runCatching { pruneFallbackAuto(context, name) }
+        // 2.16.0: manual saves are trimmed to the newest [KEEP] here too (before, only the direct path did it).
+        if (!hasDirect()) runCatching { pruneFallback(context, name, auto = mode == SaveMode.AUTO) }
         return Saved(FALLBACK_PATH, name)
     }
 
@@ -177,15 +179,19 @@ object BackupFiles {
     }
 
     /**
-     * After [made] verified: the mode's replacement, then (manual saves only) the newest [KEEP]. Never touches [made].
-     * AUTO removes only [previousAuto], the automatic file this install saved last, never a manual backup and never
-     * an automatic one left by an earlier install, and does no keep-[KEEP] trimming.
+     * After [made] verified: the mode's replacement, then the newest [KEEP]. Never touches [made].
+     * AUTO removes only this install's own automatic files ([ownAutos]) beyond the newest [KEEP] (with [made]), never a
+     * manual backup and never an automatic one left by an earlier install. Manual saves trim everything else
+     * (this install's automatic saves excluded, so daily saves never push the listener's own backups out).
      */
-    private fun prune(context: Context, made: java.io.File, mode: SaveMode, before: List<java.io.File>, previousAuto: String?) {
+    private fun prune(context: Context, made: java.io.File, mode: SaveMode, before: List<java.io.File>, ownAutos: List<String>) {
         val gone = ArrayList<java.io.File>()
         when (mode) {
             SaveMode.REPLACE_LATEST -> before.firstOrNull()?.let { gone += it }
-            SaveMode.AUTO -> previousAuto?.let { p -> before.firstOrNull { it.absolutePath == p && isAuto(it.name) } }?.let { gone += it }
+            SaveMode.AUTO -> {
+                val stale = ownAutos.filter { it != made.absolutePath }.drop(KEEP - 1).toHashSet()
+                before.filter { it.absolutePath in stale && isAuto(it.name) }.forEach { gone += it }
+            }
             SaveMode.NEW -> Unit
         }
         for (f in gone) if (f.absolutePath != made.absolutePath && isOwn(f.name)) runCatching { f.delete() }
@@ -193,7 +199,8 @@ object BackupFiles {
             if (gone.isNotEmpty()) scan(context, *gone.toTypedArray())
             return
         }
-        val all = directFiles()
+        val autos = runCatching { AutoBackup.ownAutoPaths(context) }.getOrDefault(emptyList()).toHashSet()
+        val all = directFiles().filter { it.absolutePath !in autos }
         all.drop(KEEP).forEach { f ->
             if (f.absolutePath != made.absolutePath && isOwn(f.name)) runCatching { if (f.delete()) gone += f }
         }
@@ -291,23 +298,28 @@ object BackupFiles {
         }
     }
 
-    /** After a verified automatic save to the fallback folder: its earlier automatic saves go (only this install's own). */
-    private fun pruneFallbackAuto(context: Context, keep: String) {
+    /**
+     * After a verified save to the fallback folder: only the newest [KEEP] of its kind stay (automatic or manual, only
+     * this install's own files, never [keep]). 2.16.0: automatic saves keep 5 too, and manual saves are trimmed here.
+     */
+    private fun pruneFallback(context: Context, keep: String, auto: Boolean) {
         val resolver = context.contentResolver
         val col = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val old = ArrayList<Long>()
+        val mine = ArrayList<Long>()
         resolver.query(
             col,
             arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
             "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
             arrayOf("$PREFIX%", "$FALLBACK_PATH%"),
-            null,
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC",
         )?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
-                if (name != keep && isOwn(name) && isAuto(name)) old += c.getLong(0)
+                if (name != keep && isOwn(name) && isAuto(name) == auto) mine += c.getLong(0)
             }
         }
+        // [keep] is the newest of its kind, so KEEP - 1 others stay beside it.
+        val old = mine.drop(KEEP - 1)
         // Files another install made cannot be deleted without asking; they are simply left.
         for (id in old) runCatching { resolver.delete(android.content.ContentUris.withAppendedId(col, id), null, null) }
     }

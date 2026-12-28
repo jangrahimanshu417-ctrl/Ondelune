@@ -72,8 +72,10 @@ object QueueMemory {
             val id = p.getMediaItemAt(i).mediaId.toLongOrNull() ?: return null
             ids += id
         }
-        val index = p.currentMediaItemIndex.coerceIn(0, n - 1)
         val ended = p.playbackState == Player.STATE_ENDED
+        // 2.16.0: a finished queue is kept from the first song of its play order (it replays from the start, not just its last song).
+        val first = p.currentTimeline.getFirstWindowIndex(p.shuffleModeEnabled).let { if (it == C.INDEX_UNSET) 0 else it }
+        val index = (if (ended) first else p.currentMediaItemIndex).coerceIn(0, n - 1)
         val pos = if (ended) 0L else p.currentPosition.coerceAtLeast(0L)
         return Saved(ids, index, pos, p.shuffleModeEnabled, p.repeatMode, if (p.shuffleModeEnabled) shuffleOrderOf(p) else null)
     }
@@ -133,6 +135,9 @@ object QueueMemory {
             lastHash = null
         }
     }
+
+    /** 2.16.0: a saved queue file exists (cheap; no parsing), so a media-button Play has something to resume. */
+    fun hasSaved(context: Context): Boolean = runCatching { File(context.filesDir, FILE).length() > 0L }.getOrDefault(false)
 
     /** Reads the saved queue (off the main thread); null when there is none. */
     fun read(context: Context): Saved? = synchronized(lock) {

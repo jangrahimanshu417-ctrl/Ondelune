@@ -185,7 +185,7 @@ class Library(val tracks: List<Track>, val allFolderCounts: Map<String, Int>) {
                 tracks = sorted,
                 dateAdded = list.maxOf { it.dateAdded },
             )
-        }.sortedBy { normalize(it.title) }
+        }.map { normalize(it.title) to it }.sortedBy { it.first }.map { it.second } // 2.16.0: keys made once, not per comparison
         albumById = albums.associateBy { it.id }
 
         val byArtist = HashMap<String, MutableList<Album>>()
@@ -193,7 +193,7 @@ class Library(val tracks: List<Track>, val allFolderCounts: Map<String, Int>) {
         artists = byArtist.map { (name, list) ->
             val sortedAlbums = list.sortedWith(compareBy<Album>({ it.year }, { it.title }))
             Artist(name, sortedAlbums, sortedAlbums.flatMap { it.tracks })
-        }.sortedBy { normalize(it.name) }
+        }.map { normalize(it.name) to it }.sortedBy { it.first }.map { it.second } // 2.16.0: keys made once, not per comparison
         artistByName = artists.associateBy { it.name }
 
         val byGenre = HashMap<String, MutableList<Track>>()

@@ -169,7 +169,8 @@ object SmartEngine {
 
     private fun moodOf(label: String): Mood? = Mood.entries.firstOrNull { it.label.equals(label, ignoreCase = true) || it.name == label }
 
-    fun evaluate(list: SmartList, library: Library, favourites: Set<Long>, stats: Map<Long, TrackStats>): List<Track> {
+    // 2.16.0: an optional shuffle seed, so one open of a Random list keeps a single order for the visit.
+    fun evaluate(list: SmartList, library: Library, favourites: Set<Long>, stats: Map<Long, TrackStats>, seed: Long? = null): List<Track> {
         val now = System.currentTimeMillis()
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val moodRule = list.rules.firstOrNull { it.field == RuleField.MOOD && it.op == RuleOp.IS }
@@ -287,7 +288,7 @@ object SmartEngine {
         fun sortKey(t: Track, raw: String): String = sortKeys.getOrPut(t.id) { normalize(raw) }
         val sorted = when (list.sort) {
             SmartSort.MOOD_FIT -> if (sortMood != null) matched.sortedByDescending { moodScore(it, sortMood) } else matched
-            SmartSort.RANDOM -> matched.shuffled()
+            SmartSort.RANDOM -> if (seed != null) matched.shuffled(kotlin.random.Random(seed)) else matched.shuffled()
             SmartSort.TITLE -> matched.sortedBy { sortKey(it, it.title) }
             SmartSort.ARTIST -> matched.sortedWith(compareBy({ sortKey(it, it.artist) }, { it.album }, { it.trackNo }))
             SmartSort.ALBUM -> matched.sortedWith(compareBy({ sortKey(it, it.album) }, { it.trackNo }))

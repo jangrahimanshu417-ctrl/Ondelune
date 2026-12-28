@@ -1,7 +1,9 @@
 package com.ondelune.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ondelune.player.audio.AnalysisService
 import com.ondelune.player.audio.AuditMaster
 import com.ondelune.player.audio.AuditSeal
 import com.ondelune.player.audio.LibraryAudit
@@ -31,31 +34,48 @@ fun LibraryAuditGroup(state: AppState) {
     val skin = LocalSkin.current
     val context = LocalContext.current
     val progress by LibraryAudit.progress.collectAsState()
+    // 2.16.0: the audit runs in AnalysisService; queued behind the mood listening it is "running" before progress shows it.
+    val jobs by AnalysisService.running.collectAsState()
+    val running = progress.running || AnalysisService.AUDIT in jobs
     val ver = LibraryAudit.version.intValue
     var showFindings by remember { mutableStateOf(false) }
-    val results = remember(ver, progress.running) { runCatching { LibraryAudit.results() }.getOrDefault(emptyList()) }
+    // 2.16.0: only records still in the library (a deleted file's finding no longer lingers until the next full audit).
+    val lib = state.library
+    val results = remember(ver, progress.running, lib) {
+        val all = runCatching { LibraryAudit.results() }.getOrDefault(emptyList())
+        val uris = lib?.tracks?.mapTo(HashSet()) { it.uri.toString() }
+        if (uris == null) all else all.filter { it.uri in uris }
+    }
     val intact = results.count { it.seal == AuditSeal.INTACT }
     val damaged = results.filter { it.seal == AuditSeal.DAMAGED }
     val unsigned = results.count { it.seal == AuditSeal.NO_SIGNATURE }
     val counterfeit = results.filter { it.master == AuditMaster.FROM_16_BIT || it.master == AuditMaster.FROM_LOWER_RATE }
 
     SettingGroup("Library audit") {
-        SettingRow(
+        // 2.16.0 (pass3-extras #8): a run cut short says so ("Stopped · 312 of 2,400 checked"), never the plain summary.
+        val stopped = if (running) null else progress.stoppedLine()
+        val summary = "${"%,d".format(intact)} intact · ${damaged.size} damaged · $unsigned without signature · ${counterfeit.size} not a true master"
+        SettingStack(
             RowIcon.SEAL,
             "Audit the library",
             when {
                 progress.running -> "Reading every FLAC against its signature… ${"%,d".format(progress.done)} / ${"%,d".format(progress.total)}"
+                running -> "The audit is about to begin…"
+                stopped != null -> "$stopped · tap Continue to finish" + if (results.isNotEmpty()) "\n$summary" else ""
                 results.isEmpty() -> "Checks each FLAC against its own signature and spots masters that are not what they claim. It also runs overnight while the phone charges."
-                else -> "${"%,d".format(intact)} intact · ${damaged.size} damaged · $unsigned without signature · ${counterfeit.size} not a true master"
+                else -> summary
             },
         ) {
-            if (progress.running) {
-                GoldButton("Cancel") { LibraryAudit.cancel() }
-            } else {
-                GoldButton("Audit") {
-                    LibraryAudit.runNow(context, state.library?.tracks)
-                    state.toast("The audit has begun, quietly")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (running) {
+                    GoldButton("Cancel") { LibraryAudit.cancel() }
+                } else {
+                    GoldButton(if (stopped != null) "Continue" else "Audit") {
+                        LibraryAudit.runNow(context, state.library?.tracks)
+                        state.toast("The audit has begun, quietly")
+                    }
                 }
+                GoldButton("View report") { state.ui.report = "audit" } // 2.16.0: The Library Audit report
             }
         }
         if (damaged.isNotEmpty() || counterfeit.isNotEmpty()) {

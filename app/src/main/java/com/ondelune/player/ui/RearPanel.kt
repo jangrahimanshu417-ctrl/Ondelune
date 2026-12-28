@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
+import com.ondelune.player.audio.AnalysisService
 import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AudioBus
 import com.ondelune.player.audio.DirectEngine
@@ -395,14 +397,19 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
     }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            Prefs.treeUris = Prefs.treeUris + uri.toString()
             val rel = Saf.relativePathOf(uri)
             if (rel != null) {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                if (uri.toString() !in Prefs.treeUris) Prefs.treeUris = Prefs.treeUris + uri.toString() // 2.16.0: no duplicate grants
+                val already = Prefs.sourceMode == "folders" && rel in Prefs.chosenFolders
                 Prefs.chosenFolders = Prefs.chosenFolders + rel
+                Prefs.excludedFolders = Prefs.excludedFolders - rel // 2.16.0: a folder picked on purpose is not left excluded
                 Prefs.sourceMode = "folders"
                 state.libraryVersion++
-                state.toast(if (rel.isEmpty()) "Whole storage added" else "Added $rel")
+                state.toast(if (already) "${rel.ifEmpty { "Whole storage" }} is already in your library" else if (rel.isEmpty()) "Whole storage added" else "Added $rel")
+            } else {
+                // 2.16.0 (pass3-settings #3): a folder Ondelune cannot map used to do nothing at all, silently; nothing is kept for it.
+                state.toast("This folder can't be added: Ondelune can only use folders on the phone's storage or a memory card")
             }
         }
     }
@@ -431,7 +438,10 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
             SmallCaps("Folders with music", skin.textDim, size = 9.sp)
             Spacer(Modifier.height(4.dp))
             if (folders.isEmpty()) Text("No music folders found yet.", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
-            folders.forEach { (path, count) ->
+            // 2.16.0 (pass3-settings SMOOTH, card SETTINGS #4): the cover-screen preview shows only the first rows; keyed rows.
+            val shownFolders = if (LocalSettingsPreview.current) folders.take(4) else folders
+            shownFolders.forEach { (path, count) ->
+                key(path) {
                 ConsoleRowScope(path) { m ->
                 // The dial turns through the folder's states: Use / Not used / Excluded, or Included / Excluded.
                 if (mode == "folders") {
@@ -453,22 +463,29 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
                         Text(path, color = skin.text, fontSize = 15.sp, fontFamily = skin.display)
                         Text("$count songs", color = skin.textDim, fontSize = 11.sp, fontFamily = skin.body)
                     }
+                    // 2.16.0 (pass3-settings #2): touch does what the dial does; Use and Exclude are never both lit.
                     if (mode == "folders") {
-                        Chip("Use", path in chosen) {
-                            Prefs.chosenFolders = if (path in chosen) chosen - path else chosen + path
+                        Chip("Use", path in chosen && path !in excluded) {
+                            val use = path !in chosen || path in excluded
+                            Prefs.chosenFolders = if (use) chosen + path else chosen - path
+                            if (use) Prefs.excludedFolders = excluded - path
                             state.libraryVersion++
                         }
                         Spacer(Modifier.width(6.dp))
                     }
                     Chip("Exclude", path in excluded) {
-                        Prefs.excludedFolders = if (path in excluded) excluded - path else excluded + path
+                        val exclude = path !in excluded
+                        Prefs.excludedFolders = if (exclude) excluded + path else excluded - path
+                        if (exclude && mode == "folders") Prefs.chosenFolders = chosen - path
                         state.libraryVersion++
                     }
+                }
                 }
                 }
             }
             val extraChosen = chosen.filter { c -> folders.none { it.key == c } }
             extraChosen.forEach { c ->
+                key(c) {
                 ConsoleRowScope(c.ifEmpty { "Whole storage" }) { m ->
                 RegisterPress(true) {
                     Prefs.chosenFolders = Prefs.chosenFolders - c
@@ -480,6 +497,7 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
                         Prefs.chosenFolders = Prefs.chosenFolders - c
                         state.libraryVersion++
                     }
+                }
                 }
                 }
             }
@@ -509,6 +527,17 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
             GoldButton("Rescan") { state.libraryVersion++ }
         }
     }
+    // 2.16.0: the page the record box opens on (Prefs.crateDefault; Back from it closes the crate).
+    SettingGroup("The record box") {
+        SettingStack(RowIcon.VIEW, "Crate opens on", "The page the record box opens on. Back from it closes the box") {
+            val keys = listOf("ALBUMS", "PLAYLISTS", "ARTISTS", "SONGS", "RECENT", "GENRES", "FOLDERS", "SMART")
+            val cur = remember(prefsVersion) { Prefs.crateDefault }
+            Pills(
+                listOf("Albums", "Playlists", "Artists", "Songs", "Recent", "Genres", "Folders", "Smart lists"),
+                keys.indexOf(cur).coerceAtLeast(0),
+            ) { Prefs.crateDefault = keys[it] }
+        }
+    }
     // v0.8: setup only. Your playlists and smart lists (new, edit, play) live behind the record box.
     SettingGroup("Playlist files") {
         SettingRow(
@@ -527,20 +556,38 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
     }
     SettingGroup("Mood engine") {
         val total = lib?.tracks?.size ?: 0
-        val analysed = remember(storeVersion, mood) { Store.moodCount() }
-        SettingRow(
+        // 2.16.0: "Listen now" runs in AnalysisService (to the end, screen off or app closed); a charging run still shows here.
+        val jobs by AnalysisService.running.collectAsState()
+        val userRun = AnalysisService.MOOD in jobs || (mood.running && mood.user)
+        val moodRunning = mood.running || userRun
+        // 2.16.0 (pass3-extras #1): counted as the run counts (tracks that could not be read included), so a finished
+        // library says so and the number never drops when a run ends; the unreadable ones are named apart.
+        val moodCounts = rememberMoodCounts(state, moodRunning)
+        val heard = if (mood.running) maxOf(mood.done, moodCounts.attempted) else moodCounts.attempted
+        val of = if (total > 0) total else mood.total
+        val unread = if (moodCounts.failed > 0) " · ${"%,d".format(moodCounts.failed)} could not be read" else ""
+        SettingStack(
             RowIcon.MOOD,
             "Mood engine",
             when {
-                mood.running -> "Listening to your library… ${"%,d".format(mood.done)} / ${"%,d".format(mood.total)}"
+                userRun -> "Listening to your library… ${"%,d".format(heard)} / ${"%,d".format(of)}"
+                mood.running && mood.resting -> "Listening while the phone charges… ${"%,d".format(heard)} / ${"%,d".format(of)}"
+                mood.running -> "Listening to your library… ${"%,d".format(heard)} / ${"%,d".format(of)}"
                 total == 0 -> "Waiting for your library"
-                analysed >= total -> "Every record has been listened to"
-                else -> "Listened to ${"%,d".format(analysed)} / ${"%,d".format(total)}. It listens while the phone charges."
+                moodCounts.attempted >= total -> "Every record has been listened to$unread"
+                mood.lowBattery -> "Paused at ${"%,d".format(heard)} / ${"%,d".format(of)}: the battery is low. It continues while the phone charges$unread"
+                mood.resting -> "Paused at ${"%,d".format(heard)} / ${"%,d".format(of)} — it continues while the phone charges$unread"
+                else -> "Listened to ${"%,d".format(heard)} / ${"%,d".format(of)}$unread. It listens while the phone charges."
             },
         ) {
-            GoldButton("Listen now", enabled = !mood.running) {
-                MoodScheduler.runNow(context)
-                state.toast("The mood engine is listening")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (userRun) {
+                    GoldButton("Stop") { AnalysisService.stop(context, AnalysisService.MOOD) }
+                } else {
+                    // Enabled during a charging run too: the user's run takes it over (MoodRunner).
+                    GoldButton("Listen now") { startListening(context, state) }
+                }
+                GoldButton("View report") { state.ui.report = "mood" }
             }
         }
         Text(

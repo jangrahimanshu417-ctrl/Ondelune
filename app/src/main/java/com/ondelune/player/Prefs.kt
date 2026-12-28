@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,7 +40,7 @@ object Prefs {
     }
 
     private fun bump() {
-        _version.value = _version.value + 1
+        _version.update { it + 1 } // 2.16.0: atomic (writes come from several threads)
     }
 
     private fun putBoolean(key: String, value: Boolean) {
@@ -211,9 +212,10 @@ object Prefs {
         get() = sp.getBoolean("auto_backup", true)
         set(value) = putBoolean("auto_backup", value)
 
-    /** v2.6.0 B3: also save one on a schedule: 0 = off (default), 6, 24 or 168 hours. */
+    /** v2.6.0 B3: also save one on a schedule: 0 = off, 6, 24 or 168 hours. */
+    // 2.16.0: the default follows the switch (daily while automatic backup is on), as the backup screen sets it.
     var backupEveryHours: Int
-        get() = sp.getInt("backup_every_hours", 0)
+        get() = sp.getInt("backup_every_hours", if (autoBackup) 24 else 0)
         set(value) = putInt("backup_every_hours", value)
 
     /** v2.5.2: the shared backup folder the listener chose once (a document tree URI, e.g. /Backups); "" = none. */
@@ -416,6 +418,12 @@ object Prefs {
 
     // ---------- end v0.8 ----------
 
+    /** 2.16.0: the crate tab the record box opens on ("home"); one of [CRATE_TABS], anything else reads as "ALBUMS". */
+    val CRATE_TABS = listOf("RECENT", "ARTISTS", "ALBUMS", "PLAYLISTS", "SONGS", "GENRES", "FOLDERS", "SMART")
+    var crateDefault: String
+        get() = (sp.getString("crate_default", "ALBUMS") ?: "ALBUMS").takeIf { it in CRATE_TABS } ?: "ALBUMS"
+        set(value) = putString("crate_default", if (value in CRATE_TABS) value else "ALBUMS")
+
     // ---------- v0.9 B: The Ondelune Year and the next-track slip ----------
 
     /** The name pressed on the Ondelune Year's label ("Pressed for <name> · 2026"); edited in Settings › Listening. v2.8.0: no default name (blank = "you"). */
@@ -452,6 +460,8 @@ object Prefs {
         return o
     }
 
+    private val MERGED_SETS = setOf("hall_seen", "eggs_found", "egg_gold_ids", "imported_playlists", "direct_bad", "direct_trusted")
+
     fun importJson(o: JSONObject) {
         val e = sp.edit()
         val current = sp.all
@@ -463,6 +473,8 @@ object Prefs {
             // v2.11.0 F4: setup's own state stays with this install, so a restore during first-time setup keeps setup
             // on screen (it then asks where the music lives on this phone).
             if (key == "onboarding_done" || key == "onboard_step") continue
+            // 2.16.0: the queue's "playing from" belongs to the queue files, which a backup does not carry.
+            if (key == "play_context") continue
             val item = o.optJSONObject(key) ?: continue
             // v2.2.0 final3: a value whose type differs from the stored one would make every typed getter throw
             // ClassCastException (crash on each launch); skip it, and skip NaN/Infinity floats.
@@ -480,6 +492,20 @@ object Prefs {
                     val arr = item.optJSONArray("v") ?: JSONArray()
                     val set = HashSet<String>()
                     for (i in 0 until arr.length()) set += arr.optString(i)
+                    // 2.16.0: record-keeping sets are joined, never shrunk (awards not re-announced, eggs and imported
+                    // playlists kept, a DAC format reported bad never tried again).
+                    if (key in MERGED_SETS) (existing as? Set<*>)?.forEach { if (it is String) set += it }
+                    if (key == "eggs_found") {
+                        // "id=foundAt": one entry per egg, the first find kept.
+                        val first = HashMap<String, String>()
+                        for (v in set) {
+                            val id = v.substringBefore('=')
+                            val old = first[id]
+                            if (old == null || (v.substringAfter('=').toLongOrNull() ?: Long.MAX_VALUE) < (old.substringAfter('=').toLongOrNull() ?: Long.MAX_VALUE)) first[id] = v
+                        }
+                        set.clear()
+                        set += first.values
+                    }
                     e.putStringSet(key, set)
                 }
             }

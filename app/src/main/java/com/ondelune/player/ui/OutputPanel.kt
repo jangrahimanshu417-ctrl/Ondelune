@@ -214,7 +214,12 @@ fun CeilingChoice() {
     val prefsVersion by Prefs.version.collectAsState()
     val ceil = remember(prefsVersion) { DirectEngine.ceiling }
     val cs = listOf(0.5f, 0.6f, 0.75f, 0.9f, 1f)
-    RegisterChoice(cs.map { "${(it * 100).toInt()}%" }, cs.indexOfFirst { kotlin.math.abs(ceil - it) < 0.01f }.coerceAtLeast(0)) { DirectEngine.setCeiling(cs[it]) }
+    // 2.16.0: a stored ceiling between the options (0.3..1 is allowed) starts the dial on the nearest one, so a hold
+    // without turning never drops the ceiling to 50 %; and it sets nothing unless the dial was turned off it.
+    val near = cs.indices.minBy { kotlin.math.abs(cs[it] - ceil) }
+    RegisterChoice(cs.map { "${(it * 100).toInt()}%" }, near) { i ->
+        if (i != near || kotlin.math.abs(ceil - cs[i]) < 0.01f) DirectEngine.setCeiling(cs[i])
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (c in listOf(0.5f, 0.6f, 0.75f, 0.9f, 1f)) {
             Chip("${(c * 100).toInt()}%", kotlin.math.abs(ceil - c) < 0.01f) { DirectEngine.setCeiling(c) }
@@ -232,9 +237,12 @@ fun OutputFacts(showCeiling: Boolean) {
     val engineInUse by AudioBus.engineInUse.collectAsState()
     val decoder by AudioBus.decoder.collectAsState()
     var counters by remember { mutableStateOf(LongArray(13)) }
-    LaunchedEffect(direct.open) {
+    // 2.16.0: in the console's cover preview the counters are read once, not polled.
+    val preview = LocalSettingsPreview.current
+    LaunchedEffect(direct.open, preview) {
         while (direct.open) {
             counters = DirectEngine.counters()
+            if (preview) break
             delay(1000)
         }
     }

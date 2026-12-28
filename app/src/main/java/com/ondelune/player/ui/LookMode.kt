@@ -199,6 +199,9 @@ fun LookOverlay(
         val navBottom = with(dens) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
         fun cycle(dir: Int) {
+            // 2.16.0: a room chosen now wins over one still downloading from an earlier tap.
+            pending = null
+            pendingFrom = null
             // v2.2.0 polish: read the live set (the swipe gesture keeps the first composition's copy, so new downloads were skipped).
             val have = SkinStore.installed.value
             val list = SkinStore.catalog.map { it.id }.filter { it in have }
@@ -278,7 +281,10 @@ fun LookOverlay(
                 .padding(bottom = navBottom + 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val name = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: skin.spec.name
+            // 2.16.0: observed, so rooms that arrive with the online index join the row.
+            val catVer by SkinStore.catalogVersion.collectAsState()
+            val catalog = remember(catVer) { SkinStore.catalog }
+            val name = catalog.firstOrNull { it.id == current }?.name ?: skin.spec.name
             SmallCaps(name, skin.accent, size = 10.sp, spacing = 3.sp)
             Spacer(Modifier.height(6.dp))
             Row(
@@ -286,11 +292,14 @@ fun LookOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SkinStore.catalog.forEach { info ->
+                catalog.forEach { info ->
                     val has = info.id in installed
                     val d = downloads[info.id]
                     LookThumb(info, selected = info.id == current, installed = has, progress = if (d != null && d.running) d.progress else null) {
                         if (has) {
+                            // 2.16.0: a finishing download no longer overrides this later choice.
+                            pending = null
+                            pendingFrom = null
                             if (Prefs.skinId != info.id) {
                                 Prefs.skinId = info.id
                                 view.haptic(HapticFeedbackConstants.CONFIRM)
@@ -425,7 +434,9 @@ private fun LookKeepCard(ui: UiState) {
 private fun LookThumb(info: SkinInfo, selected: Boolean, installed: Boolean, progress: Float?, onClick: () -> Unit) {
     val skin = LocalSkin.current
     val context = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, info.id) {
+    // 2.16.0: packVersion too, so an updated room shows its new preview.
+    val pv by SkinStore.packVersion.collectAsState()
+    val img by produceState<ImageBitmap?>(null, info.id, pv) {
         value = withContext(Dispatchers.IO) { runCatching { SkinStore.preview(context, info.id) }.getOrNull() }
     }
     val shape = RoundedCornerShape(12.dp)

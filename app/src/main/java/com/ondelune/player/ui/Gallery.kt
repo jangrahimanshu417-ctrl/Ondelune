@@ -103,7 +103,9 @@ val SIGNATURE_ROOMS = setOf("taj", "riviera")
 @Composable
 private fun rememberRoomCard(info: SkinInfo, installed: Boolean): ImageBitmap? {
     val context = LocalContext.current
-    val img by produceState<ImageBitmap?>(null, info.id, installed) {
+    // 2.16.0: packVersion too, so the card shows the new picture right after a room update (Refresh).
+    val pv by SkinStore.packVersion.collectAsState()
+    val img by produceState<ImageBitmap?>(null, info.id, installed, pv) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 (if (installed || info.id == SkinStore.BUILT_IN) SkinStore.thumb(context, info.id, "portrait_full.webp", 720, 1440) else null)
@@ -165,12 +167,17 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
     val downloads by SkinStore.downloads.collectAsState()
     val installed by SkinStore.installed.collectAsState()
     val prefsVersion by com.ondelune.player.Prefs.version.collectAsState()
-    val current = remember(prefsVersion) { Prefs.skinId }
+    // 2.16.0: a chosen room that is not on this phone (e.g. restored from a backup) plays as Midnight; the card says so
+    // and that room offers its Download button instead of a disabled "In use".
+    val current = remember(prefsVersion, installed) { Prefs.skinId.takeIf { it in installed || it == SkinStore.BUILT_IN } ?: SkinStore.BUILT_IN }
     val metered = remember { SkinStore.isMetered(context) }
-    val skins = SkinStore.catalog
+    // 2.16.0: observed, so rooms that arrive with the online index appear while the picker is open.
+    val catVer by SkinStore.catalogVersion.collectAsState()
+    val skins = remember(catVer) { SkinStore.catalog }
     val pendingUse = PendingRoom.id
     val scope = rememberCoroutineScope()
-    val startPage = remember(skins.size) { skins.indexOfFirst { it.id == current }.coerceAtLeast(0) }
+    // 2.16.0: only the first page; the pager is keyed by id, so the shown card stays put when rooms are added.
+    val startPage = remember { skins.indexOfFirst { it.id == current }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = startPage) { skins.size }
     fun choose(info: SkinInfo) {
         view.haptic(HapticFeedbackConstants.CONFIRM)
@@ -245,7 +252,7 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
             if (info != null) {
                 val d = downloads[info.id]
                 val has = info.id in installed || info.id == SkinStore.BUILT_IN
-                val chosen = SkinStore.catalog.firstOrNull { it.id == current }?.name ?: "Midnight"
+                val chosen = skins.firstOrNull { it.id == current }?.name ?: "Midnight"
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
                         d != null && d.running -> Text(
@@ -289,7 +296,8 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                             Modifier.heightIn(min = 40.dp).tap {
                                 val del = {
                                     if (Prefs.skinId == info.id) Prefs.skinId = SkinStore.BUILT_IN
-                                    SkinStore.delete(context, info.id)
+                                    // 2.16.0: cancels a running refresh and deletes the files off the main thread.
+                                    SkinStore.deleteInBackground(context, info.id)
                                 }
                                 // During first-time setup the choice sheet sits under the setup screen: delete directly there.
                                 if (onboarding) {

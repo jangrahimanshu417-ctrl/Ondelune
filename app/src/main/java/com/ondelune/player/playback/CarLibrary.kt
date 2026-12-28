@@ -59,10 +59,14 @@ object CarArt {
         // v2.13.0: "np" marks now-playing art, which Android Auto shows as the Noir turntable.
         val b = album(albumId).buildUpon().appendQueryParameter(NOW_PLAYING, "1")
         if (record) b.appendQueryParameter(LOOK, LOOK_RECORD)
+        // 2.16.0: the URI differs in and out of the car, so the session's bitmap cache reloads the art when the
+        // car connects or leaves (the provider still picks the look from the live car state).
+        if (runCatching { AudioBus.carConnected.value }.getOrDefault(false)) b.appendQueryParameter(CAR, "1")
         return b.build()
     }
 
     const val NOW_PLAYING = "np"
+    const val CAR = "car"
 
     const val LOOK = "look"
     const val LOOK_RECORD = "record"
@@ -97,6 +101,13 @@ object CarLibrary {
     const val TAB_ARTISTS = "tab:artists"
     const val SHUFFLE = "shuffle:all"
     const val INFO = "info:open-phone"
+    /**
+     * 2.16.0: the Record Room's "Now spinning" tile (the loaded list or album). Its own id, so a tap can resume what is
+     * loaded; browsing it shows that list's or album's songs, and resolving it (nothing loaded) plays that list.
+     */
+    const val NOW_SPINNING_ID = "now:spinning"
+    /** 2.16.0: browse nodes whose children change while driving (queue, "Playing from", playlists, library). */
+    val LIVE_PARENTS: List<String> = listOf(ROOT, TAB_RECENT, TAB_PLAYLISTS, NOW_SPINNING_ID)
     /** v0.9.5: folder browsing; children are "folder:<encoded path>" nodes (browsable and playable, recursive). */
     const val TAB_FOLDERS = "tab:folders"
     /** v0.9.5: a drawn navy-and-gold record for nodes without their own cover (tabs, Shuffle all, artists without art). */
@@ -120,36 +131,119 @@ object CarLibrary {
 
     private val lock = Any()
     @Volatile private var lib: Library? = null
-    @Volatile private var index: SearchIndex? = null
-    private var loadedAt = 0L
+    // 2.16.0: the index remembers which library it belongs to, so it survives checks that find nothing changed.
+    @Volatile private var indexed: Pair<Library, SearchIndex>? = null
+    @Volatile private var loadedAt = 0L
+    // 2.16.0: what the loaded library was read from (MediaStore version/generation, audio rows, folder prefs).
+    @Volatile private var loadedGen: String? = null
+    @Volatile private var loadedAudio: String? = null
+    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private const val CHECK_MS = 60_000L
 
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** The library, loaded on demand (the service may start before any activity) and refreshed every few minutes. */
+    /** The library's own filters: a change here changes the library even when MediaStore did not change. */
+    private fun prefsKey(): String =
+        runCatching { "${Prefs.sourceMode}|${Prefs.chosenFolders.sorted()}|${Prefs.excludedFolders.sorted()}|${Prefs.minTrackSec}" }.getOrDefault("")
+
+    /** Cheap: MediaStore's version and generation (they move on any media change, photos included). */
+    private fun genKey(context: Context): String? = runCatching {
+        "${MediaStore.getVersion(context, MediaStore.VOLUME_EXTERNAL)}:${MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL)}|${prefsKey()}"
+    }.getOrNull()
+
+    /** Audio only: how many audio rows and the newest change among them (adds, edits and removals all move it). */
+    private fun audioKey(context: Context): String? = runCatching {
+        val uri = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        context.contentResolver.query(
+            uri, arrayOf(MediaStore.Audio.Media.GENERATION_MODIFIED), null, null, "${MediaStore.Audio.Media.GENERATION_MODIFIED} DESC",
+        )?.use { c -> "${c.count}:${if (c.moveToFirst()) c.getLong(0) else 0L}|${prefsKey()}" }
+    }.getOrNull()
+
+    /**
+     * The library, loaded on demand (the service may start before any activity). 2.16.0: a loaded library is
+     * returned at once; once a minute a background check reloads it only when MediaStore's audio or the library's
+     * folder settings changed (stale-while-revalidate). An empty library is re-read only when something changed.
+     */
     fun library(context: Context): Library? {
         if (!hasPermission(context)) return null
+        val cur = lib
+        if (cur != null && !cur.isEmpty) {
+            if (SystemClock.elapsedRealtime() - loadedAt >= CHECK_MS) refreshAsync(context.applicationContext ?: context)
+            return cur
+        }
         synchronized(lock) {
-            val now = SystemClock.elapsedRealtime()
-            val cur = lib
-            if (cur != null && now - loadedAt < 5 * 60_000L) return cur
-            val fresh = runCatching { LibraryRepository.load(context) }.getOrNull() ?: return cur
+            val again = lib
+            if (again != null && !again.isEmpty) return again
+            val gen = genKey(context)
+            if (again != null && gen != null && gen == loadedGen) return again
+            val audio = audioKey(context)
+            if (again != null && audio != null && audio == loadedAudio) {
+                loadedGen = gen
+                return again
+            }
+            // Neither check could be read: re-read an empty library at most every 30 s.
+            if (again != null && gen == null && audio == null && SystemClock.elapsedRealtime() - loadedAt < 30_000L) return again
+            val fresh = runCatching { LibraryRepository.load(context) }.getOrNull() ?: return again
             lib = fresh
-            index = null
-            loadedAt = now
+            loadedGen = gen
+            loadedAudio = audio
+            loadedAt = SystemClock.elapsedRealtime()
             return fresh
         }
     }
 
+    /** One background check at a time; the current library keeps serving while it runs. */
+    private fun refreshAsync(context: Context) {
+        if (!refreshing.compareAndSet(false, true)) return
+        val started = runCatching {
+            kotlin.concurrent.thread(name = "car-library", isDaemon = true, priority = Thread.NORM_PRIORITY - 1) {
+                try {
+                    refreshNow(context)
+                } finally {
+                    refreshing.set(false)
+                }
+            }
+        }.isSuccess
+        if (!started) refreshing.set(false)
+    }
+
+    private fun refreshNow(context: Context) {
+        runCatching {
+            if (!hasPermission(context)) return
+            val gen = genKey(context)
+            if (gen != null && gen == loadedGen) {
+                loadedAt = SystemClock.elapsedRealtime()
+                return
+            }
+            val audio = audioKey(context)
+            if (audio != null && audio == loadedAudio) {
+                loadedGen = gen
+                loadedAt = SystemClock.elapsedRealtime()
+                return
+            }
+            val fresh = LibraryRepository.load(context)
+            // The index is built here, not on the next voice command.
+            val idx = if (fresh.isEmpty) null else runCatching { SearchIndex(fresh) }.getOrNull()
+            synchronized(lock) {
+                lib = fresh
+                if (idx != null) indexed = fresh to idx
+                loadedGen = gen
+                loadedAudio = audio
+                loadedAt = SystemClock.elapsedRealtime()
+            }
+        }.onFailure { loadedAt = SystemClock.elapsedRealtime() }
+    }
+
     private fun searchIndex(lib: Library): SearchIndex {
-        index?.let { return it }
+        indexed?.let { (l, i) -> if (l === lib) return i }
         val made = SearchIndex(lib)
-        index = made
+        indexed = lib to made
         return made
     }
 
     fun isBrowseId(id: String): Boolean =
-        id == SHUFFLE || id.startsWith("track:") || id.startsWith("album:") || id.startsWith("playlist:") ||
+        id == SHUFFLE || id == NOW_SPINNING_ID || id.startsWith("track:") || id.startsWith("album:") || id.startsWith("playlist:") ||
             id.startsWith("smart:") || id.startsWith("artist:") || id.startsWith("folder:")
 
     // ---------------------------------------------------------------- Items
@@ -300,26 +394,52 @@ object CarLibrary {
         return list.subList(from.toInt(), to.toInt())
     }
 
+    /** 2.16.0: one page of [count] items made on demand (long tabs no longer build every row for each page). */
+    private fun <T> pageOf(count: Int, page: Int, pageSize: Int, make: (Int) -> T): List<T> {
+        if (pageSize <= 0 || page < 0) return List(count, make)
+        val from = page.toLong() * pageSize.toLong()
+        if (from >= count) return emptyList()
+        val to = minOf(count.toLong(), from + pageSize.toLong())
+        return (from.toInt() until to.toInt()).map(make)
+    }
+
     /** One page of a node's children. Without permission or music the root holds a single "open your phone" line. */
     fun children(context: Context, parentId: String, page: Int, pageSize: Int): List<MediaItem> {
         val lib = library(context)
         if (lib == null || lib.isEmpty) return if (parentId == ROOT) listOf(infoItem()) else emptyList()
+        // 2.16.0: the long tabs make only the rows of the asked page (same rows, same order).
+        if (parentId == TAB_ALBUMS) {
+            return pageOf(lib.albums.size + 1, page, pageSize) { i ->
+                if (i == 0) {
+                    grouped(folder(TAB_FOLDERS, "Folders", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, extras(STYLE_BROWSABLE to LIST, STYLE_PLAYABLE to LIST), subtitle = "Browse by folder"), "Browse")
+                } else {
+                    albumItem(lib.albums[i - 1], group = true)
+                }
+            }
+        }
+        if (parentId == TAB_ARTISTS) {
+            return pageOf(lib.artists.size, page, pageSize) { i ->
+                val a = lib.artists[i]
+                artistItem(a.name, a.albums.size, a.albums.firstOrNull()?.let { CarArt.album(it.id) })
+            }
+        }
+        if (parentId == NOW_SPINNING_ID) {
+            // 2.16.0: the loaded list's or album's own songs (their ids name that list, so a tap plays it from the song).
+            return nowSpinningTarget(lib)?.let { children(context, it, page, pageSize) } ?: emptyList()
+        }
         val all: List<MediaItem> = when {
             // v2.13.0 Noir: four tabs (Android Auto shows at most four); Folders lives at the top of Albums.
             parentId == ROOT -> listOf(
                 folder(TAB_RECENT, "Record Room", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, extras(STYLE_BROWSABLE to GRID, STYLE_PLAYABLE to GRID)),
                 folder(TAB_PLAYLISTS, "Crates", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS, extras(STYLE_BROWSABLE to GRID, STYLE_PLAYABLE to GRID)),
                 folder(TAB_ALBUMS, "Albums", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, extras(STYLE_BROWSABLE to GRID, STYLE_PLAYABLE to LIST)),
-                folder(TAB_ARTISTS, "Artists", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS, extras(STYLE_BROWSABLE to CATEGORY_LIST)),
+                // 2.16.0: a plain list (CATEGORY_LIST is for small tintable icons; these rows carry album sleeves).
+                folder(TAB_ARTISTS, "Artists", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS, extras(STYLE_BROWSABLE to LIST)),
             )
             parentId == TAB_FOLDERS -> runCatching { folderChildren(lib, folderTop(lib)) }.getOrDefault(emptyList())
             parentId.startsWith("folder:") -> runCatching { folderChildren(lib, folderPath(parentId)) }.getOrDefault(emptyList())
             parentId == TAB_PLAYLISTS -> Store.playlists().map { playlistItem(it) } + allSmartLists().map { smartItem(it) }
             parentId == TAB_RECENT -> recent(lib)
-            parentId == TAB_ALBUMS -> listOf(
-                grouped(folder(TAB_FOLDERS, "Folders", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, extras(STYLE_BROWSABLE to LIST, STYLE_PLAYABLE to LIST), subtitle = "Browse by folder"), "Browse"),
-            ) + lib.albums.map { albumItem(it, group = true) }
-            parentId == TAB_ARTISTS -> lib.artists.map { artistItem(it.name, it.albums.size, it.albums.firstOrNull()?.let { a -> CarArt.album(a.id) }) }
             parentId.startsWith("album:") -> {
                 val a = parentId.removePrefix("album:").toLongOrNull()?.let { lib.albumById[it] }
                 a?.tracks?.map { trackItem(it, parentId, numbered = true) } ?: emptyList()
@@ -345,13 +465,9 @@ object CarLibrary {
     private fun recent(lib: Library): List<MediaItem> {
         // v2.13.0 Noir "Record Room": Now spinning (the last list or album, and Shuffle all), Your crates, Recently spun.
         val out = ArrayList<MediaItem>()
-        val ctx = PlayContext.fromJson(Prefs.playContext)
-        var lastId: String? = null
-        when (ctx?.kind) {
-            PlayContext.PLAYLIST -> Store.playlist(ctx.id)?.let { out += grouped(playlistItem(it), NOW_SPINNING); lastId = "playlist:${it.id}" }
-            PlayContext.SMART -> smartById(ctx.id)?.let { out += grouped(smartItem(it), NOW_SPINNING); lastId = "smart:${it.id}" }
-            PlayContext.ALBUM -> ctx.id.toLongOrNull()?.let { lib.albumById[it] }?.let { out += grouped(albumItem(it, group = false), NOW_SPINNING); lastId = "album:${it.id}" }
-        }
+        val spinning = nowSpinningItem(lib)
+        val lastId: String? = spinning?.let { nowSpinningTarget(lib) }
+        if (spinning != null) out += grouped(spinning, NOW_SPINNING)
         out += grouped(shuffleItem(), NOW_SPINNING)
         val crates = Store.playlists().map { playlistItem(it) } + allSmartLists().map { smartItem(it) }
         crates.filter { it.mediaId != lastId }.take(12).forEach { out += grouped(it, YOUR_CRATES) }
@@ -371,6 +487,28 @@ object CarLibrary {
     }
 
     private const val NOW_SPINNING = "Now spinning"
+
+    /** 2.16.0: the browse id of what is loaded ("album:", "playlist:" or "smart:"), when it still exists. */
+    private fun nowSpinningTarget(lib: Library): String? {
+        val ctx = PlayContext.fromJson(Prefs.playContext) ?: return null
+        return when (ctx.kind) {
+            PlayContext.PLAYLIST -> Store.playlist(ctx.id)?.let { "playlist:${it.id}" }
+            PlayContext.SMART -> smartById(ctx.id)?.let { "smart:${it.id}" }
+            PlayContext.ALBUM -> ctx.id.toLongOrNull()?.let { lib.albumById[it] }?.let { "album:${it.id}" }
+            else -> null
+        }
+    }
+
+    /** 2.16.0: the "Now spinning" tile: the loaded list's or album's own tile (same title, art and style) under [NOW_SPINNING_ID]. */
+    private fun nowSpinningItem(lib: Library): MediaItem? {
+        val target = nowSpinningTarget(lib) ?: return null
+        val item = when {
+            target.startsWith("playlist:") -> Store.playlist(target.removePrefix("playlist:"))?.let { playlistItem(it) }
+            target.startsWith("smart:") -> smartById(target.removePrefix("smart:"))?.let { smartItem(it) }
+            else -> target.removePrefix("album:").toLongOrNull()?.let { lib.albumById[it] }?.let { albumItem(it, group = false) }
+        } ?: return null
+        return item.buildUpon().setMediaId(NOW_SPINNING_ID).build()
+    }
     private const val YOUR_CRATES = "Your crates"
     private const val RECENTLY_SPUN = "Recently spun"
 
@@ -387,11 +525,13 @@ object CarLibrary {
         if (id == ROOT) return rootItem()
         if (id == SHUFFLE) return shuffleItem()
         val lib = library(context) ?: return null
+        if (id == NOW_SPINNING_ID) return nowSpinningItem(lib)
         return when {
             id.startsWith("track:") -> {
                 val tid = id.removePrefix("track:").substringBefore('@').toLongOrNull() ?: return null
                 val parent = id.substringAfter('@', "").ifEmpty { null }
-                lib.byId[tid]?.let { trackItem(it, parent, numbered = parent?.startsWith("album:") == true) }
+                // 2.16.0: numbered as in the list it came from (albums and folders number their songs).
+                lib.byId[tid]?.let { trackItem(it, parent, numbered = parent?.startsWith("album:") == true || parent?.startsWith("folder:") == true) }
             }
             id.startsWith("album:") -> id.removePrefix("album:").toLongOrNull()?.let { lib.albumById[it] }?.let { albumItem(it, group = false) }
             id.startsWith("playlist:") -> Store.playlist(id.removePrefix("playlist:"))?.let { playlistItem(it) }
@@ -411,6 +551,8 @@ object CarLibrary {
     fun resolve(context: Context, id: String): CarQueue? {
         val lib = library(context) ?: return null
         val q: CarQueue? = when {
+            // 2.16.0: nothing loaded to resume: play the "Now spinning" list or album from its start.
+            id == NOW_SPINNING_ID -> nowSpinningTarget(lib)?.let { resolve(context, it) }
             id == SHUFFLE -> {
                 val all = lib.songsAZ
                 if (all.isEmpty()) null else CarQueue(all, (Math.random() * all.size).toInt().coerceIn(0, all.size - 1), null, shuffle = true)
@@ -464,6 +606,18 @@ object CarLibrary {
     fun search(context: Context, query: String): List<MediaItem> {
         val lib = library(context) ?: return emptyList()
         if (query.isBlank()) return emptyList()
+        // 2.16.0: Android Auto asks for the count and then the results of the same query: the second is served from here.
+        lastSearch?.let { (l, q, at, items) -> if (l === lib && q == query && SystemClock.elapsedRealtime() - at < 30_000L) return items }
+        val items = searchNow(lib, query)
+        lastSearch = SearchHit(lib, query, SystemClock.elapsedRealtime(), items)
+        return items
+    }
+
+    private data class SearchHit(val lib: Library, val query: String, val at: Long, val items: List<MediaItem>)
+
+    @Volatile private var lastSearch: SearchHit? = null
+
+    private fun searchNow(lib: Library, query: String): List<MediaItem> {
         val r = runCatching { searchIndex(lib).search(query, emptySet(), emptyMap(), 30) }.getOrNull() ?: return emptyList()
         val out = ArrayList<MediaItem>()
         r.songs.take(20).forEach { out += trackItem(it.track, null, numbered = false) }
@@ -516,34 +670,68 @@ object CarLibrary {
 
     // ---------------------------------------------------------------- Artwork files
 
-    private val artLock = Any()
+    /** 2.16.0: one lock per cache file (a cached tile never waits behind another being drawn). */
+    private val artLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
-    /** The JPEG for an album, playlist or smart list, made once and kept in the cache directory. */
+    /** 2.16.0: at most two tiles drawn at once (each draw holds a few large bitmaps). */
+    private val drawGate = java.util.concurrent.Semaphore(2)
+
+    /**
+     * 2.16.0: the file format per look. The opaque turntable is a JPEG; the Noir sleeves keep their transparent
+     * edges as lossy WebP (alpha kept, far smaller and faster than PNG). The new extensions keep these files apart
+     * from the PNGs of earlier versions, which are swept by [prewarm].
+     */
+    private fun artExt(kind: String): String = if (kind.startsWith("noir") && kind != "noirtt") "webp" else "jpg"
+
+    /** 2.16.0: the MIME type of the file [artFile] makes for [kind]. */
+    fun artMime(kind: String): String = if (artExt(kind) == "webp") "image/webp" else "image/jpeg"
+
+    /** The image for an album, playlist or smart list, made once and kept in the cache directory. */
     fun artFile(context: Context, kind: String, id: String): File? {
         val dir = File(context.cacheDir, "carart").apply { mkdirs() }
-        val png = kind.startsWith("noir") // v2.13.0: the Noir sleeves have transparent edges
+        val ext = artExt(kind)
         val albumLike = kind == "album" || kind == "record" || kind == "noiralbum" || kind == "noirtt"
-        val file = File(dir, "${kind}_$id.${if (png) "png" else "jpg"}")
+        val file = File(dir, "${kind}_$id.$ext")
         // v0.9.5: an album drawn as a placeholder (art not readable yet) is retried after 10 minutes instead of kept forever.
         val phMark = File(dir, "${kind}_$id.ph")
-        synchronized(artLock) {
-            val age = System.currentTimeMillis() - file.lastModified()
-            val fresh = file.exists() && (if (albumLike) !phMark.exists() || age < 10L * 60_000L else age < 6L * 3_600_000L)
-            if (fresh) return file
-            madePlaceholder = false
-            val bmp = runCatching { makeArt(context, kind, id) }.getOrNull() ?: return if (file.exists()) file else null
-            if (albumLike) {
-                if (madePlaceholder) runCatching { phMark.createNewFile() } else phMark.delete()
-            }
-            val tmp = File(dir, "${kind}_$id.tmp")
-            val ok = runCatching {
-                FileOutputStream(tmp).use { if (png) bmp.compress(Bitmap.CompressFormat.PNG, 100, it) else bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-                tmp.renameTo(file)
-            }.getOrDefault(false)
-            bmp.recycle()
-            if (!ok) tmp.delete()
-            return if (file.exists()) file else null
+        fun fresh(): Boolean {
+            val modified = file.lastModified() // 0 when there is no file
+            if (modified == 0L) return false
+            val age = System.currentTimeMillis() - modified
+            return if (albumLike) !phMark.exists() || age < 10L * 60_000L else age < 6L * 3_600_000L
         }
+        // 2.16.0: a cached file is served without taking any lock.
+        if (fresh()) return file
+        val gate: Any = artLocks.getOrPut(file.name) { Any() }
+        synchronized(gate) {
+            if (fresh()) return file // drawn by another request meanwhile
+            drawGate.acquireUninterruptibly()
+            val made: File? = try {
+                drawArt(context, kind, id, dir, file, phMark, albumLike, ext)
+            } finally {
+                drawGate.release()
+            }
+            return made
+        }
+    }
+
+    /** Draws and writes one cache file (the caller holds that file's lock). */
+    private fun drawArt(context: Context, kind: String, id: String, dir: File, file: File, phMark: File, albumLike: Boolean, ext: String): File? {
+        madePlaceholder.set(false)
+        val bmp = runCatching { makeArt(context, kind, id) }.getOrNull() ?: return if (file.exists()) file else null
+        if (albumLike) {
+            if (madePlaceholder.get() == true) runCatching { phMark.createNewFile() } else phMark.delete()
+        }
+        val tmp = File(dir, "${kind}_$id.tmp")
+        val ok = runCatching {
+            FileOutputStream(tmp).use {
+                if (ext == "webp") bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, it) else bmp.compress(Bitmap.CompressFormat.JPEG, if (kind == "noirtt") 90 else 88, it)
+            }
+            tmp.renameTo(file)
+        }.getOrDefault(false)
+        bmp.recycle()
+        if (!ok) tmp.delete()
+        return if (file.exists()) file else null
     }
 
     private const val ART = 768
@@ -551,12 +739,12 @@ object CarLibrary {
     /** v0.9.5: album covers for the lock screen / Now Bar and the car, at up to 1024 px. */
     private const val ART_ALBUM = 1024
 
-    /** Set by [makeArt] (under [artLock]) when it drew a placeholder instead of real art. */
-    private var madePlaceholder = false
+    /** Set by [makeArt] when it drew a placeholder instead of real art. 2.16.0: per thread (tiles are drawn in parallel). */
+    private val madePlaceholder = ThreadLocal<Boolean>()
 
     private fun makeArt(context: Context, kind: String, id: String): Bitmap? {
         // v2.13.0 Noir Listening Bar (Android Auto only): sleeves, the shuffle sleeve and the turntable.
-        if (kind == "noirshuffle") return plate(context, R.drawable.car_noir_shuffle)
+        if (kind == "noirshuffle") return plate(context, R.drawable.car_noir_shuffle, keep = false) // its own copy: artFile recycles it
         if (kind == "noiralbum" || kind == "noirtt" || kind == "noirplaylist" || kind == "noirsmart") {
             val inner = makeArt(context, if (kind == "noirtt" || kind == "noiralbum") "album" else kind.removePrefix("noir"), id) ?: return null
             return try {
@@ -581,7 +769,7 @@ object CarLibrary {
             val album = lib?.albumById?.get(albumId) ?: return null
             val real = ArtCache.loadBitmap(context, albumId, album.tracks.firstOrNull(), ART_ALBUM)
             if (real != null) return capped(real)
-            madePlaceholder = true
+            madePlaceholder.set(true)
             return placeholder(album.title)
         }
         if (kind == "playlist" && (id == MARK_ID || id == SHUFFLE_ART_ID)) return placeholder(id)
@@ -612,6 +800,62 @@ object CarLibrary {
         val out = Bitmap.createScaledBitmap(src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true)
         if (out !== src) src.recycle()
         return out
+    }
+
+    /** The cached look for an art request (shared by the provider and [prewarm]). */
+    fun lookFor(kind: String, id: String, nowPlaying: Boolean, inCar: Boolean, record: Boolean): String = when {
+        inCar && kind == "album" -> if (nowPlaying) "noirtt" else "noiralbum"
+        inCar && kind == "playlist" && id == SHUFFLE_ART_ID -> "noirshuffle"
+        inCar && kind == "playlist" && id == MARK_ID -> kind
+        inCar && (kind == "playlist" || kind == "smart") -> "noir$kind"
+        kind == "album" && record -> "record"
+        else -> kind
+    }
+
+    private val swept = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 2.16.0 (API G): readies the car before it asks, BLOCKING (call on a background thread): the library and its
+     * search index, the now-playing turntable of the saved current and next song, then the first tiles of the
+     * Record Room, Crates and Albums, as Android Auto will request them. Also sweeps the art of earlier versions.
+     */
+    fun prewarm(context: Context) {
+        val app = context.applicationContext ?: context
+        if (swept.compareAndSet(false, true)) runCatching {
+            // Pre-2.16.0 Noir art was PNG (now WebP/JPEG under other names): those files are never served again.
+            File(app.cacheDir, "carart").listFiles()?.forEach { f ->
+                val oldTmp = f.name.endsWith(".tmp") && System.currentTimeMillis() - f.lastModified() > 60_000L
+                if ((f.name.startsWith("noir") && f.name.endsWith(".png")) || oldTmp) f.delete()
+            }
+        }
+        val lib = runCatching { library(app) }.getOrNull() ?: return
+        if (lib.isEmpty) return
+        runCatching { searchIndex(lib) }
+        runCatching {
+            val saved = QueueMemory.read(app)
+            if (saved != null && saved.ids.isNotEmpty()) {
+                val i = saved.index.coerceIn(0, saved.ids.size - 1)
+                val order = saved.order
+                val at = if (saved.shuffle && order != null) order.indexOf(i) else -1
+                val next = if (at >= 0) order?.getOrNull(at + 1) else i + 1
+                listOfNotNull(saved.ids.getOrNull(i), next?.let { saved.ids.getOrNull(it) })
+                    .mapNotNull { lib.byId[it]?.albumId }
+                    .distinct()
+                    .forEach { artFile(app, "noirtt", it.toString()) }
+            }
+        }
+        val tiles = ArrayList<MediaItem>()
+        runCatching { tiles += children(app, TAB_RECENT, 0, 16) }
+        runCatching { tiles += children(app, TAB_PLAYLISTS, 0, 12) }
+        runCatching { tiles += children(app, TAB_ALBUMS, 0, 12) }
+        val done = HashSet<String>()
+        for (t in tiles) {
+            val u = t.mediaMetadata.artworkUri ?: continue
+            val seg = u.pathSegments
+            if (u.authority != CarArt.AUTHORITY || seg.size != 2) continue
+            val look = lookFor(seg[0], seg[1], nowPlaying = false, inCar = true, record = false)
+            if (done.add("${look}_${seg[1]}")) runCatching { artFile(app, look, seg[1]) }
+        }
     }
 
     /** v0.9.5: the cached track for a media id, without loading the library (null when not loaded yet). */
@@ -726,12 +970,21 @@ object CarLibrary {
 
     // ---------------------------------------------------------------- v2.13.0 Noir Listening Bar art
 
-    private fun plate(context: Context, resId: Int): Bitmap? = runCatching {
-        val o = android.graphics.BitmapFactory.Options()
-        o.inScaled = false
-        o.inPreferredConfig = Bitmap.Config.ARGB_8888
-        android.graphics.BitmapFactory.decodeResource(context.resources, resId, o)
-    }.getOrNull()
+    /** 2.16.0: the sleeve and turntable plates, decoded once and shared by every tile (never recycled). */
+    private val plates = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>()
+
+    private fun plate(context: Context, resId: Int, keep: Boolean = true): Bitmap? {
+        if (keep) plates[resId]?.let { return it }
+        val b = runCatching {
+            val o = android.graphics.BitmapFactory.Options()
+            o.inScaled = false
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888
+            android.graphics.BitmapFactory.decodeResource(context.resources, resId, o)
+        }.getOrNull() ?: return null
+        if (!keep) return b
+        b.prepareToDraw()
+        return plates.putIfAbsent(resId, b) ?: b
+    }
 
     /** Draws [src] centre-cropped to fill [dst]. */
     private fun fill(c: Canvas, src: Bitmap, dst: android.graphics.RectF, paint: Paint) {
@@ -752,8 +1005,7 @@ object CarLibrary {
         val c = Canvas(out)
         val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         fill(c, art, android.graphics.RectF(n * SLEEVE_L, n * SLEEVE_T, n * SLEEVE_R, n * SLEEVE_B), smooth)
-        c.drawBitmap(frame, 0f, 0f, smooth)
-        frame.recycle()
+        c.drawBitmap(frame, 0f, 0f, smooth) // 2.16.0: the shared plate is kept, not recycled
         return out
     }
 
@@ -772,8 +1024,7 @@ object CarLibrary {
         c.clipPath(clip)
         fill(c, cover, oval, smooth)
         c.restore()
-        c.drawBitmap(deck, 0f, 0f, smooth)
-        deck.recycle()
+        c.drawBitmap(deck, 0f, 0f, smooth) // 2.16.0: the shared plate is kept, not recycled
         if (hiRes) {
             val pill = android.graphics.RectF(n * 0.14f, n * 0.045f, n * 0.29f, n * 0.095f)
             val rad = pill.height() / 2f
@@ -846,7 +1097,25 @@ class CarArtProvider : ContentProvider() {
 
     override fun onCreate(): Boolean = true
 
-    override fun getType(uri: Uri): String = if (uri.pathSegments.firstOrNull() == "widget") "image/png" else "image/jpeg"
+    // 2.16.0: the real type of the file openFile serves (JPEG covers and turntable, WebP Noir sleeves, PNG widget frames).
+    override fun getType(uri: Uri): String {
+        val seg = uri.pathSegments
+        if (seg.firstOrNull() == "widget") return "image/png"
+        if (seg.size != 2) return "image/jpeg"
+        return CarLibrary.artMime(look(uri, seg[0], seg[1]))
+    }
+
+    /** Which cached image a request gets: in the car, covers and lists are Noir sleeves and now-playing art is the turntable. */
+    private fun look(uri: Uri, kind: String, id: String): String {
+        // v2.2.0: album/<id>?look=record is the Lock-screen record (cached separately as "record_<id>").
+        // Android Auto keeps the flat cover (its browse lists show covers too).
+        val car = runCatching { callingPackage }.getOrNull() == "com.google.android.projection.gearhead"
+        // v2.13.0 Noir Listening Bar: in the car, covers and lists are sleeves and the now-playing art is the
+        // turntable (also when the phone's own session loads it while Android Auto is connected).
+        val nowPlaying = runCatching { uri.getQueryParameter(CarArt.NOW_PLAYING) }.getOrNull() == "1"
+        val inCar = car || (nowPlaying && AudioBus.carConnected.value)
+        return CarLibrary.lookFor(kind, id, nowPlaying, inCar, runCatching { uri.getQueryParameter(CarArt.LOOK) }.getOrNull() == CarArt.LOOK_RECORD)
+    }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
 
@@ -875,22 +1144,7 @@ class CarArtProvider : ContentProvider() {
             if (!f.isFile) throw FileNotFoundException(uri.toString())
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
         }
-        // v2.2.0: album/<id>?look=record is the Lock-screen record (cached separately as "record_<id>").
-        // Android Auto keeps the flat cover (its browse lists show covers too).
-        val car = runCatching { callingPackage }.getOrNull() == "com.google.android.projection.gearhead"
-        // v2.13.0 Noir Listening Bar: in the car, covers and lists are sleeves and the now-playing art is the
-        // turntable (also when the phone's own session loads it while Android Auto is connected).
-        val nowPlaying = runCatching { uri.getQueryParameter(CarArt.NOW_PLAYING) }.getOrNull() == "1"
-        val inCar = car || (nowPlaying && AudioBus.carConnected.value)
-        val look = when {
-            inCar && kind == "album" -> if (nowPlaying) "noirtt" else "noiralbum"
-            inCar && kind == "playlist" && id == CarLibrary.SHUFFLE_ART_ID -> "noirshuffle"
-            inCar && kind == "playlist" && id == CarLibrary.MARK_ID -> kind
-            inCar && (kind == "playlist" || kind == "smart") -> "noir$kind"
-            kind == "album" && runCatching { uri.getQueryParameter(CarArt.LOOK) }.getOrNull() == CarArt.LOOK_RECORD -> "record"
-            else -> kind
-        }
-        val file = CarLibrary.artFile(ctx, look, id) ?: throw FileNotFoundException(uri.toString())
+        val file = CarLibrary.artFile(ctx, look(uri, kind, id), id) ?: throw FileNotFoundException(uri.toString())
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 }

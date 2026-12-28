@@ -325,11 +325,23 @@ private fun MusicCards(state: AppState, look: SettingsLook) {
             fade = { (1f - grow.value / 0.4f).coerceIn(0f, 1f) },
         )
         MusicPageLayer(state, look, grow, cardRect, pageRect, pageW, columns = if (wide) 4 else 2)
-        if (ui.crateOpen && state.library?.isEmpty == true) {
+        // 2.16.0: also without Music and audio access (the library then stays null, so the hint never showed).
+        val noAccess = !rememberMusicAccess(state)
+        if (ui.crateOpen && (state.library?.isEmpty == true || (state.library == null && noAccess))) {
             Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 70.dp)) {
                 BrowseEmpty(false, look, Modifier.height(120.dp))
             }
         }
+    }
+}
+
+/** 2.16.0: Music and audio access, as Root/Onboarding read it; re-checked when the crate opens or the library changes. */
+@Composable
+private fun rememberMusicAccess(state: AppState): Boolean {
+    val context = LocalContext.current
+    return remember(state.ui.crateOpen, state.library, state.libraryVersion) {
+        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 }
 
@@ -787,9 +799,11 @@ private fun MusicPageLayer(
                 Column(Modifier.fillMaxSize()) {
                     BrowsePageHeader(state, tab, look, onSwipe = { go(it) })
                     val lib = state.library
+                    // 2.16.0: no endless "Gathering your records…" when there is no access to read them.
+                    val access = rememberMusicAccess(state)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (lib == null || lib.isEmpty) {
-                            BrowseEmpty(lib == null, look)
+                            BrowseEmpty(lib == null && access, look)
                         } else {
                             SectionBody(state, lib, tab, detailDest(ui.crateStack), look, columns, Modifier.fillMaxSize())
                         }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,17 +40,33 @@ import com.ondelune.player.Prefs
  * that picker can open on the work side. The system picker stays one tap away for a folder that is not listed.
  */
 @Composable
-internal fun FolderStep(state: AppState, onSystemPicker: () -> Unit, onBack: () -> Unit, onDone: () -> Unit) {
+internal fun FolderStep(
+    state: AppState,
+    granted: Boolean,
+    onAskPermission: () -> Unit,
+    onSystemPicker: () -> Unit,
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+) {
     val skin = LocalSkin.current
     val lib = state.library
-    val folders = remember(lib) {
-        lib?.allFolderCounts?.entries
-            ?.filter { it.key.count { c -> c == '/' } <= 1 }
-            ?.sortedBy { it.key.lowercase() }
-            ?.map { it.key to it.value }
-            ?: emptyList()
-    }
     var picked by remember { mutableStateOf(runCatching { Prefs.chosenFolders }.getOrDefault(emptySet())) }
+    // 2.16.0: once the music is known, a folder restored from another phone that does not exist here is dropped (it was
+    // invisible yet counted, so Done filtered the library to nothing); one that exists deeper than the list shows is added to it.
+    LaunchedEffect(lib) {
+        if (lib != null) picked = picked.map { it.trim('/') }.filter { folderExists(lib, it) }.toSet()
+    }
+    val folders = remember(lib, picked) {
+        if (lib == null) {
+            emptyList<Pair<String, Int>>()
+        } else {
+            val counts = lib.allFolderCounts
+            val shown = counts.keys.filter { it.count { c -> c == '/' } <= 1 }.toMutableSet()
+            for (p in picked) if (folderExists(lib, p)) shown += p
+            shown.sortedBy { it.lowercase() }.map { p -> p to (counts[p] ?: lib.tracks.count { t -> inFolder(t.folder, p) }) }
+        }
+    }
+    val real: Set<String> = if (lib == null) emptySet() else picked.filter { folderExists(lib, it) }.map { it.trim('/') }.toSet()
     Column(
         Modifier.widthIn(max = 560.dp).fillMaxHeight().padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -64,6 +81,15 @@ internal fun FolderStep(state: AppState, onSystemPicker: () -> Unit, onBack: () 
         Spacer(Modifier.height(16.dp))
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             when {
+                // 2.16.0: without access the library never loads; say so and offer it, instead of "Looking…" forever.
+                lib == null && !granted -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "Allow access to music and audio to see your folders.",
+                        color = skin.textDim, fontFamily = skin.body, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    GoldButton("Allow access", filled = true) { onAskPermission() }
+                }
                 lib == null -> Text("Looking for your music…", color = skin.textDim, fontFamily = skin.body, fontSize = 14.sp)
                 folders.isEmpty() -> Text("No music folders found yet.", color = skin.textDim, fontFamily = skin.body, fontSize = 14.sp)
             }
@@ -97,8 +123,8 @@ internal fun FolderStep(state: AppState, onSystemPicker: () -> Unit, onBack: () 
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GoldButton("Back") { onBack() }
-            GoldButton("Done", filled = true, enabled = picked.isNotEmpty()) {
-                Prefs.chosenFolders = picked
+            GoldButton("Done", filled = true, enabled = real.isNotEmpty()) {
+                Prefs.chosenFolders = real // 2.16.0: only folders that exist on this phone
                 Prefs.sourceMode = "folders"
                 state.libraryVersion++
                 onDone()
@@ -107,7 +133,23 @@ internal fun FolderStep(state: AppState, onSystemPicker: () -> Unit, onBack: () 
         Text(
             "Folder not listed? Use the system picker",
             color = skin.accent, fontFamily = skin.body, fontSize = 13.sp,
-            modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp).tap { onSystemPicker() }.padding(horizontal = 10.dp, vertical = 12.dp),
+            modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp).tap {
+                // 2.16.0: keep the folders ticked here; the picker's result adds its folder to them.
+                if (lib != null) Prefs.chosenFolders = real
+                onSystemPicker()
+            }.padding(horizontal = 10.dp, vertical = 12.dp),
         )
     }
+}
+
+private fun inFolder(folder: String, path: String): Boolean {
+    val f = folder.trim('/')
+    return f == path || f.startsWith("$path/")
+}
+
+/** 2.16.0: true when [path] holds music on this phone (the counts go 4 levels deep; deeper ones are matched on the tracks). */
+private fun folderExists(lib: com.ondelune.player.library.Library, path: String): Boolean {
+    val p = path.trim('/')
+    if (p.isEmpty()) return false
+    return lib.allFolderCounts.containsKey(p) || lib.tracks.any { inFolder(it.folder, p) }
 }

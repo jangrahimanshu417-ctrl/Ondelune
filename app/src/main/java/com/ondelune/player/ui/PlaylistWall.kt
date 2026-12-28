@@ -123,6 +123,7 @@ import com.ondelune.player.store.Playlist
 import com.ondelune.player.store.RuleField
 import com.ondelune.player.store.SmartEngine
 import com.ondelune.player.store.SmartList
+import com.ondelune.player.store.SmartSort
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -609,7 +610,8 @@ private fun WallCell(
     }
     // v0.9 A: a smart list is worked out once per library, store version and hour (not again each time its frame
     // scrolls back into view), so scrolling the listening room never waits on the smart-list engine.
-    val smartKey = if (entry is WallEntry.Smart && lib != null) SmartTrackCache.key(entry.list, lib, storeVersion) else null
+    // 2.16.0: a Random list's frame is not reshuffled by every play (store-version bump).
+    val smartKey = if (entry is WallEntry.Smart && lib != null) SmartTrackCache.key(entry.list, lib, if (entry.list.sort == SmartSort.RANDOM) 0 else storeVersion) else null
     val smartTracks by produceState<List<Track>?>(smartKey?.let { SmartTrackCache.peek(it) }, smartKey) {
         val e = entry
         val k = smartKey
@@ -677,6 +679,29 @@ private object SmartTrackCache {
     fun put(key: String, tracks: List<Track>) {
         cache.put(key, tracks)
     }
+}
+
+/** 2.16.0: a smart list's tracks from the wall's cache (a Random list is not reshuffled by each play). */
+internal fun smartCacheKey(list: SmartList, lib: Library, storeVersion: Int): String =
+    SmartTrackCache.key(list, lib, if (list.sort == SmartSort.RANDOM) 0 else storeVersion)
+
+/** 2.16.0: the smart list's tracks, cached by [smartCacheKey]; worked out off the main thread when not cached. */
+internal suspend fun smartTracksCached(list: SmartList, lib: Library, storeVersion: Int): List<Track> {
+    val k = smartCacheKey(list, lib, storeVersion)
+    SmartTrackCache.peek(k)?.let { return it }
+    val fresh = withContext(Dispatchers.Default) {
+        runCatching { SmartEngine.evaluate(list, lib, Store.favourites(), Store.allStats()) }.getOrNull()
+    } ?: return emptyList()
+    SmartTrackCache.put(k, fresh)
+    return fresh
+}
+
+/** 2.16.0: a smart list's cover, the same collage its frame shows on the wall (for the room's lower sleeve row). */
+@Composable
+internal fun SmartListCover(list: SmartList, lib: Library, storeVersion: Int, modifier: Modifier = Modifier) {
+    val k = smartCacheKey(list, lib, storeVersion)
+    val tracks by produceState(SmartTrackCache.peek(k), k) { value = smartTracksCached(list, lib, storeVersion) }
+    TrackCollage(tracks ?: emptyList(), list.name.ifBlank { "Untitled" }, modifier)
 }
 
 /** An empty frame's velvet backing with a gold plus. */
@@ -1223,10 +1248,15 @@ private fun LinerNotesLayer(state: AppState, look: SettingsLook, lift: Animatabl
         (dest as? CrateDest.SmartAt)?.list?.let { l -> if (l.preset) l else Store.smartLists().firstOrNull { it.id == l.id } ?: l }
     }
     val playlistTracks = remember(playlist, lib) { playlist?.trackIds?.mapNotNull { lib.byId[it] } ?: emptyList() }
-    val smartTracks by produceState<List<Track>?>(null, smart, lib, storeVersion) {
+    // 2.16.0: the open list keeps the order it was evaluated in for this visit: plays no longer re-run it (Random lists
+    // reshuffled under the finger); it re-runs only when its rules, the library or the favourites change, with one
+    // shuffle seed per open.
+    val openSeed = remember(dest) { System.nanoTime() }
+    val favSet = remember(storeVersion) { Store.favourites() }
+    val smartTracks by produceState<List<Track>?>(null, smart, lib, favSet) {
         val s = smart
         value = if (s == null) null else withContext(Dispatchers.Default) {
-            runCatching { SmartEngine.evaluate(s, lib, Store.favourites(), Store.allStats()) }.getOrDefault(emptyList())
+            runCatching { SmartEngine.evaluate(s, lib, favSet, Store.allStats(), openSeed) }.getOrDefault(emptyList())
         }
     }
     val tracks: List<Track> = if (playlist != null) playlistTracks else smartTracks ?: emptyList()
@@ -1478,6 +1508,27 @@ private fun salonLayout(count: Int, top: Float, bottom: Float, screenW: Float, m
     return out
 }
 
+/** The wall's favourite and most-played records (else the newest ones). */
+private fun salonRecords(l: Library?, fav: Set<Long>): List<SalonEntry.Record> {
+    if (l == null) return emptyList()
+    return runCatching {
+        val stats = Store.allStats()
+        val scored = l.albums.map { a ->
+            var f = 0
+            var p = 0
+            for (t in a.tracks) {
+                if (t.id in fav) f++
+                p += stats[t.id]?.playCount ?: 0
+            }
+            Triple(a, f, p)
+        }
+        val favs = scored.filter { it.second > 0 }.sortedByDescending { it.second * 1000 + it.third }.map { SalonEntry.Record(it.first, "Favourite") }
+        val played = scored.filter { it.second == 0 && it.third > 0 }.sortedByDescending { it.third }.map { SalonEntry.Record(it.first, "Most played") }
+        val picked = (favs + played).take(24)
+        if (picked.isEmpty()) l.recentlyAdded.take(16).map { SalonEntry.Record(it, "New") } else picked
+    }.getOrDefault(emptyList())
+}
+
 @Composable
 internal fun BrowseWall(state: AppState, look: SettingsLook) {
     val ui = state.ui
@@ -1489,32 +1540,13 @@ internal fun BrowseWall(state: AppState, look: SettingsLook) {
     val reduce = rememberReduceMotion()
     val storeVersion by Store.version.collectAsState()
     val playlists = remember(storeVersion) { Store.playlists().sortedByDescending { it.createdAt } }
-    // The favourite and most-played records (worked out off the main thread), else the newest ones.
-    val records by produceState<List<SalonEntry.Record>>(emptyList(), lib, storeVersion) {
+    // The favourite and most-played records, else the newest ones.
+    // 2.16.0: the first frame already has its records (no salon re-layout a frame later), and they are refreshed when
+    // the library or the favourites change, not on every play (frames no longer swap places while the wall is open).
+    val favSet = remember(storeVersion) { Store.favourites() }
+    val records by produceState(remember(lib) { salonRecords(lib, Store.favourites()) }, lib, favSet) {
         val l = lib
-        value = if (l == null) {
-            emptyList()
-        } else {
-            withContext(Dispatchers.Default) {
-                runCatching {
-                    val fav = Store.favourites()
-                    val stats = Store.allStats()
-                    val scored = l.albums.map { a ->
-                        var f = 0
-                        var p = 0
-                        for (t in a.tracks) {
-                            if (t.id in fav) f++
-                            p += stats[t.id]?.playCount ?: 0
-                        }
-                        Triple(a, f, p)
-                    }
-                    val favs = scored.filter { it.second > 0 }.sortedByDescending { it.second * 1000 + it.third }.map { SalonEntry.Record(it.first, "Favourite") }
-                    val played = scored.filter { it.second == 0 && it.third > 0 }.sortedByDescending { it.third }.map { SalonEntry.Record(it.first, "Most played") }
-                    val picked = (favs + played).take(24)
-                    if (picked.isEmpty()) l.recentlyAdded.take(16).map { SalonEntry.Record(it, "New") } else picked
-                }.getOrDefault(emptyList())
-            }
-        }
+        value = withContext(Dispatchers.Default) { salonRecords(l, favSet) }
     }
     // v0.9.5 T2: every play bumps the store version; the frames that did not change keep their entry instance, so
     // they skip recomposition (and keep their draw caches) instead of the whole wall rebuilding "at random".

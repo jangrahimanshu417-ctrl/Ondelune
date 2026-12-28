@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import android.view.HapticFeedbackConstants
@@ -62,6 +63,8 @@ import com.ondelune.player.skin.NightSpec
 import com.ondelune.player.skin.SkinSpec
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -109,17 +112,22 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
     val askedByUser = remember { booleanArrayOf(false) }
+    // 2.16.0: the rationale flag and the clock just before a request, and whether one is in flight. Rationale is also
+    // false after a dismissed first dialog and after a second "Don't allow"; only a request Android answered at once
+    // (no dialog at all: a permanent denial) sends the listener to App info.
+    val rationaleBefore = remember { booleanArrayOf(false) }
+    val askedAt = remember { longArrayOf(0L) }
+    val asking = remember { booleanArrayOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        asking[0] = false
         if (result[Manifest.permission.READ_MEDIA_AUDIO] == true) {
             granted = true
-        } else if (askedByUser[0] &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            // Android stops showing its dialog after repeated denials; "Allow access" then leads to App info instead.
-            var c: Context? = context
-            while (c is ContextWrapper && c !is Activity) c = c.baseContext
-            val activity = c as? Activity
-            if (activity != null && !activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_AUDIO)) {
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            val activity = context.hostActivity()
+            val rationaleNow = activity?.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_AUDIO) == true
+            val autoDenied = !rationaleBefore[0] && !rationaleNow && SystemClock.uptimeMillis() - askedAt[0] < AUTO_DENY_MS
+            if (askedByUser[0] && activity != null && autoDenied) {
+                // Android stops showing its dialog after repeated denials; "Allow access" then leads to App info instead.
                 Toast.makeText(context, "Allow Music and audio in App info", Toast.LENGTH_LONG).show()
                 runCatching {
                     context.startActivity(
@@ -127,6 +135,9 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
+            } else if (!askedByUser[0] && Prefs.onboardingDone) {
+                // 2.16.0: a launch-time (or resume / crate) ask refused, or auto-denied silently: say what is missing.
+                state.toast("Ondelune needs Music and audio access: allow it in App info")
             }
         }
         askedByUser[0] = false
@@ -134,6 +145,10 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     // v2.3.0 R6: the media index stamp of the last completed library load, and how many loads are running.
     val libStamp = remember { arrayOfNulls<String>(1) }
     val libLoading = remember { intArrayOf(0) }
+    // 2.16.0: one library load at a time. A restarted load waits for the running one (LibraryRepository.load is
+    // blocking and runs to its end even when cancelled), so setup's grant / restore / source taps never scan in parallel.
+    val libMutex = remember { Mutex() }
+    val wentAway = remember { booleanArrayOf(false) }
     val resumeSeen = remember { booleanArrayOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) } // v2.3.0 R6
     // v2.2.0 final3: a grant made in Android's App info (after "Not now" / auto-denial) does not restart the app;
@@ -154,12 +169,33 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         if (nowStamp != last && libLoading[0] == 0) state.libraryVersion++
     }
     fun askPermission(byUser: Boolean = false) {
+        // 2.16.0: never two requests at once (the launch, resume and crate asks below may meet).
+        if (asking[0] && SystemClock.uptimeMillis() - askedAt[0] < 60_000L) return
         askedByUser[0] = byUser
+        rationaleBefore[0] = context.hostActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_AUDIO) == true
+        askedAt[0] = SystemClock.uptimeMillis()
+        asking[0] = true
         val wanted = mutableListOf(Manifest.permission.READ_MEDIA_AUDIO)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             wanted += Manifest.permission.POST_NOTIFICATIONS
         }
-        permissionLauncher.launch(wanted.toTypedArray())
+        runCatching { permissionLauncher.launch(wanted.toTypedArray()) }.onFailure { asking[0] = false }
+    }
+    // 2.16.0: setup finished (or Android App info visited) without access: ask again when the listener comes back to
+    // the app (only after it really left: the permission dialog itself pauses but never stops the activity).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { wentAway[0] = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (!wentAway[0]) return@LifecycleEventEffect
+        wentAway[0] = false
+        if (Prefs.onboardingDone &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askPermission()
+        }
+    }
+    // 2.16.0: opening the (empty) crate without access asks for it, or says where to allow it.
+    LaunchedEffect(ui.crateOpen) {
+        if (ui.crateOpen && !granted && Prefs.onboardingDone) askPermission()
     }
     var showIntro by remember(prefsVersion) { mutableStateOf(!Prefs.introSeen) }
     val openingSeen = remember(prefsVersion) { runCatching { Prefs.opening20Seen }.getOrDefault(true) } // 2.6.0 B4c
@@ -176,11 +212,13 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             return@LaunchedEffect
         }
         // v2.3.0 R6: stamp taken before the load, so a change made while it runs is still seen on the next resume.
-        libLoading[0]++
-        val (stamp, lib) = try {
-            withContext(Dispatchers.IO) { LibrarySync.mediaStamp(context) to runCatching { LibraryRepository.load(context) }.getOrNull() }
-        } finally {
-            libLoading[0]--
+        val (stamp, lib) = libMutex.withLock {
+            libLoading[0]++
+            try {
+                withContext(Dispatchers.IO) { LibrarySync.mediaStamp(context) to runCatching { LibraryRepository.load(context) }.getOrNull() }
+            } finally {
+                libLoading[0]--
+            }
         }
         if (lib != null) {
             if (stamp != null) libStamp[0] = stamp // v2.3.0 R6
@@ -294,20 +332,44 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val landscapeMinimal = sideways && landscapeView == "minimal"
     val roomKey = remember(spec, tabletop, deckAspect, landscapeView) { spec.roomKeyFor(tabletop, deckAspect, landscapeView) }
     val roomSpec = remember(spec, roomKey) { spec.forRoomKey(roomKey) }
-    val plateUnfolded by produceState<ImageBitmap?>(null, spec.id, roomSpec.unfolded.plate, portrait, packVersion) {
-        value = if (portrait) {
-            null
-        } else {
-            withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, roomSpec.unfolded.plate, maxOf(screenW, screenH), maxOf(screenW, screenH)) }
+    // 2.16.0: a Fold (it has a hinge) keeps both screens' art ready, so neither a fold nor an unfold starts on the
+    // drawn room; other devices keep the other posture's night only through the 600 ms fade ([folding]).
+    val foldable = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE) }
+    var settledPortrait by remember { mutableStateOf(portrait) }
+    LaunchedEffect(portrait) {
+        delay(700L)
+        settledPortrait = portrait
+    }
+    val folding = portrait != settledPortrait
+    // 2.16.0: the plate is tagged with what it is, and never nulled on a fold: the outgoing room fades out on its own
+    // plate, and on a Fold's cover screen it is decoded ahead (the cover's long side is at least the inner screen's).
+    val plateKey = spec.id + "/" + roomSpec.unfolded.plate
+    val plateUnfolded by produceState<Pair<String, ImageBitmap?>?>(null, spec.id, roomSpec.unfolded.plate, portrait, packVersion) {
+        if (!portrait || foldable) {
+            val side = maxOf(screenW, screenH)
+            value = plateKey to withContext(Dispatchers.IO) { SkinStore.plate(context, spec.id, roomSpec.unfolded.plate, side, side) }
         }
     }
     // The room switches posture only once its own plate is ready, so the record never sits on the other plate.
     var roomShown by remember(spec.id) { mutableStateOf<Pair<SkinSpec, ImageBitmap?>>(roomSpec to null) }
+    var roomShownKey by remember(spec.id) { mutableStateOf(roomKey) }
     LaunchedEffect(roomSpec, plateUnfolded) {
-        val p = plateUnfolded
+        val got = plateUnfolded
+        if (got == null || got.first != plateKey) {
+            // 2.16.0: this plate is not decoded yet: the drawn room only while no plate has been shown at all.
+            if (roomShown.second == null) {
+                roomShown = roomSpec to null
+                roomShownKey = roomKey
+            }
+            return@LaunchedEffect
+        }
+        val p = got.second
         val u = roomSpec.unfolded
         val fits = p == null || kotlin.math.abs(p.width.toFloat() / p.height - u.imageW.toFloat() / u.imageH) <= 0.02f * u.imageW / u.imageH
-        if (fits) roomShown = roomSpec to p
+        if (fits) {
+            roomShown = roomSpec to p
+            roomShownKey = roomKey
+        }
     }
     // v1.0.9: a Signature room offers only its own lower styles.
     val lowerStyle = remember(prefsVersion, spec.evening) { spec.lowerStyleFor(Prefs.lowerStyle) }
@@ -322,15 +384,13 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     val coverArtName = spec.lower.forStyle(lowerStyle).cover?.image
     val lowerArtCover = rememberSkinImage(spec.id, coverArtName, maxOf(screenW, screenH), maxOf(screenW, screenH) / 3)
     val portraitLowerArt = if (coverArtName != null) lowerArtCover else lowerArt
-    val volSprite = rememberSkinImage(spec.id, if (portrait) null else spec.unfolded.volume?.sprite, 512, 512)
+    // 2.16.0: the names stay put across folds (each picture is cached per room anyway), so the outgoing screen keeps
+    // its plate and sprites through the fade and the incoming one finds them ready instead of popping in.
+    val volSprite = rememberSkinImage(spec.id, spec.unfolded.volume?.sprite, 512, 512)
     val hero = remember(spec, portraitView) { portraitHero(spec, portraitView) }
-    val portraitPlateName = when {
-        !portrait -> null
-        isMinimalView(portraitView) -> spec.portrait.minimalBackdrop
-        else -> hero.plate
-    }
+    val portraitPlateName = if (isMinimalView(portraitView)) spec.portrait.minimalBackdrop else hero.plate
     val portraitPlate = rememberSkinImage(spec.id, portraitPlateName, screenW, screenH)
-    val heroSprite = rememberSkinImage(spec.id, if (portrait && !isMinimalView(portraitView)) heroSpriteName(hero) else null, 512, 512)
+    val heroSprite = rememberSkinImage(spec.id, if (!isMinimalView(portraitView)) heroSpriteName(hero) else null, 512, 512)
     // The lamp's night plates: decoded when the room loads if memory allows, else when the lamp is first
     // touched; they share the day plates' cache keys, so a skin change releases them too.
     var nightWanted by remember(spec.id) { mutableStateOf(nightPreload()) }
@@ -346,33 +406,35 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     LaunchedEffect(clockWantsNight, spec.id) {
         if (clockWantsNight) nightWanted = true
     }
+    // 2.16.0: each screen has its own night and dusk: the outgoing one keeps its own through the fold's fade (it used
+    // to get the other screen's, which nightFor rejects, so it popped to day), and a Fold decodes the incoming ones ahead.
+    // The room's own: of the room on screen while it is the outgoing (or preloaded) one, else of the room asked for.
+    val unfoldedKey = if (portrait) roomShownKey else roomKey
     val nightName = when {
-        !nightWanted -> null
-        !portrait -> when (roomKey) {
+        !nightWanted || !(!portrait || foldable || folding) -> null
+        else -> when (unfoldedKey) {
             "flex" -> FLEX_NIGHT
             "wide" -> WIDE_NIGHT
             "wide_table" -> WIDE_TABLE_NIGHT
             else -> NightSpec.UNFOLDED_PLATE
         }
+    }
+    val nightNamePortrait = when {
+        !nightWanted || !(portrait || foldable || folding) -> null
         isMinimalView(portraitView) || hero.plate == null -> null
         else -> NightSpec.heroPlate(portraitView)
     }
-    val nightPlate = rememberSkinImage(
-        spec.id, nightName,
-        if (portrait) screenW else maxOf(screenW, screenH),
-        if (portrait) screenH else maxOf(screenW, screenH),
-    )
+    val nightPlate = rememberSkinImage(spec.id, nightName, maxOf(screenW, screenH), maxOf(screenW, screenH))
+    val nightPlatePortrait = rememberSkinImage(spec.id, nightNamePortrait, screenW, screenH)
     // v1.0.9 Signature rooms: the dusk plate of the same view, and the lower panel's lit-night art.
     val evening = spec.evening
-    val duskName = when {
-        evening == null || nightName == null -> null
-        !portrait -> evening.duskPlate(roomKey)
-        else -> evening.duskPlate(portraitView)
-    }
     val duskPlate = rememberSkinImage(
-        spec.id, duskName,
-        if (portrait) screenW else maxOf(screenW, screenH),
-        if (portrait) screenH else maxOf(screenW, screenH),
+        spec.id, if (evening == null || nightName == null) null else evening.duskPlate(unfoldedKey),
+        maxOf(screenW, screenH), maxOf(screenW, screenH),
+    )
+    val duskPlatePortrait = rememberSkinImage(
+        spec.id, if (evening == null || nightNamePortrait == null) null else evening.duskPlate(portraitView),
+        screenW, screenH,
     )
     // v2.4.0: keyed by the version, so a fold never shows the other screen's picture while the new one decodes.
     val lowerNightArt = key(lowerKey) {
@@ -596,7 +658,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             // v0.9 A: roomFreeze: once the browse screen or the settings have settled open, the blurred room is a still.
             Box(Modifier.fillMaxSize().settingsBackdrop(state).roomFreeze(state)) {
                 CompositionLocalProvider(
-                    LocalDuskPlate provides duskPlate,
+                    LocalDuskPlate provides (if (portrait) duskPlatePortrait else duskPlate),
                     LocalLowerNightArt provides lowerNightArt,
                     LocalLowerTiles provides (tileDay to tileNight),
                     LocalLowerDusk provides (lowerDuskArt to tileDusk),
@@ -609,6 +671,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                         // Tiles only when the cover version has a tile of its own (a shared tile stays, so bays never blink).
                         val foreignTile = foreign && coverArt?.tile != spec.lower.forStyle(lowerStyle).tile
                         CompositionLocalProvider(
+                            LocalDuskPlate provides (if (isCompact) duskPlatePortrait else duskPlate), // 2.16.0: its own screen's
                             LocalLowerNightArt provides (if (foreign) null else lowerNightArt),
                             LocalLowerTiles provides (if (foreignTile) (null to null) else (tileDay to tileNight)),
                             LocalLowerDusk provides (if (foreign) (null to null) else (lowerDuskArt to tileDusk)),
@@ -616,7 +679,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                         if (isCompact) {
                             PortraitScreen(
                                 state, spec, portraitView, portraitPlate, heroSprite, vinyl, art, status, lyricLine, lyricsFeed,
-                                deckActions, lampActions, lowerStyle, portraitLowerArt, nightPlate,
+                                deckActions, lampActions, lowerStyle, portraitLowerArt, nightPlatePortrait,
                             )
                         } else if (landscapeMinimal) {
                             // v2.0: Minimal, held sideways: the room's material, the record centred, the bar below.
@@ -663,6 +726,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             HallOverlay(state) // v2.2.0: the Hall of Records
             MondayOverlay(state) // v2.2.0: The Monday Selection
             HallWatcher(state) // v2.2.0: a new gold, platinum or diamond disc is announced once
+            AnalysisReportHost(state) // 2.16.0: the audit / mood report, full screen over the crate and settings
             Toast(ui.toast)
             FrameMeterLayer(state) // v0.9.5 T1: hidden frame meter (no cost when off)
             EggsLayer(state) // v0.9.5 T8: hidden easter eggs + Liner notes (hold the Settings coin)
@@ -672,6 +736,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                 Onboarding(state, granted, onAskPermission = { askPermission(byUser = true) }) {
                     Prefs.onboardingDone = true
                     onboarding = false
+                    // 2.16.0: setup finished after "Not now": ask once more (or lead to App info) instead of an empty app.
+                    if (!granted) askPermission(byUser = true)
                 }
             }
             if (showIntro) {
@@ -685,6 +751,16 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             if (!onboarding && !showIntro && openingSeen && !ui.openingShowing) FirstRunRestore(state)
         }
     }
+}
+
+/** 2.16.0: a permission request answered faster than this showed no dialog (Android denied it by itself). */
+private const val AUTO_DENY_MS = 400L
+
+/** 2.16.0: the activity behind a (wrapped) context, null when there is none. */
+private fun Context.hostActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper && c !is Activity) c = c.baseContext
+    return c as? Activity
 }
 
 /** Night plates are decoded up front when the heap is roomy (about 6 MB each); otherwise on the lamp's first touch. */

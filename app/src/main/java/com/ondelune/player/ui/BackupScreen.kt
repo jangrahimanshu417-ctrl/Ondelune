@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AudioBus
+import com.ondelune.player.skin.SkinStore
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -470,13 +471,32 @@ internal suspend fun restoreEntry(context: android.content.Context, state: AppSt
                 // The backup's settings came back too: its backup schedule with them.
                 runCatching { AutoBackup.schedule(context) }
                 runCatching { AutoBackup.changed(context) }
-                state.toast(restoreLine(out.merged))
+                // 2.16.0: the room it brought back may not be on this phone yet: fetch it (it is put into use when
+                // ready) and say so, instead of silently showing Midnight.
+                val room = runCatching { roomToFetch(context) }.getOrNull()
+                state.toast(restoreLine(out.merged) + (room?.let { ". $it" } ?: ""))
             }
             BackupList.Outcome.Damaged -> state.toast("That backup could not be read")
             else -> Unit
         }
         out
     }
+
+/**
+ * 2.16.0: when the restored room is not installed, starts its download (put into use when it finishes, see
+ * [PendingRoom]) and returns a line for the listener; null when the room is here.
+ */
+private fun roomToFetch(context: android.content.Context): String? {
+    val want = Prefs.skinId
+    if (SkinStore.isInstalled(context, want)) return null
+    fun nameOf(id: String) = SkinStore.catalog.firstOrNull { it.id == id }?.name ?: id.replaceFirstChar { it.uppercase() }
+    val name = nameOf(want)
+    val stand = nameOf(SkinStore.BUILT_IN)
+    if (!SkinStore.isOnline(context)) return "Your room, $name, is not on this phone yet: download it in Rooms when you are online. $stand plays until then"
+    PendingRoom.set(want)
+    SkinStore.download(context, want)
+    return "Downloading your room, $name: $stand plays until it is ready"
+}
 
 /**
  * 2.6.0 B4c: once per install, when the library has loaded and Ondelune holds no playlists, smart lists or

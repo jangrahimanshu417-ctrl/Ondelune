@@ -123,6 +123,9 @@ internal fun Modifier.needleGestures(geo: State<RoomGeo>, motion: DeckMotion, vi
         if (!armTouched(g0, motion.armPos, motion.armLift, down.position, 30.dp.toPx(), 15.dp.toPx())) return@awaitEachGesture
         down.consume()
         val dur = motion.durationMs
+        // 2.16.0: a track change during the hold (new length, or the record-change dissolve restarting) cancels the drop
+        var lastChangeT = motion.change.t
+        var trackChanged = false
         val slop = viewConfiguration.touchSlop
         var moved = false
         var finished = false
@@ -143,11 +146,14 @@ internal fun Modifier.needleGestures(geo: State<RoomGeo>, motion: DeckMotion, vi
             while (true) {
                 val event = awaitPointerEvent()
                 val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                val changeT = motion.change.t
+                if (changeT < lastChangeT || motion.durationMs != dur) trackChanged = true
+                lastChangeT = changeT
                 if (!ch.pressed) {
                     ch.consume()
                     finished = true
                     val seekPos = seekFrac
-                    val commit = moved && !motion.needleOff && motion.needlePos >= 0f && seekPos >= 0f
+                    val commit = moved && !trackChanged && !motion.needleOff && motion.needlePos >= 0f && seekPos >= 0f
                     motion.needleActive = false
                     if (commit) {
                         val ms = (seekPos * dur).toLong().coerceIn(0L, (dur - 1500L).coerceAtLeast(0L))

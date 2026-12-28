@@ -22,6 +22,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.SizeF
+import android.view.KeyEvent
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.Player
@@ -71,6 +72,12 @@ class WidgetTurntable : AppWidgetProvider() {
         const val ACTION_PREV = "com.ondelune.player.widget.PREV"
         const val ACTION_PLAY = "com.ondelune.player.widget.PLAY"
         const val ACTION_NEXT = "com.ondelune.player.widget.NEXT"
+
+        /** 2.16.0: a media-button Play aimed at the playback service (Media3 resumes the saved queue when nothing is loaded). */
+        fun mediaPlayIntent(context: Context): Intent =
+            Intent(Intent.ACTION_MEDIA_BUTTON)
+                .setComponent(ComponentName(context, PlaybackService::class.java))
+                .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
     }
 }
 
@@ -84,7 +91,12 @@ class WidgetCommandReceiver : BroadcastReceiver() {
             // 2.14.0: the process was killed with live buttons still on the home screen. Play starts the saved queue
             // through a controller (the session's resumption restores it); previous and next open the app.
             if (action == WidgetTurntable.ACTION_PLAY) {
-                startFromWidget(app)
+                // 2.16.0: start the service with a media-button Play (its playback resumption restores the saved
+                // queue); a widget click may start a media foreground service. The controller path is the fallback.
+                // Only with a saved queue: a foreground start with nothing to resume never posts its notification (crash).
+                val started = QueueMemory.hasSaved(app) &&
+                    runCatching { app.startForegroundService(WidgetTurntable.mediaPlayIntent(app)) }.isSuccess
+                if (!started) startFromWidget(app)
                 return
             }
             runCatching {
@@ -230,6 +242,13 @@ object WidgetState {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // 2.16.0: with the service gone (reboot, launcher restart, after Prev/Next) Play starts the service and resumes the
+        // saved queue instead of opening the app; Prev/Next still open it.
+        val resume = PendingIntent.getForegroundService(
+            context, 3, WidgetTurntable.mediaPlayIntent(context),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val canResume = QueueMemory.hasSaved(context)
         fun command(action: String, code: Int): PendingIntent =
             if (!alive) {
                 open
@@ -254,7 +273,8 @@ object WidgetState {
             v.setOnClickPendingIntent(R.id.widget_bg, open)
             v.setImageViewResource(R.id.widget_play, if (playing) R.drawable.widget_brass_pause else R.drawable.widget_brass_play)
             v.setContentDescription(R.id.widget_play, if (playing) "Pause" else "Play")
-            v.setOnClickPendingIntent(R.id.widget_play, command(WidgetTurntable.ACTION_PLAY, 2))
+            // 2.16.0: only with a saved queue: a foreground start with nothing to resume never shows its notification (crash).
+            v.setOnClickPendingIntent(R.id.widget_play, if (alive) command(WidgetTurntable.ACTION_PLAY, 2) else if (canResume) resume else open)
             v.setTextViewText(R.id.widget_title, n.title)
             if (wide) {
                 v.setTextViewText(R.id.widget_artist, n.artist)

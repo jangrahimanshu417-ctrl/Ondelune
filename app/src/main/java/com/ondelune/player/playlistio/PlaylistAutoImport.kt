@@ -192,6 +192,73 @@ object PlaylistAutoImport {
         }.getOrDefault(emptySet())
     }
 
+    /**
+     * 2.16.0: merges a backup's import records ([json]: its "playlistAuto" object) into this phone's, under the same
+     * lock as a scan, after the backup's playlists were restored. A record this phone lacks is added when it says
+     * "deleted" or points at a playlist that exists now. When this phone already imported the same file (same path
+     * key, or a unique same file name with a same-named playlist) into its own new playlist while the backup's
+     * playlist for it was restored too, the restored one is kept, the phone's copy removed and the record re-linked,
+     * so the file never shows twice. The phone's own other records are kept as they are.
+     */
+    fun mergeRestored(context: Context, json: String) {
+        val app = context.applicationContext
+        synchronized(lock) {
+            runCatching {
+                val bk = JSONObject(json)
+                val records = load(app)
+                val imported = Prefs.importedPlaylists
+                var changed = false
+                val relinked = HashSet<String>()
+                fun fileName(key: String): String = key.substringAfterLast('#').substringAfterLast('/').substringAfterLast(':')
+                // The phone's own auto-created live playlist for a file: the only copy that may be dropped as a duplicate.
+                fun ownLive(r: Record?): String? {
+                    if (r == null || r.deleted) return null
+                    val id = r.playlistId ?: return null
+                    return if (id in imported && Store.playlist(id) != null) id else null
+                }
+                val keys = bk.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val b = bk.optJSONObject(k)?.let { Record.from(it) } ?: continue
+                    val bLive = b.playlistId?.takeIf { !b.deleted && Store.playlist(it) != null }
+                    var localKey: String? = if (records.containsKey(k)) k else null
+                    if (localKey == null && bLive != null) {
+                        val bName = Store.playlist(bLive)?.name
+                        val n = fileName(k)
+                        val same = records.keys.filter { lk ->
+                            n.isNotEmpty() && lk !in relinked && fileName(lk).equals(n, ignoreCase = true) && !bk.has(lk) &&
+                                ownLive(records[lk])?.let { Store.playlist(it)?.name == bName } == true
+                        }
+                        if (same.size == 1) localKey = same[0]
+                    }
+                    if (localKey == null) {
+                        if (b.deleted || bLive != null) {
+                            records[k] = b
+                            changed = true
+                        }
+                        continue
+                    }
+                    val here = records[localKey] ?: continue
+                    if (localKey in relinked || here.deleted || bLive == null || here.playlistId == bLive) continue
+                    val dup = ownLive(here)
+                    if (dup != null) {
+                        Store.deletePlaylist(dup)
+                        Prefs.importedPlaylists = Prefs.importedPlaylists - dup
+                    } else if (here.playlistId != null && Store.playlist(here.playlistId) != null) {
+                        continue // the phone's playlist was not made by a scan: leave both as they are
+                    }
+                    if (bLive !in Prefs.importedPlaylists) Prefs.importedPlaylists = Prefs.importedPlaylists + bLive
+                    // The backup's file time: an unchanged file is not re-read; a file changed since the backup
+                    // updates the restored playlist in place at the next scan.
+                    records[localKey] = Record(b.lastModified, bLive, false, here.lib)
+                    relinked += localKey
+                    changed = true
+                }
+                if (changed) save(app, records)
+            }
+        }
+    }
+
     private fun load(context: Context): HashMap<String, Record> {
         val map = HashMap<String, Record>()
         runCatching {

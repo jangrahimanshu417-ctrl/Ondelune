@@ -15,6 +15,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -104,6 +107,9 @@ object SkinStore {
     /** Bumped whenever a pack is (re)downloaded, so an open room reloads its updated art. */
     val packVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
 
+    /** 2.16.0: bumped whenever the room list from the index changes, so open pickers list the new rooms. */
+    val catalogVersion = MutableStateFlow(0)
+
     private fun stampFile(context: Context, id: String): File = File(dir(context, id), ".pack_size")
 
     /** The installed pack's skin.json "version"; 0 when missing or unreadable. */
@@ -150,6 +156,7 @@ object SkinStore {
             indexFile(app).writeText(text)
         }
         remoteCatalog = list
+        catalogVersion.update { it + 1 } // 2.16.0: pickers observe the catalog
         refresh(app)
         return outdated(app)
     }
@@ -245,7 +252,10 @@ object SkinStore {
 
     private fun loadCachedIndex(context: Context) {
         val f = indexFile(context)
-        if (f.exists()) remoteCatalog = parseIndex(runCatching { f.readText() }.getOrDefault(""))
+        if (f.exists()) {
+            remoteCatalog = parseIndex(runCatching { f.readText() }.getOrDefault(""))
+            catalogVersion.update { it + 1 } // 2.16.0: pickers observe the catalog
+        }
     }
 
     /**
@@ -270,6 +280,7 @@ object SkinStore {
                 indexFile(app).writeText(text)
             }
             remoteCatalog = list
+            catalogVersion.update { it + 1 } // 2.16.0: pickers observe the catalog
             refresh(app)
             runCatching { updateOutdated(app) }
         }
@@ -582,9 +593,20 @@ object SkinStore {
         val app = context.applicationContext
         synchronized(jobs) {
             if (jobs[id]?.isActive == true) return
+            // 2.16.0: running at once (not inside the coroutine), so Delete is hidden from the very tap on Refresh.
+            setState(id, DownloadState(0f, running = true))
             jobs[id] = scope.launch {
-                setState(id, DownloadState(0f, running = true))
                 val result = runCatching { fetchPack(app, id) }
+                if (!isActive) {
+                    // 2.16.0: cancelled by delete(): leave no partial files and no state behind (unless a new download began).
+                    synchronized(jobs) {
+                        if (jobs[id]?.isActive != true) {
+                            runCatching { File(File(app.filesDir, "skins"), "$id.part").deleteRecursively() }
+                            setState(id, null)
+                        }
+                    }
+                    return@launch
+                }
                 if (result.isSuccess) {
                     setState(id, DownloadState(1f, running = false))
                     refresh(app)
@@ -599,8 +621,20 @@ object SkinStore {
         }
     }
 
+    /** 2.16.0: cancels any download of the room at once, then deletes its files off the main thread. */
+    fun deleteInBackground(context: Context, id: String) {
+        if (id == BUILT_IN) return
+        val app = context.applicationContext
+        synchronized(jobs) { jobs.remove(id)?.cancel() }
+        scope.launch { delete(app, id) }
+    }
+
+    /** Blocking (file I/O): call off the main thread, or use [deleteInBackground]. */
     fun delete(context: Context, id: String) {
         if (id == BUILT_IN) return
+        // 2.16.0: a running download/refresh is cancelled first, else it would install the room again when done.
+        synchronized(jobs) { jobs.remove(id)?.cancel() }
+        File(File(context.filesDir, "skins"), "$id.part").deleteRecursively()
         dir(context, id).deleteRecursively()
         synchronized(bitmaps) {
             bitmaps.keys.filter { it.startsWith("$id/") || it.startsWith("thumb/$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }
@@ -627,24 +661,28 @@ object SkinStore {
         }.getOrDefault(DEFAULT_FILES)
     }
 
-    private fun fetchPack(context: Context, id: String) {
+    // 2.16.0: suspend so a delete() can cancel it between files and, under the jobs lock, before it installs.
+    private suspend fun fetchPack(context: Context, id: String) {
+        val self = currentCoroutineContext()[Job]
         val files = fileList(id)
         val part = File(File(context.filesDir, "skins"), "$id.part")
         part.deleteRecursively()
         part.mkdirs()
         val fetched = ArrayList<String>()
         files.forEachIndexed { index, name ->
+            currentCoroutineContext().ensureActive()
             val bytes = try {
                 // v2.12.1: the pack's size in the query, so a cached copy of the previous file is not reused.
                 httpGet("$BASE_URL$id/$name?v=${remoteSizes[id] ?: 0L}_${remoteVersions[id] ?: 0}") { read, total ->
                     val fileFrac = if (total > 0) read.toFloat() / total else 0.5f
-                    setState(id, DownloadState((index + fileFrac.coerceIn(0f, 1f)) / files.size, running = true))
+                    if (self?.isActive != false) setState(id, DownloadState((index + fileFrac.coerceIn(0f, 1f)) / files.size, running = true))
                 }
             } catch (e: HttpStatusException) {
                 // Optional art that is not in the repository yet is drawn procedurally instead.
                 if (name in REQUIRED_FILES || e.code != 404) throw e
                 null
             }
+            currentCoroutineContext().ensureActive()
             if (bytes != null) {
                 File(part, name).writeBytes(bytes)
                 fetched += name
@@ -662,10 +700,14 @@ object SkinStore {
             }
         }
         val target = dir(context, id)
-        target.deleteRecursively()
-        if (!part.renameTo(target)) {
-            part.copyRecursively(target, overwrite = true)
-            part.deleteRecursively()
+        // 2.16.0: checked and installed under the jobs lock, so a delete() either comes after (and removes it) or cancels first.
+        synchronized(jobs) {
+            if (self?.isActive == false) throw kotlinx.coroutines.CancellationException("Download cancelled")
+            target.deleteRecursively()
+            if (!part.renameTo(target)) {
+                part.copyRecursively(target, overwrite = true)
+                part.deleteRecursively()
+            }
         }
         synchronized(bitmaps) {
             bitmaps.keys.filter { it.startsWith("$id/") || it.startsWith("thumb/$id/") || it == "preview/$id" }.forEach { bitmaps.remove(it) }

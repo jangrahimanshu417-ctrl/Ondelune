@@ -9,6 +9,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.runtime.mutableIntStateOf
 import com.ondelune.player.library.LibraryRepository
@@ -68,7 +69,51 @@ data class AuditResult(
     }
 }
 
-data class AuditProgress(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val current: String = "")
+data class AuditProgress(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val current: String = "",
+    // 2.16.0: the last run ended before its last file (Cancel, Stop, the overnight window closing, the app killed).
+    val stopped: Boolean = false,
+) {
+    /** 2.16.0: "Stopped · 312 of 2,400 checked" for a run cut short; null while running or after a complete run. */
+    fun stoppedLine(): String? =
+        if (stopped && !running) "Stopped · ${"%,d".format(done)} of ${"%,d".format(total)} checked" else null
+}
+
+/** 2.16.0: the last audit run (saved with the results). [endedAt] is 0 while it runs or when it was cut off by a kill. */
+data class AuditRun(val startedAt: Long = 0L, val endedAt: Long = 0L, val done: Int = 0, val total: Int = 0, val complete: Boolean = false)
+
+/** 2.16.0: everything a report needs, in one read (see [LibraryAudit.summary]). */
+data class AuditSummary(
+    /** Files with a saved result (FLAC only: the audit reads FLAC). */
+    val checked: Int,
+    val intact: Int,
+    val damaged: Int,
+    val noSignature: Int,
+    /** Could not be opened or read. */
+    val notRead: Int,
+    val trueMaster: Int,
+    val from16Bit: Int,
+    val fromLowerRate: Int,
+    /** Damaged, not read, or not a true master; sorted by title. */
+    val issues: List<AuditResult>,
+    /** When the last run ended (or started, when it never ended), else the newest result's time; 0 = never audited. */
+    val lastRunAt: Long,
+    val lastRun: AuditRun,
+)
+
+/** 2.16.0: one run's own stop switch, so the overnight job can never stop the user's run (finding 7). */
+class AuditToken(val byUser: Boolean) {
+    @Volatile
+    var cancelled = false
+        private set
+
+    fun cancel() {
+        cancelled = true
+    }
+}
 
 object LibraryAudit {
     private const val FILE = "library_audit.json"
@@ -82,14 +127,28 @@ object LibraryAudit {
     private val lock = Any()
     private val byKey = HashMap<String, AuditResult>()
     private val byUri = HashMap<String, AuditResult>()
+
+    // 2.16.0: files deleted in this session (guarded by [lock]); a run with an older track list skips them instead of listing them unread.
+    private val forgotten = HashSet<String>()
     private val loaded = AtomicBoolean(false)
 
     // 2.15.0: released once the cached results are in memory, so an audit started during warm() waits for them.
     private val loadDone = CountDownLatch(1)
     private val running = AtomicBoolean(false)
 
+    // 2.16.0: the running run's token (replaces the one shared cancel flag).
     @Volatile
-    private var cancelFlag = false
+    private var active: AuditToken? = null
+
+    // 2.16.0: the tracks handed to runNow, picked up by the service's run (null = the whole library).
+    @Volatile
+    private var pendingTracks: List<Track>? = null
+
+    @Volatile
+    private var lastRun = AuditRun()
+
+    private val saveLock = Any()
+    private const val SAVE_MS = 2000L
 
     /** Loads the cached results once, off the main thread. */
     fun warm(context: Context) {
@@ -112,18 +171,119 @@ object LibraryAudit {
 
     fun isRunning(): Boolean = running.get()
 
-    fun cancel() {
-        cancelFlag = true
+    /** 2.16.0: the saved results file (card BACKUP). */
+    fun file(context: Context): File = File(context.filesDir, FILE)
+
+    /**
+     * 2.16.0: re-reads [file] after a restore. Merged, never replaced: per file the newer result wins (and the later
+     * last run), so a restore during a running audit keeps the run's newer results and the run's own saves keep the
+     * restored newer ones. When memory holds anything newer than the file, the file is rewritten at once.
+     */
+    fun reload(context: Context) {
+        val app = context.applicationContext
+        loaded.set(true)
+        val newerHere = runCatching { load(app) }.getOrDefault(false)
+        loadDone.countDown()
+        if (newerHere) runCatching { save(app) }
+        if (!running.get()) progress.value = restingProgress()
+        version.intValue = version.intValue + 1
     }
 
-    /** From the Settings button: a lowest-priority thread over [tracks] (or the whole library when null). */
+    /**
+     * 2.16.0: a restore's write of [file] and the [reload] after it, with no audit save in between (a running
+     * audit's save could otherwise overwrite the restored file before it is read). [write] returns true when it
+     * changed the file; then the file is merged into memory.
+     */
+    fun restoreFile(context: Context, write: (File) -> Boolean) {
+        synchronized(saveLock) {
+            if (write(file(context))) reload(context)
+        }
+    }
+
+    /** 2.16.0: counts, issues and the last run in one read, for the audit report. */
+    fun summary(): AuditSummary {
+        val all = results()
+        val issues = all.filter {
+            it.seal == AuditSeal.DAMAGED || it.seal == AuditSeal.NOT_CHECKED ||
+                it.master == AuditMaster.FROM_16_BIT || it.master == AuditMaster.FROM_LOWER_RATE
+        }.sortedBy { it.title.lowercase() }
+        val run = lastRun
+        val at = when {
+            run.endedAt > 0L -> run.endedAt
+            run.startedAt > 0L -> run.startedAt
+            else -> all.maxOfOrNull { it.at } ?: 0L
+        }
+        return AuditSummary(
+            checked = all.size,
+            intact = all.count { it.seal == AuditSeal.INTACT },
+            damaged = all.count { it.seal == AuditSeal.DAMAGED },
+            noSignature = all.count { it.seal == AuditSeal.NO_SIGNATURE },
+            notRead = all.count { it.seal == AuditSeal.NOT_CHECKED },
+            trueMaster = all.count { it.master == AuditMaster.TRUE_MASTER },
+            from16Bit = all.count { it.master == AuditMaster.FROM_16_BIT },
+            fromLowerRate = all.count { it.master == AuditMaster.FROM_LOWER_RATE },
+            issues = issues,
+            lastRunAt = at,
+            lastRun = run,
+        )
+    }
+
+    /** 2.16.0: tracks per format ("FLAC", "MP3", …, from [Track.codec]), most first. */
+    fun formatCounts(tracks: List<Track>): List<Pair<String, Int>> =
+        tracks.groupingBy { it.codec }.eachCount().toList().sortedByDescending { it.second }
+
+    /** 2.16.0: tracks per quality tier, in this order: "Hi-res" (lossless above 16-bit or 48 kHz), "CD quality" (other lossless), "Lossy". */
+    fun qualityCounts(tracks: List<Track>): List<Pair<String, Int>> {
+        var hi = 0
+        var cd = 0
+        var lossy = 0
+        for (t in tracks) {
+            when {
+                !t.isLossless -> lossy++
+                (t.bits ?: 0) > 16 || (t.sampleRate ?: 0) > 48000 || t.codec == "DSD" -> hi++
+                else -> cd++
+            }
+        }
+        return listOf("Hi-res" to hi, "CD quality" to cd, "Lossy" to lossy)
+    }
+
+    /** From the Settings Cancel button (and the service's Stop): stops the run going, whoever started it. */
+    fun cancel() {
+        active?.cancel()
+        AnalysisService.cancelJob(AnalysisService.AUDIT)
+    }
+
+    /** 2.16.0: the overnight job's stop — only ever stops the job's own run, never the user's. */
+    internal fun cancelJobRun(token: AuditToken?) {
+        token?.cancel()
+    }
+
+    /**
+     * From the Settings button: [tracks] (or the whole library when null) in the "Library care" foreground service,
+     * so it runs to the end with the screen off or the app swiped away. 2.16.0: was a bare thread (finding 6).
+     */
     fun runNow(context: Context, tracks: List<Track>?) {
-        val app = context.applicationContext
-        if (running.get()) return
-        Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
-            runCatching { run(app, tracks) }
-        }, "ondelune-audit").start()
+        pendingTracks = tracks
+        AnalysisService.start(context, AnalysisService.AUDIT)
+    }
+
+    /**
+     * 2.16.0: the user's run, on AnalysisService's thread, with its own token. An overnight run going is stopped first
+     * (it saves; files it finished are not read again), so unplugging or waking the phone can no longer stop this one.
+     */
+    internal fun runUser(context: Context, shouldStop: () -> Boolean, onProgress: (Int, Int) -> Unit): Boolean {
+        val token = AuditToken(true)
+        active?.takeIf { !it.byUser }?.cancel()
+        val until = SystemClock.elapsedRealtime() + 30_000L
+        while (running.get() && SystemClock.elapsedRealtime() < until) {
+            if (shouldStop()) return false
+            // Again each time: an overnight run that was just starting may have set its token after the first look.
+            active?.takeIf { !it.byUser }?.cancel()
+            Thread.sleep(100L)
+        }
+        val tracks = pendingTracks
+        pendingTracks = null
+        return run(context, tracks, token, shouldStop, onProgress)
     }
 
     /** Schedules the overnight audit (charging + idle). Called from the Application; idempotent. */
@@ -138,40 +298,67 @@ object LibraryAudit {
         js.schedule(info)
     }
 
-    /** Blocking: audits every FLAC in [tracks] that is new or changed. Returns false when cancelled. */
-    fun run(context: Context, tracks: List<Track>?): Boolean {
+    /**
+     * Blocking: audits every FLAC in [tracks] that is new or changed. Returns false when stopped ([token] cancelled or
+     * [shouldStop]). 2.16.0: each caller passes its own [token]; progress is saved every ~2 s and on stop, and a run
+     * cut short is published (and saved) as stopped at the file it reached, never as complete (finding 8).
+     */
+    fun run(
+        context: Context,
+        tracks: List<Track>?,
+        token: AuditToken = AuditToken(false),
+        shouldStop: () -> Boolean = { false },
+        onProgress: ((Int, Int) -> Unit)? = null,
+    ): Boolean {
         if (!running.compareAndSet(false, true)) return true
-        cancelFlag = false
+        active = token
+        val stop = { token.cancelled || shouldStop() }
+        var started = false
+        var completed = false
+        var reached = 0
+        var total = 0
         try {
             ensureLoaded(context)
+            if (stop()) return false
             val all = tracks ?: runCatching { LibraryRepository.load(context).tracks }.getOrNull() ?: return true
             val flacs = all.filter { isFlac(it) }
-            progress.value = AuditProgress(true, 0, flacs.size)
-            var sinceSave = 0
-            flacs.forEachIndexed { i, t ->
-                if (cancelFlag) return false
-                progress.value = AuditProgress(true, i, flacs.size, t.title)
+            total = flacs.size
+            started = true
+            lastRun = AuditRun(startedAt = System.currentTimeMillis(), done = 0, total = total)
+            progress.value = AuditProgress(true, 0, total)
+            onProgress?.invoke(0, total)
+            var lastSave = SystemClock.elapsedRealtime()
+            for ((i, t) in flacs.withIndex()) {
+                if (stop()) return false
+                progress.value = AuditProgress(true, i, total, t.title)
+                onProgress?.invoke(i, total)
                 val mtime = modifiedTime(context, t.uri) ?: t.dateAdded
                 val key = "${t.uri}|${t.sizeBytes}|$mtime"
-                val cached = synchronized(lock) { byKey[key] }
-                if (cached == null) {
+                val skip = synchronized(lock) { byKey[key] != null || t.uri.toString() in forgotten }
+                if (!skip) {
                     val r = try {
-                        auditOne(context, t, key) { cancelFlag }
+                        auditOne(context, t, key, stop)
                     } catch (cancelled: CancelledAudit) {
                         return false
                     } catch (e: Throwable) {
                         AuditResult(key, t.uri.toString(), t.title, t.artist, AuditSeal.NOT_CHECKED, AuditMaster.NOT_CHECKED, 0, "could not be opened", System.currentTimeMillis())
                     }
                     synchronized(lock) {
-                        byUri[r.uri]?.let { old -> byKey.remove(old.key) }
-                        byKey[key] = r
-                        byUri[r.uri] = r
+                        if (r.uri !in forgotten) {
+                            byUri[r.uri]?.let { old -> byKey.remove(old.key) }
+                            byKey[key] = r
+                            byUri[r.uri] = r
+                        }
                     }
                     version.intValue = version.intValue + 1
-                    if (++sinceSave >= 20) {
-                        sinceSave = 0
-                        runCatching { save(context) }
-                    }
+                }
+                reached = i + 1
+                // 2.16.0: saved every ~2 s (was every 20 new files: a kill lost up to 19 results).
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastSave >= SAVE_MS) {
+                    lastSave = now
+                    lastRun = lastRun.copy(done = reached)
+                    runCatching { save(context) }
                 }
             }
             // Forget files no longer in the library.
@@ -180,13 +367,40 @@ object LibraryAudit {
                 val gone = byUri.keys.filter { it !in live }
                 gone.forEach { u -> byUri.remove(u)?.let { byKey.remove(it.key) } }
             }
+            completed = true
+            reached = total
             return true
         } finally {
+            if (started) {
+                lastRun = lastRun.copy(endedAt = System.currentTimeMillis(), done = reached, total = total, complete = completed)
+                onProgress?.invoke(reached, total)
+            }
             runCatching { save(context) }
             version.intValue = version.intValue + 1
-            progress.value = AuditProgress(false, progress.value.total, progress.value.total)
+            progress.value = restingProgress()
+            if (active === token) active = null
             running.set(false)
         }
+    }
+
+    /** 2.16.0: what the UI shows between runs: the last run's reach, marked stopped when it did not finish. */
+    private fun restingProgress(): AuditProgress {
+        val r = lastRun
+        return AuditProgress(false, r.done, r.total, "", stopped = r.startedAt > 0L && !r.complete)
+    }
+
+    /**
+     * 2.16.0: a file that was deleted (Break the record) leaves the results at once — out of Findings and the
+     * "N damaged" count — instead of at the end of the next full audit (finding 9). Saved off the main thread.
+     */
+    fun forget(context: Context, uri: String) {
+        val app = context.applicationContext
+        synchronized(lock) {
+            forgotten += uri
+            byUri.remove(uri)?.also { byKey.remove(it.key) }
+        } ?: return
+        version.intValue = version.intValue + 1
+        Thread({ runCatching { save(app) } }, "ondelune-audit-save").start()
     }
 
     /** 2.15.0: loads the cache here, or waits (bounded, never on the main thread) for warm()'s load to finish. */
@@ -469,25 +683,44 @@ object LibraryAudit {
         at = o.optLong("at"),
     )
 
-    private fun load(context: Context) {
+    /** Merges the saved file into memory (newer per file wins). True when memory holds something newer than the file. */
+    private fun load(context: Context): Boolean {
         val f = File(context.filesDir, FILE)
-        if (!f.exists()) return
-        val arr = JSONObject(f.readText()).optJSONArray("results") ?: return
+        if (!f.exists()) return false
+        val root = JSONObject(f.readText())
+        var newerHere = false
+        // 2.16.0: the last run, so a run cut off by a kill still reads "Stopped · N of M checked" after a restart.
+        val fileRun = root.optJSONObject("lastRun")?.let { o ->
+            AuditRun(o.optLong("startedAt"), o.optLong("endedAt"), o.optInt("done"), o.optInt("total"), o.optBoolean("complete"))
+        }
+        if (fileRun != null && fileRun.startedAt > lastRun.startedAt) {
+            lastRun = fileRun
+            if (!running.get()) progress.value = restingProgress()
+        } else if (lastRun.startedAt > (fileRun?.startedAt ?: 0L)) {
+            newerHere = true
+        }
+        val arr = root.optJSONArray("results") ?: JSONArray()
         val list = ArrayList<AuditResult>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             list += fromJson(o)
         }
         synchronized(lock) {
+            val inFile = HashMap<String, Long>(list.size * 2)
             for (r in list) {
-                if (r.key.isEmpty() || r.uri.isEmpty()) continue
-                // 2.6.0: a newer result already in memory (a restore that ran first) is kept.
+                if (r.key.isEmpty() || r.uri.isEmpty() || r.uri in forgotten) continue
+                inFile[r.uri] = maxOf(inFile[r.uri] ?: Long.MIN_VALUE, r.at)
+                // 2.6.0: a newer result already in memory (a restore that ran first, a running audit) is kept.
                 val cur = byUri[r.uri]
                 if (cur != null && cur.at >= r.at) continue
+                // 2.16.0: the replaced result's key goes too (it could make a run skip a file that changed).
+                if (cur != null) byKey.remove(cur.key)
                 byKey[r.key] = r
                 byUri[r.uri] = r
             }
+            if (!newerHere) newerHere = byUri.values.any { v -> (inFile[v.uri] ?: Long.MIN_VALUE) < v.at }
         }
+        return newerHere
     }
 
     /** 2.6.0: the audit history for a backup (the saved results as they are), or null when there is none. */
@@ -523,7 +756,10 @@ object LibraryAudit {
         }
     }
 
-    private fun save(context: Context) {
+    // 2.16.0: one writer at a time (the run, forget() and a backup merge share the .tmp file).
+    private fun save(context: Context) = synchronized(saveLock) { saveLocked(context) }
+
+    private fun saveLocked(context: Context) {
         val arr = JSONArray()
         synchronized(lock) {
             for (r in byUri.values) {
@@ -535,7 +771,15 @@ object LibraryAudit {
                 )
             }
         }
+        val r = lastRun
         val root = JSONObject().put("version", 1).put("results", arr)
+        if (r.startedAt > 0L) {
+            root.put(
+                "lastRun",
+                JSONObject().put("startedAt", r.startedAt).put("endedAt", r.endedAt).put("done", r.done)
+                    .put("total", r.total).put("complete", r.complete),
+            )
+        }
         val tmp = File(context.filesDir, "$FILE.tmp")
         tmp.writeText(root.toString())
         if (!tmp.renameTo(File(context.filesDir, FILE))) {
@@ -547,18 +791,24 @@ object LibraryAudit {
 
 /** The overnight audit: JobScheduler runs it while the phone charges and sleeps; stopped the moment either ends. */
 class LibraryAuditJob : JobService() {
+    // 2.16.0: this job's own token: onStopJob stops only the job's run, never a run the user started (finding 7).
+    @Volatile
+    private var token: AuditToken? = null
+
     override fun onStartJob(params: JobParameters): Boolean {
         val app = applicationContext
+        val t = AuditToken(false)
+        token = t
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
-            val finished = runCatching { LibraryAudit.run(app, null) }.getOrDefault(true)
+            val finished = runCatching { LibraryAudit.run(app, null, t) }.getOrDefault(true)
             runCatching { jobFinished(params, !finished) }
         }, "ondelune-audit-job").start()
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        LibraryAudit.cancel()
+        LibraryAudit.cancelJobRun(token)
         return true
     }
 }

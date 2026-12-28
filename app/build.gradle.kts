@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 70 // v2.15.0 (second audit: gapless lossy, SD sync, volume levelling, Riviera water, many fixes)
-        versionName = "2.15.0" // v2.15.0
+        versionCode = 71 // v2.16.0 (journey audit: background audit/mood + reports, crate default view, car speed, backup merge, fold flashes)
+        versionName = "2.16.0" // v2.16.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")

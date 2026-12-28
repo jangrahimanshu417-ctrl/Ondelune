@@ -77,13 +77,14 @@ fun SmartListEditor(state: AppState) {
         val limits = remember(start.id) { (LIMITS + start.limit).distinct().sorted() }
         var limitIndex by remember(start.id) { mutableIntStateOf(limits.indexOf(start.limit).coerceAtLeast(0)) }
         var sort by remember(start.id) { mutableStateOf(start.sort) }
-        var count by remember { mutableStateOf<Int?>(null) }
+        var count by remember(start.id) { mutableStateOf<Int?>(null) } // 2.16.0: a different list starts at "Counting…"
         val exists = remember(start.id) { Store.smartLists().any { it.id == start.id } }
 
         fun current() = SmartList(start.id, name.trim(), matchAll, rules.toList(), limits[limitIndex], sort)
 
-        LaunchedEffect(name, matchAll, rules.toList(), limitIndex, sort, state.library) {
-            count = null
+        // 2.16.0: the name never changes what matches, and the last count stays up while the new one is worked out
+        // (debounced), so typing no longer blinks "Counting…".
+        LaunchedEffect(matchAll, rules.toList(), limitIndex, sort, state.library) {
             delay(250)
             val lib = state.library ?: return@LaunchedEffect
             val snapshot = current()

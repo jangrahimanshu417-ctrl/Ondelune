@@ -2,6 +2,7 @@ package com.ondelune.player.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -20,19 +21,24 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -63,12 +69,15 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.ondelune.player.Prefs
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.library.Track
 import com.ondelune.player.library.rememberAlbumArt
 import com.ondelune.player.skin.Palette
+import com.ondelune.player.store.SmartEngine
 import com.ondelune.player.store.Store
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -298,17 +307,39 @@ private fun tileBounds(img: ImageBitmap): IntRect {
 /** One sleeve in the row: an album from the library, or a queued track of the playing-from context. */
 private class RowItem(
     val key: String,
-    val artId: Long,
+    val artId: Long?,
     val artTrack: Track?,
     val title: String,
     val playing: Boolean,
     val onTap: () -> Unit,
     val onLongPress: () -> Unit,
+    // 2.16.0: a playlist or smart list sleeve draws its wall cover instead of album art (and carries no quality plaque).
+    val cover: (@Composable (Modifier) -> Unit)? = null,
 )
+
+/** 2.16.0: the sleeve's face: its album art, or the list cover in the same sleeve (shadow, corners and sheen). */
+@Composable
+private fun RowArt(item: RowItem, modifier: Modifier) {
+    val c = item.cover
+    if (c == null) {
+        ArtSleeve(item.artId, item.artTrack, item.title, modifier)
+    } else {
+        val shape = RoundedCornerShape(3.dp)
+        Box(modifier.shadow(10.dp, shape).clip(shape).background(placeholderBrush(item.title))) {
+            c(Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.16f)))),
+            )
+        }
+    }
+}
 
 /** v0.7: the quality plaque at the lower-right corner of the centre sleeve only (it fades out as a sleeve leaves the centre). */
 @Composable
 private fun SleeveBadge(item: RowItem, listState: LazyListState, index: Int, sleeveDp: Dp, topY: Float = 0f) {
+    if (item.cover != null) return
     val t = item.artTrack ?: return
     if (t.qualityLabel() == null) return
     Box(
@@ -360,7 +391,20 @@ fun SleeveRow(
     val currentAlbumId = state.current?.albumId
     val ctx = state.playContext
     val now = state.now
-    val items: List<RowItem> = remember(ctx, albums, now.queueIds, now.playOrder, now.index, currentAlbumId) {
+    // 2.16.0: with nothing queued the row follows the default crate view (Settings): playlists, smart lists, recently
+    // added albums, else every album as before. Re-read when the prefs or the store change.
+    val prefsVersion by Prefs.version.collectAsState()
+    val crate = remember(prefsVersion) { Prefs.crateDefault }
+    val storeVersion by Store.version.collectAsState()
+    val playlists = remember(crate, storeVersion) {
+        if (crate == "PLAYLISTS") Store.playlists().sortedByDescending { it.createdAt } else emptyList()
+    }
+    val smartLists = remember(crate, storeVersion) {
+        // distinctBy: LazyRow keys must be unique (a saved list never shares a preset's id, but a crash is not worth the risk).
+        if (crate == "SMART") (Store.smartLists() + SmartEngine.presets + SmartEngine.moodLists).distinctBy { it.id } else emptyList()
+    }
+    val scope = rememberCoroutineScope()
+    val items: List<RowItem> = remember(ctx, albums, now.queueIds, now.playOrder, now.index, currentAlbumId, crate, playlists, smartLists) {
         val queued = if (ctx != null) now.playOrder.mapNotNull { qi -> now.queueIds.getOrNull(qi)?.let { id -> state.track(id)?.let { qi to it } } } else emptyList()
         when {
             ctx != null && queued.isNotEmpty() -> queued.map { (qi, t) ->
@@ -394,7 +438,52 @@ fun SleeveRow(
                     )
                 }
             }
-            else -> albums.map { album ->
+            playlists.isNotEmpty() -> playlists.map { p ->
+                val tracks = p.trackIds.mapNotNull { library.byId[it] }
+                val first = tracks.firstOrNull()
+                RowItem(
+                    key = "p${p.id}", artId = first?.albumId, artTrack = first, title = p.name,
+                    playing = ctx != null && ctx.kind == PlayContext.PLAYLIST && ctx.id == p.id,
+                    onTap = {
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        if (tracks.isEmpty()) {
+                            state.toast("Nothing to play here yet")
+                        } else {
+                            SoundFx.play(SoundFx.Kind.SLIDE)
+                            state.play(tracks, 0, playlistContext(p))
+                        }
+                    },
+                    onLongPress = {
+                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        state.ui.openList(CrateDest.PlaylistAt(p.id))
+                    },
+                    cover = { m -> PlaylistCover(p, library, m) },
+                )
+            }
+            smartLists.isNotEmpty() -> smartLists.map { l ->
+                RowItem(
+                    key = "s${l.id}", artId = null, artTrack = null, title = l.name.ifBlank { "Untitled" },
+                    playing = ctx != null && ctx.kind == PlayContext.SMART && ctx.id == l.id,
+                    onTap = {
+                        view.haptic(HapticFeedbackConstants.CONFIRM)
+                        scope.launch {
+                            val tracks = smartTracksCached(l, library, Store.version.value)
+                            if (tracks.isEmpty()) {
+                                state.toast("Nothing to play here yet")
+                            } else {
+                                SoundFx.play(SoundFx.Kind.SLIDE)
+                                state.play(tracks, 0, smartContext(l))
+                            }
+                        }
+                    },
+                    onLongPress = {
+                        view.haptic(HapticFeedbackConstants.LONG_PRESS)
+                        state.ui.openList(CrateDest.SmartAt(l))
+                    },
+                    cover = { m -> SmartListCover(l, library, storeVersion, m) },
+                )
+            }
+            else -> (if (crate == "RECENT") library.recentlyAdded.ifEmpty { albums } else albums).map { album ->
                 RowItem(
                     key = "a${album.id}", artId = album.id, artTrack = album.tracks.firstOrNull(), title = album.title, playing = album.id == currentAlbumId,
                     onTap = {
@@ -569,7 +658,7 @@ private fun StandingSleeve(item: RowItem, geo: LowerGeo, listState: LazyListStat
                 }
                 .miniRecord(art, label),
         )
-        ArtSleeve(item.artId, item.artTrack, item.title, Modifier.size(sleeveDp))
+        RowArt(item, Modifier.size(sleeveDp))
         if (reflect && extraDp > 0.dp) {
             Spacer(
                 Modifier
@@ -717,7 +806,7 @@ private fun GallerySleeve(
                     }
                 },
         ) {
-            ArtSleeve(item.artId, item.artTrack, item.title, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
+            RowArt(item, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
             // The light falls warm on the sleeve's top half too.
             Spacer(
                 Modifier
@@ -796,7 +885,7 @@ private fun DrawerSleeve(item: RowItem, geo: LowerGeo, listState: LazyListState,
                     }
                     .miniRecord(art, label),
             )
-            ArtSleeve(item.artId, item.artTrack, item.title, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
+            RowArt(item, Modifier.offset { IntOffset(0, topY.roundToInt()) }.size(sleeveDp))
             SleeveBadge(item, listState, index, sleeveDp, topY)
             if (item.playing) PlayingDot(Modifier.offset { IntOffset((s - 10f * density).roundToInt(), topY.roundToInt()) })
         }
@@ -837,8 +926,8 @@ private fun CarouselSleeve(item: RowItem, geo: LowerGeo, listState: LazyListStat
             }
             .tapAndHold(item.onTap, item.onLongPress),
     ) {
-        ArtSleeve(
-            item.artId, item.artTrack, item.title,
+        RowArt(
+            item,
             Modifier
                 .size(sleeveDp)
                 .drawWithContent {

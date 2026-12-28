@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -23,11 +26,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ondelune.player.audio.OutputStatus
 import com.ondelune.player.skin.SkinSpec
+import com.ondelune.player.skin.SkinStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -58,12 +65,19 @@ fun LandscapeMinimal(
     // Without lyrics here a stale open flag would swallow the first Back; with them, an open overlay simply carries over.
     LaunchedEffect(lyrics == null) { if (lyrics == null && state.ui.lyricsOpen) state.ui.lyricsOpen = false } // 2.15.0
     val reveal = rememberLyricsReveal(lyrics != null && state.ui.lyricsOpen) // 2.15.0
+    // 2.16.0: the fallback is chosen by whether the room ships its landscape picture, not by which decode lands
+    // first (the cropped portrait backdrop used to show, then jump to the landscape one).
+    val context = LocalContext.current
+    val packVersion by SkinStore.packVersion.collectAsState()
+    val hasWide by produceState<Boolean?>(null, spec.id, packVersion) {
+        value = withContext(Dispatchers.IO) { hasPackFile(context, spec.id, LANDSCAPE_MINIMAL) }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val hPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val wide = rememberSkinImage(spec.id, LANDSCAPE_MINIMAL, wPx.roundToInt(), hPx.roundToInt())
-        val tall = rememberSkinImage(spec.id, if (wide == null) spec.portrait.minimalBackdrop else null, hPx.roundToInt(), wPx.roundToInt())
+        val tall = rememberSkinImage(spec.id, if (hasWide == false) spec.portrait.minimalBackdrop else null, hPx.roundToInt(), wPx.roundToInt())
         val backdrop = wide ?: tall
         val barH = hPx * LANDSCAPE_BAR_FRACTION
         val upper = hPx - barH
@@ -182,6 +196,15 @@ fun LandscapeMinimal(
         }
     }
 }
+
+/** 2.16.0: whether a pack has [name] (the same lookup as SkinStore.readFile, without reading it). */
+private fun hasPackFile(context: android.content.Context, id: String, name: String): Boolean = runCatching {
+    if (id == SkinStore.BUILT_IN) {
+        context.assets.list("skins/$id")?.contains(name) == true
+    } else {
+        java.io.File(SkinStore.dir(context, id), name).exists()
+    }
+}.getOrDefault(false)
 
 /** v2.0: a room's own landscape Minimal picture (optional; the portrait one is cropped when it is missing). */
 const val LANDSCAPE_MINIMAL = "landscape_minimal.webp"

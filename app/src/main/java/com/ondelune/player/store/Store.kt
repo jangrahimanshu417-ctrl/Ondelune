@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,9 @@ object Store {
     private const val STATS = "stats.json"
     private const val MOODS = "moods.json"
     private const val UNREADABLE = "store.unreadable"
+    /** 2.16.0: owned by PlaylistAutoImport and MoodWorker; carried in backups from here. */
+    private const val PLAYLIST_AUTO = "playlist_auto.json"
+    private const val MOOD_RETRIES = "ondelune_mood_retries"
 
     private lateinit var dir: File
     /** 2.6.0: for the library audit history in backups. */
@@ -215,11 +219,19 @@ object Store {
 
     fun hasMood(id: Long): Boolean = synchronized(lock) { moods.containsKey(id) }
 
-    fun moodCount(): Int = synchronized(lock) { moods.count { !it.value.failed } }
+    // 2.16.0: tracks the engine gave up on (FAILED) count as listened to as well, as the running count does, so the
+    // mood row can reach "Every record has been listened to".
+    fun moodCount(): Int = synchronized(lock) { moods.size }
 
     fun putMood(id: Long, f: MoodFeatures) {
         synchronized(lock) { moods[id] = f }
         markDirty(MOODS, bumpUi = false)
+    }
+
+    /** 2.16.0: a broken (deleted) record's mood leaves the counts and the mood features at once. */
+    fun forgetMood(id: Long) {
+        val removed = synchronized(lock) { moods.remove(id) != null }
+        if (removed) markDirty(MOODS)
     }
 
     // ---------- EQ ----------
@@ -296,7 +308,40 @@ object Store {
                     o.put("listenHistory", com.ondelune.player.history.ListenHistory.exportJsonBlocking())
                 }
                 // 2.6.0: the library audit history (filesDir/library_audit.json); older apps ignore it.
-                runCatching { appContext?.let { c -> com.ondelune.player.audio.LibraryAudit.exportForBackup(c)?.let { o.put("libraryAudit", it) } } }
+                // 2.16.0: the whole saved file: its results stay under "libraryAudit" (what older apps and the backup's
+                // counts read), the rest of it under "libraryAuditFile", with the file's time to judge which is newer.
+                runCatching {
+                    appContext?.let { c ->
+                        val af = com.ondelune.player.audio.LibraryAudit.file(c)
+                        if (af.isFile) {
+                            val root = JSONObject(af.readText())
+                            root.optJSONArray("results")?.let { r ->
+                                o.put("libraryAudit", r)
+                                root.remove("results")
+                            }
+                            o.put("libraryAuditFile", root)
+                            o.put("libraryAuditModified", af.lastModified())
+                        }
+                    }
+                }
+                // 2.16.0: which playlist files became which playlists (or were deleted), so a reinstall neither
+                // imports them twice nor brings deleted ones back; older apps ignore it.
+                runCatching {
+                    appContext?.let { c ->
+                        val pf = File(c.filesDir, PLAYLIST_AUTO)
+                        if (pf.isFile) o.put("playlistAuto", JSONObject(pf.readText()))
+                    }
+                }
+                // 2.16.0: the mood engine's retry counters (attempts "a<id>", last try "t<id>"); older apps ignore it.
+                runCatching {
+                    appContext?.let { c ->
+                        val mr = JSONObject()
+                        for ((k, v) in c.getSharedPreferences(MOOD_RETRIES, Context.MODE_PRIVATE).all) {
+                            if (v is Int || v is Long) mr.put(k, (v as Number).toLong())
+                        }
+                        if (mr.length() > 0) o.put("moodRetries", mr)
+                    }
+                }
                 // 2.14.0: the playlists' chosen cover photos (filesDir/covers), by file name; older apps ignore it.
                 runCatching {
                     val coversDir = File(dir, "covers").canonicalFile
@@ -340,25 +385,27 @@ object Store {
     fun mergeImport(o: JSONObject, onPhone: Set<Long>?): MergeResult? {
         if (o.optString("app") != "Ondelune") return null
         val at = o.optLong("exportedAt", 0L)
-        // 2.14.0: cover photos come back into filesDir/covers first; a playlist's cover then points at its restored
-        // file, or is dropped (null) when that file is not here, so no dead path is restored.
+        // 2.14.0: a playlist's cover points at its restored file in filesDir/covers, or is dropped (null) when that
+        // file is not here, so no dead path is restored.
+        // 2.16.0: a cover is written only when a playlist the restore keeps uses it (no orphan files for playlists
+        // that stay deleted, are left empty or already have a cover here).
         val coversDir = File(dir, "covers")
-        o.optJSONObject("covers")?.let { co ->
-            runCatching { coversDir.mkdirs() }
-            val keys = co.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val name = File(k).name
-                if (name.isEmpty() || name == "." || name == "..") continue
-                val target = File(coversDir, name)
-                if (target.isFile) continue
-                runCatching { target.writeBytes(Base64.decode(co.optString(k), Base64.DEFAULT)) }
-            }
-        }
+        val co = o.optJSONObject("covers")
         fun restoredCover(path: String?): String? {
             if (path == null) return null
-            val f = File(coversDir, File(path).name)
-            return if (File(path).name.isNotEmpty() && f.isFile) f.absolutePath else null
+            val name = File(path).name
+            if (name.isEmpty() || name == "." || name == "..") return null
+            val f = File(coversDir, name)
+            if (!f.isFile) {
+                val data = co?.optString(name)?.takeIf { it.isNotEmpty() } ?: return null
+                runCatching {
+                    coversDir.mkdirs()
+                    val tmp = File(coversDir, ".$name.part")
+                    tmp.writeBytes(Base64.decode(data, Base64.DEFAULT))
+                    if (!tmp.renameTo(f)) tmp.delete()
+                }
+            }
+            return if (f.isFile) f.absolutePath else null
         }
         val result = synchronized(lock) {
             fun deletedHere(key: String): Boolean = (deleted[key] ?: 0L) > at
@@ -513,9 +560,10 @@ object Store {
         o.optJSONArray("listenHistory")?.let { arr ->
             runCatching { com.ondelune.player.history.ListenHistory.mergeJsonBlocking(arr) }
         }
-        // 2.6.0: the audit history is merged too (the newer check per file wins).
         appContext?.let { c ->
-            o.optJSONArray("libraryAudit")?.let { a -> runCatching { com.ondelune.player.audio.LibraryAudit.mergeFromBackup(c, a) } }
+            runCatching { restoreAudit(c, o) }
+            runCatching { restoreMoodRetries(c, o) }
+            runCatching { restorePlaylistAuto(c, o) }
         }
         EqEngine.update(eq())
         flush()
@@ -523,10 +571,92 @@ object Store {
         return result
     }
 
+    /**
+     * 2.16.0: the library audit results. A 2.16 backup carries the whole file: it is written when it is newer than
+     * the one here (or there is none). An older backup carries only the results: merged per file, the newer check
+     * wins. Either way the audit then re-reads its file.
+     */
+    private fun restoreAudit(c: Context, o: JSONObject) {
+        val arr = o.optJSONArray("libraryAudit")
+        val rest = o.optJSONObject("libraryAuditFile")
+        if (arr == null && rest == null) return
+        // 2.16.0: under the audit's save lock, so a running audit cannot save over the file before it is re-read.
+        com.ondelune.player.audio.LibraryAudit.restoreFile(c) { local -> writeRestoredAudit(local, o, arr, rest) }
+    }
+
+    private fun writeRestoredAudit(local: File, o: JSONObject, arr: JSONArray?, rest: JSONObject?): Boolean {
+        val root: JSONObject
+        var stamp = 0L
+        if (rest != null) {
+            stamp = o.optLong("libraryAuditModified", o.optLong("exportedAt", 0L))
+            if (local.isFile && local.lastModified() >= stamp) return false
+            root = JSONObject(rest.toString())
+            if (arr != null) root.put("results", arr)
+        } else {
+            root = runCatching { JSONObject(local.readText()) }.getOrNull() ?: JSONObject().put("version", 1)
+            val byUri = LinkedHashMap<String, JSONObject>()
+            fun take(a: JSONArray?) {
+                if (a == null) return
+                for (i in 0 until a.length()) {
+                    val r = a.optJSONObject(i) ?: continue
+                    val uri = r.optString("uri")
+                    if (uri.isEmpty()) continue
+                    val cur = byUri[uri]
+                    if (cur == null || r.optLong("at") > cur.optLong("at")) byUri[uri] = r
+                }
+            }
+            take(root.optJSONArray("results"))
+            val before = byUri.toMap()
+            take(arr)
+            if (byUri == before) return false
+            root.put("results", JSONArray().also { out -> byUri.values.forEach { out.put(it) } })
+        }
+        local.parentFile?.mkdirs()
+        val tmp = File(local.parentFile, local.name + ".restore")
+        tmp.writeText(root.toString())
+        if (!tmp.renameTo(local)) {
+            local.writeText(root.toString())
+            tmp.delete()
+        }
+        if (stamp > 0L) runCatching { local.setLastModified(stamp) }
+        return true
+    }
+
+    /** 2.16.0: the mood engine's retry counters: per key the larger value (more attempts made, the later try). */
+    private fun restoreMoodRetries(c: Context, o: JSONObject) {
+        val mr = o.optJSONObject("moodRetries") ?: return
+        val sp = c.getSharedPreferences(MOOD_RETRIES, Context.MODE_PRIVATE)
+        val have = sp.all
+        val e = sp.edit()
+        val keys = mr.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = mr.optLong(k, -1L)
+            if (v < 0L) continue
+            val cur = (have[k] as? Number)?.toLong() ?: -1L
+            if (v <= cur) continue
+            when {
+                k.startsWith("a") && (have[k] == null || have[k] is Int) -> e.putInt(k, v.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                k.startsWith("t") && (have[k] == null || have[k] is Long) -> e.putLong(k, v)
+            }
+        }
+        e.apply()
+    }
+
+    /**
+     * 2.16.0: the playlist-file import records, merged by PlaylistAutoImport under its own lock (a scan cannot save
+     * over it) after the playlists above were restored; it also drops a duplicate of a file this phone already
+     * imported before the restore.
+     */
+    private fun restorePlaylistAuto(c: Context, o: JSONObject) {
+        val bk = o.optJSONObject("playlistAuto") ?: return
+        com.ondelune.player.playlistio.PlaylistAutoImport.mergeRestored(c, bk.toString())
+    }
+
     // ---------- Persistence ----------
 
     private fun bump() {
-        _version.value = _version.value + 1
+        _version.update { it + 1 } // 2.16.0: atomic; bumps come from the player thread and the main thread
     }
 
     /** Read-only: true once init() has read the saved files (an automatic backup never runs before that). */

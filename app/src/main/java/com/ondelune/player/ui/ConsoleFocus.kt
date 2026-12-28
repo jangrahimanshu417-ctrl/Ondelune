@@ -66,6 +66,19 @@ internal class RowHandle(val label: String) {
         }
     }
 
+    /**
+     * 2.16.0: what grabbing the row offers: its own choice followed by its enabled labelled buttons (so a button
+     * beside a choice, like Path's "Open sound settings", is reachable too), else [buttonChoice].
+     */
+    fun fullChoice(): RowChoice? {
+        val c = choice ?: return buttonChoice()
+        val b = buttons.filter { it.enabled }
+        if (b.isEmpty()) return c
+        return RowChoice(c.labels + b.map { it.label }, c.selected) { i ->
+            if (i < c.count) c.onSelect(i) else b.getOrNull(i - c.count)?.onClick?.invoke()
+        }
+    }
+
     /** 2.15.0: a row's only chip, pressed by the dial when the row has nothing else. */
     fun loneChip(): (() -> Unit)? = chips.singleOrNull()?.let { c -> { c.onClick() } }
 

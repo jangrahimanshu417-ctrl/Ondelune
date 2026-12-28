@@ -291,7 +291,8 @@ fun ParametricEqScreen(state: AppState) {
                     if (parsed == null) {
                         state.toast("That file has no AutoEQ filters")
                     } else {
-                        Store.setEq(eq.copy(paramOn = true, bands = parsed.bands, preamp = parsed.preamp, profileName = parsed.profileName))
+                        // 2.16.0: applied onto the EQ as it is now, not the snapshot taken before the file was read.
+                        Store.setEq(Store.eq().copy(paramOn = true, bands = parsed.bands, preamp = parsed.preamp, profileName = parsed.profileName))
                         state.toast("Loaded ${parsed.profileName}")
                     }
                 }

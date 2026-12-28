@@ -89,6 +89,8 @@ import com.ondelune.player.store.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -275,15 +277,21 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         val hi = ui.browseHiRes
         // 2.15.0: recentAlbums() sorts every play stat; it ran on the main thread on each play. The first value is computed
         // once when the section opens (no empty flash), refreshes run off-thread and keep the last list meanwhile.
+        // 2.16.0: the order is frozen for the visit (a play no longer reshuffles the sleeves under the finger); it
+        // refreshes when the section or the crate is opened again, or the library changes.
         val recent: List<Album>? = if (lib != null && shownTab == CrateTab.RECENT) {
             key(lib) {
-                produceState(remember { recentAlbums(lib) }, storeVersion) {
-                    value = withContext(Dispatchers.Default) { recentAlbums(lib) }
+                produceState(remember { recentAlbums(lib) }) {
+                    snapshotFlow { ui.crateOpen }.drop(1).filter { it }.collect {
+                        value = withContext(Dispatchers.Default) { recentAlbums(lib) }
+                    }
                 }.value
             }
         } else {
             null
         }
+        // 2.16.0: the caption follows the list shown (recentAlbums falls back to lib.recentlyAdded itself).
+        val recentPlayed = recent != null && lib != null && recent !== lib.recentlyAdded
         val items: List<CrateItem> = remember(lib, top, shownTab, hi, storeVersion, filling, recent) {
             val l = lib
             when {
@@ -309,7 +317,7 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         Column(Modifier.fillMaxWidth()) {
             BrowseTopBar(state, look, "Ondelune · The crate")
             CrateStrip(state, look, if (filling) CrateTab.ALBUMS else shownTab)
-            CrateCaption(state, lib, look, top, filling, fillNode?.name, shownTab, items.size, tagOn = !cardOpen)
+            CrateCaption(state, lib, look, top, filling, fillNode?.name, shownTab, items.size, tagOn = !cardOpen, recentPlayed = recentPlayed)
         }
 
         // ---- The engraved directory card for the list sections, in front of the dimmed crate
@@ -398,6 +406,7 @@ private fun CrateCaption(
     shownTab: CrateTab,
     count: Int,
     tagOn: Boolean = false, // v1.0.11: the "Now playing" tag (the list card carries its own)
+    recentPlayed: Boolean = false,
 ) {
     val ui = state.ui
     val skin = LocalSkin.current
@@ -433,10 +442,8 @@ private fun CrateCaption(
                     }
                 }
                 CrateTab.RECENT -> {
-                    // recentAlbums() falls back to the recently added records when nothing was played yet.
-                    val storeVersion by Store.version.collectAsState()
-                    val anyPlayed = remember(storeVersion) { Store.allStats().values.any { it.lastPlayed > 0 } }
-                    SmallCaps("${if (anyPlayed) "Recently played" else "Recently added"} · $count records", look.inkDim, size = 9.sp)
+                    // 2.16.0: named after the list actually shown (no stats copy on the main thread per play).
+                    SmallCaps("${if (recentPlayed) "Recently played" else "Recently added"} · $count records", look.inkDim, size = 9.sp)
                 }
                 else -> {
                     SmallCaps("${"%,d".format(count)} records", look.inkDim, size = 9.sp)
@@ -482,8 +489,6 @@ private fun CrateSleeves(
     // v0.9 A: true while a finger is on the sleeves (the name below fades while anything moves).
     var dragging by remember { mutableStateOf(false) }
 
-    // A new content (another section, an artist…) starts at its first sleeve.
-    LaunchedEffect(contentKey) { pos.snapTo(0f) }
     // The riffle: a soft tick for every sleeve that goes by.
     LaunchedEffect(Unit) {
         var last = floor(pos.value).toInt()
@@ -525,6 +530,24 @@ private fun CrateSleeves(
     // to the approved curves); long jumps and hard flings riffle on a weighted spring.
     val goal = remember { floatArrayOf(0f) }
     val flipJob = remember { arrayOfNulls<Job>(1) }
+
+    // A new content (another section, an artist…) starts at its first sleeve.
+    // 2.16.0: also stops a running flip (it carried on to the old section's goal after the snap).
+    LaunchedEffect(contentKey) {
+        flipJob[0]?.cancel()
+        goal[0] = 0f
+        pos.snapTo(0f)
+    }
+    // 2.16.0: the list shrank under the front sleeve (playlists deleted, a rescan): stand at its last sleeve.
+    LaunchedEffect(n) {
+        if (n > 0 && pos.value > n - 1) {
+            flipJob[0]?.cancel()
+            goal[0] = (n - 1).toFloat()
+            pos.snapTo((n - 1).toFloat())
+        } else if (n > 0 && goal[0] > n - 1) {
+            goal[0] = (n - 1).toFloat() // a running flip stops at the new last sleeve
+        }
+    }
 
     fun settle(target: Float, velocity: Float) {
         val t = target.roundToInt().coerceIn(0, (n - 1).coerceAtLeast(0)).toFloat()

@@ -96,6 +96,9 @@ fun SearchOverlay(state: AppState) {
         var query by remember { mutableStateOf("") }
         var filters by remember { mutableStateOf(setOf<FormatFilter>()) }
         var results by remember { mutableStateOf(SearchResults()) }
+        // 2.16.0: the query (and filters) [results] belong to; until the new query's results arrive the old ones show
+        // dimmed (or nothing), never a false "Nothing in the crate…".
+        var resultsFor by remember { mutableStateOf<Pair<String, Set<FormatFilter>>?>(null) }
         var lyrics by remember { mutableStateOf<Map<Long, List<Pair<String, String>>>>(emptyMap()) }
         val storeVersion by Store.version.collectAsState()
         val recent = remember(storeVersion) { Store.recentSearches() }
@@ -108,7 +111,10 @@ fun SearchOverlay(state: AppState) {
         LaunchedEffect(query, filters, lyrics, state.library) {
             delay(120)
             val index = state.index
-            results = if (index == null) SearchResults() else withContext(Dispatchers.Default) { index.search(query, filters, lyrics) }
+            val q = query
+            val f = filters
+            results = if (index == null) SearchResults() else withContext(Dispatchers.Default) { index.search(q, f, lyrics) }
+            resultsFor = q to f
         }
 
         fun play(list: List<Track>, i: Int, ctx: PlayContext? = null) {
@@ -177,14 +183,17 @@ fun SearchOverlay(state: AppState) {
                         }
                     }
                 } else if (results.isEmpty) {
-                    Text(
-                        "Nothing in the crate by that name.",
-                        color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp,
-                        modifier = Modifier.padding(18.dp),
-                    )
+                    if (resultsFor == (query to filters)) {
+                        Text(
+                            "Nothing in the crate by that name.",
+                            color = skin.textDim, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
                 } else {
                     val r = results
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp)) {
+                    val fresh = resultsFor == (query to filters)
+                    LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = if (fresh) 1f else 0.4f }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp)) {
                         if (r.albums.isNotEmpty()) {
                             item(key = "h_albums") { GroupTitle("Albums") }
                             item(key = "albums_row") {

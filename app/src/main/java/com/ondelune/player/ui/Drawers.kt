@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.SoundFx
@@ -150,6 +151,8 @@ fun QueueDrawer(state: AppState) {
                         val current = i == state.now.index
                         Row(
                             Modifier
+                                // 2.16.0: the lifted row draws above the rows after it while dragging down
+                                .zIndex(if (i == dragIndex) 1f else 0f)
                                 .fillMaxWidth()
                                 .height(66.dp)
                                 .graphicsLayer {
@@ -204,8 +207,12 @@ fun QueueDrawer(state: AppState) {
                                 }
                                 .tap {
                                     view.haptic(HapticFeedbackConstants.CONFIRM)
-                                    state.controller?.seekTo(i, 0L)
-                                    state.controller?.play()
+                                    // 2.16.0: after a playback error the player is idle; prepare before play
+                                    state.controller?.let { c ->
+                                        c.seekTo(i, 0L)
+                                        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                                        c.play()
+                                    }
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

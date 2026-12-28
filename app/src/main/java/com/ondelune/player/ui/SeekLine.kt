@@ -94,6 +94,9 @@ fun SeekLine(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val dur = now.durationMs
+                // 2.16.0: remember the song under the finger; a track change during the hold cancels the seek
+                val startId = now.mediaId
+                val startIndex = now.index
                 if (!on) return@awaitEachGesture
                 val pad = size.width * SEEK_INSET
                 val span = (size.width - pad * 2f).coerceAtLeast(1f)
@@ -116,7 +119,9 @@ fun SeekLine(
                         if (!vertical && dur > 0L && !ch.isConsumed) {
                             ch.consume()
                             val target = drag
-                            if (target != null) state.seekTo((target * dur).toLong())
+                            val sameSong = now.mediaId == startId && now.index == startIndex
+                            val endDur = now.durationMs.takeIf { it > 0L } ?: dur
+                            if (target != null && sameSong) state.seekTo((target * endDur).toLong())
                         }
                         break
                     }

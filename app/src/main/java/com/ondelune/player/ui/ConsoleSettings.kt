@@ -32,6 +32,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
@@ -123,8 +125,13 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
             csDay.nightGlass != null && maxOf(lamp, clock) > 0.5f
         }
     }
-    val nk by animateFloatAsState(if (nightOn) 1f else 0f, tween(700), label = "consoleNight")
-    val cs = remember(csDay, nk) { csDay.atNight(nk) }
+    val nkAnim = animateFloatAsState(if (nightOn) 1f else 0f, tween(700), label = "consoleNight")
+    // 2.16.0: the rows' ink (and the skin built from it) follows the fade in 12 steps, so the section recomposes a
+    // dozen times instead of every frame; the face, night scene and glass read the fade in draw, frame by frame.
+    val nkStep by remember(nkAnim) { derivedStateOf { (nkAnim.value * NIGHT_STEPS).roundToInt() / NIGHT_STEPS } }
+    val cs = remember(csDay, nkStep) { csDay.atNight(nkStep) }
+    val nightK = remember(nkAnim) { { nkAnim.value } }
+    val live = remember(csDay, nkAnim) { { csDay.atNight(nkAnim.value) } }
     val ui = state.ui
     val skin = LocalSkin.current
     val sections = SettingsSection.entries
@@ -228,16 +235,10 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
             t()
             return
         }
-        val c = h.choice
-        if (c != null) {
-            rows.grabFrom = c.selected
-            rows.grabIndex = c.selected
-            rows.grab = h
-            return
-        }
         // 2.14.0 I2: a row of several buttons is grabbed like a choice, so each button can be reached.
         // 2.15.0: its chips too, starting on the chosen chip.
-        val bc = h.buttonChoice()
+        // 2.16.0: a row's own choice is grabbed with its labelled buttons after it, so those stay reachable too.
+        val bc = h.fullChoice()
         if (bc != null) {
             rows.grabFrom = bc.selected
             rows.grabIndex = bc.selected
@@ -246,6 +247,9 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
         }
         (h.press ?: h.loneChip())?.invoke()
     }
+    // 2.16.0: system Back while a choice is grabbed lets go of it only (as pushing the dial left does); composed
+    // after Root's handler, so it is asked first.
+    BackHandler(enabled = inside && rows.grab != null) { rows.grab = null }
     fun pushBack() {
         val g = rows.grab
         if (g != null) {
@@ -256,7 +260,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
     }
     // What the dial does now: choose a section, walk the rows (inside), or turn a grabbed choice.
     val grabbed = rows.grab
-    val grabChoice = grabbed?.let { it.choice ?: it.buttonChoice() }
+    val grabChoice = grabbed?.fullChoice()
     val caption = if (inside && grabbed != null && grabChoice != null) {
         grabbed.label + "  ·  " + grabChoice.labels.getOrElse(rows.grabIndex) { "" }
     } else {
@@ -303,7 +307,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { } }
-                .consoleFace(cs, face, nightArt),
+                .consoleFace(cs, face, nightArt, nightK),
         ) {
             val wide = maxWidth >= 600.dp
             val fullW = maxWidth // read here: maxWidth is not reachable from inside the Column (DSL marker)
@@ -319,20 +323,20 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
                 if (wide) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         Column(Modifier.weight(0.36f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth()) {
+                            ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth(), live = live) {
                                 TuningScale(cs, sel, rail = false, onPick = { choose(it) })
                             }
                             DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 150.dp, onIndex = dialOnIndex, onPress = dialOnPress, canPress = dialCanPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
                         }
                         Spacer(Modifier.width(18.dp))
-                        ConsoleWindow(cs, inlay, face, Modifier.weight(0.64f).fillMaxHeight(), lit = inside) {
+                        ConsoleWindow(cs, inlay, face, Modifier.weight(0.64f).fillMaxHeight(), lit = inside, live = live) {
                             Crossfade(targetState = section, animationSpec = tween(260), label = "consolePage") { s ->
                                 SectionPage(cs, s, rowsOf(s), state, prefsVersion, backPlaque = false, onBack = { pushBack() })
                             }
                         }
                     }
                 } else {
-                    ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth()) {
+                    ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth(), live = live) {
                         val scaleW by animateDpAsState(if (inside) 22.dp else fullW * 0.31f, spring(dampingRatio = 0.85f, stiffness = 300f), label = "scaleW")
                         Row(Modifier.fillMaxSize()) {
                             Box(Modifier.width(scaleW).fillMaxHeight()) {
@@ -432,7 +436,7 @@ private fun DialArea(
 
 /** A bezel of the console's metal around frosted glass; an inlay band (the room's art, tiled) when it has one. */
 @Composable
-private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitmap?, modifier: Modifier, lit: Boolean = false, content: @Composable () -> Unit) {
+private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitmap?, modifier: Modifier, lit: Boolean = false, live: () -> ConsoleSpec = { cs }, content: @Composable () -> Unit) {
     val glow by animateFloatAsState(if (lit) 1f else 0f, tween(320), label = "windowLit")
     val band = if (inlay != null && inlay.isAlive()) inlay else null
     val art = if (face != null && face.isAlive()) face else null
@@ -449,6 +453,10 @@ private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitma
             )
             val bandBrush = band?.let { ShaderBrush(ImageShader(it, TileMode.Repeated, TileMode.Repeated)) }
             onDrawBehind {
+                // 2.16.0: the night fade read here (draw only), frame by frame; the glass follows it.
+                val lv = live()
+                val nk = lv.nightK
+                val glass = lv.glass
                 // v2.12.0 G1: the bezel and band are drawn as a ring (the window's opening left clear), so at night the
                 // room's scene behind the console shows through the frosted glass, registered with the rest of it.
                 val opening = bezel + (if (bandBrush != null) bandW else 0f)
@@ -504,15 +512,15 @@ private fun ConsoleWindow(cs: ConsoleSpec, inlay: ImageBitmap?, face: ImageBitma
                             srcSize = IntSize(sw, sh),
                             dstOffset = IntOffset(inner.roundToInt(), inner.roundToInt()),
                             dstSize = IntSize(iw.roundToInt(), ih.roundToInt()),
-                            alpha = 1f - cs.nightK, // v2.12.0 G1: at night the room's scene glows through instead
+                            alpha = 1f - nk, // v2.12.0 G1: at night the room's scene glows through instead
                         )
                     }
                 } else {
-                    drawRoundRect(cs.face, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2, alpha = 1f - cs.nightK)
+                    drawRoundRect(cs.face, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2, alpha = 1f - nk)
                 }
-                drawRoundRect(cs.glass, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
+                drawRoundRect(glass, Offset(inner, inner), Size(size.width - inner * 2, size.height - inner * 2), r2)
                 drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f - 0.08f * cs.nightK), Color.Transparent), inner, inner + size.height * 0.25f),
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f - 0.08f * nk), Color.Transparent), inner, inner + size.height * 0.25f),
                     Offset(inner, inner),
                     Size(size.width - inner * 2, size.height * 0.25f),
                     r2,
@@ -596,6 +604,12 @@ private fun TuningScale(cs: ConsoleSpec, sel: Int, rail: Boolean, onPick: (Int) 
     }
 }
 
+/**
+ * 2.16.0: true inside the cover screen's preview, which shows only a section's first rows: long lists (Library's
+ * folders) build just their first few there, and live pollers stay idle.
+ */
+internal val LocalSettingsPreview = staticCompositionLocalOf { false }
+
 /** The cover screen's preview: the section's title, a line about it, its first settings (live) fading out, and OPEN. */
 @Composable
 private fun SectionPreview(cs: ConsoleSpec, s: SettingsSection, state: AppState, prefsVersion: Int, onOpen: () -> Unit) {
@@ -636,7 +650,7 @@ private fun SectionPreview(cs: ConsoleSpec, s: SettingsSection, state: AppState,
                 },
         ) {
             Column(Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true)) {
-                SettingsSectionContent(s, state, prefsVersion)
+                CompositionLocalProvider(LocalSettingsPreview provides true) { SettingsSectionContent(s, state, prefsVersion) }
             }
         }
         GoldButton("Open", Modifier.fillMaxWidth().padding(top = 8.dp), filled = true) { onOpen() }
@@ -686,6 +700,9 @@ private fun SectionPage(cs: ConsoleSpec, s: SettingsSection, rows: ConsoleRows, 
     }
 }
 
+/** 2.16.0: how many steps the rows' ink takes through the night fade. */
+private const val NIGHT_STEPS = 12f
+
 /** One line about each section, under its title in the preview. */
 private fun consoleHint(s: SettingsSection): String = when (s) {
     SettingsSection.SOUND -> "The path, tone and the details"
@@ -698,7 +715,7 @@ private fun consoleHint(s: SettingsSection): String = when (s) {
 }
 
 /** The console's face: the room's art (cropped to fill) or its colour, with a soft sheen from above. */
-private fun Modifier.consoleFace(cs: ConsoleSpec, face: ImageBitmap?, night: ImageBitmap? = null): Modifier = this.drawBehind {
+private fun Modifier.consoleFace(cs: ConsoleSpec, face: ImageBitmap?, night: ImageBitmap? = null, nightK: () -> Float = { cs.nightK }): Modifier = this.drawBehind {
     fun cover(img: ImageBitmap, alpha: Float) {
         val scale = maxOf(size.width / img.width, size.height / img.height)
         val sw = (size.width / scale).roundToInt().coerceIn(1, img.width)
@@ -712,7 +729,7 @@ private fun Modifier.consoleFace(cs: ConsoleSpec, face: ImageBitmap?, night: Ima
         )
     }
     val img = face?.takeIf { it.isAlive() }
-    val k = cs.nightK
+    val k = nightK() // 2.16.0: read in draw, so the fade redraws the face without recomposing
     if (img != null) cover(img, 1f) else drawRect(cs.face)
     // v2.12.0 G1: the room's night scene, soft-focus, fading in over the day face.
     val nimg = night?.takeIf { it.isAlive() }

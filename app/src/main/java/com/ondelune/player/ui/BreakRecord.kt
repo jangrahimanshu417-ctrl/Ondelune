@@ -105,7 +105,23 @@ object TrackDelete {
             Store.playlists().filter { t.id in it.trackIds }.forEach { p -> Store.savePlaylist(p.copy(trackIds = p.trackIds.filter { it != t.id })) }
             if (Store.isFavourite(t.id)) Store.toggleFavourite(t.id)
         }
+        // 2.16.0: its mood goes too, so the listened-to count and mood picks drop it at once (pass3-extras 9).
+        runCatching { Store.forgetMood(t.id) }
+        // 2.16.0: out of the audit's Findings and "N damaged" at once, not at the next full audit (pass3-extras 9).
+        runCatching { com.ondelune.player.audio.LibraryAudit.forget(state.context, t.uri.toString()) }
         runCatching { if (state.current?.id == t.id) state.next() }
+        // 2.16.0: every queued copy leaves the queue too (it would fail to open later); the one playing stays put
+        // when there is no next record to move to (pass3-extras 10).
+        runCatching {
+            val c = state.controller
+            if (c != null) {
+                val id = t.id.toString()
+                val playing = c.currentMediaItemIndex
+                for (i in c.mediaItemCount - 1 downTo 0) {
+                    if (i != playing && c.getMediaItemAt(i).mediaId == id) c.removeMediaItem(i)
+                }
+            }
+        }
         state.libraryVersion++
     }
 }
