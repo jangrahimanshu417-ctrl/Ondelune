@@ -111,11 +111,11 @@ fun SearchOverlay(state: AppState) {
             results = if (index == null) SearchResults() else withContext(Dispatchers.Default) { index.search(query, filters, lyrics) }
         }
 
-        fun play(list: List<Track>, i: Int) {
+        fun play(list: List<Track>, i: Int, ctx: PlayContext? = null) {
             view.haptic(HapticFeedbackConstants.CONFIRM)
             Store.addRecentSearch(query)
             focus.clearFocus()
-            state.play(list, i)
+            state.play(list, i, ctx)
             ui.searchOpen = false
             ui.crateOpen = false
         }
@@ -187,12 +187,12 @@ fun SearchOverlay(state: AppState) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp)) {
                         if (r.albums.isNotEmpty()) {
                             item(key = "h_albums") { GroupTitle("Albums") }
-                            item(key = "albums_row_${r.albums.hashCode()}") {
+                            item(key = "albums_row") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     itemsIndexed(r.albums, key = { _, h -> "a" + h.album.id }) { i, h ->
-                                        Rising("a${h.album.id}_$query", i) {
+                                        Rising("a${h.album.id}", i) {
                                             Column(Modifier.width(118.dp)) {
-                                                AlbumTile(h.album, onTap = { play(h.album.tracks, 0) }, onLongPress = { ui.menu = MenuTarget(null, h.album) })
+                                                AlbumTile(h.album, onTap = { play(h.album.tracks, 0, albumContext(h.album)) }, onLongPress = { ui.menu = MenuTarget(null, h.album) })
                                                 WhyTag(h.reason)
                                             }
                                         }
@@ -202,10 +202,10 @@ fun SearchOverlay(state: AppState) {
                         }
                         if (r.artists.isNotEmpty()) {
                             item(key = "h_artists") { GroupTitle("Artists") }
-                            item(key = "artists_row_${r.artists.hashCode()}") {
+                            item(key = "artists_row") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     itemsIndexed(r.artists, key = { _, h -> "r" + h.artist.name }) { i, h ->
-                                        Rising("r${h.artist.name}_$query", i) {
+                                        Rising("r${h.artist.name}", i) {
                                             Chip(h.artist.name, false) {
                                                 ui.searchOpen = false
                                                 ui.openCrate(CrateTab.ARTISTS, CrateDest.ArtistAt(h.artist.name))
@@ -219,7 +219,7 @@ fun SearchOverlay(state: AppState) {
                             item(key = "h_songs") { GroupTitle("Songs") }
                             val list = r.songs.map { it.track }
                             itemsIndexed(r.songs, key = { _, h -> "s" + h.track.id }) { i, h ->
-                                Rising("s${h.track.id}_$query", i) {
+                                Rising("s${h.track.id}", i) {
                                     TrackRow(h.track, tag = h.reason.uppercase(), onClick = { play(list, i) }, onLongPress = { ui.menu = MenuTarget(h.track, null) })
                                 }
                             }
@@ -227,7 +227,7 @@ fun SearchOverlay(state: AppState) {
                         if (r.folders.isNotEmpty()) {
                             item(key = "h_folders") { GroupTitle("Folders") }
                             itemsIndexed(r.folders, key = { _, h -> "f" + h.folder.path }) { i, h ->
-                                Rising("f${h.folder.path}_$query", i) {
+                                Rising("f${h.folder.path}", i) {
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -250,7 +250,7 @@ fun SearchOverlay(state: AppState) {
                             item(key = "h_lyrics") { GroupTitle("Lyrics") }
                             val list = r.lyrics.map { it.track }
                             itemsIndexed(r.lyrics, key = { _, h -> "l" + h.track.id }) { i, h ->
-                                Rising("l${h.track.id}_$query", i) {
+                                Rising("l${h.track.id}", i) {
                                     Column(Modifier.fillMaxWidth().tapAndHold({ play(list, i) }, { ui.menu = MenuTarget(h.track, null) }).padding(vertical = 8.dp)) {
                                         Text("“${h.line}”", color = skin.accentBright, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text("${h.track.title} · ${h.track.artist}", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body, maxLines = 1, overflow = TextOverflow.Ellipsis) // v2.2.0 polish: long titles cut off without an ellipsis

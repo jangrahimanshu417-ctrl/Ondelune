@@ -78,6 +78,7 @@ internal fun ConsoleDial(
     modifier: Modifier = Modifier,
     label: String = "Dial",
     onPress: () -> Unit = {},
+    canPress: () -> Boolean = { true },
     onPushLeft: () -> Unit = {},
     faceArt: ImageBitmap? = null,
     ringArt: ImageBitmap? = null,
@@ -100,6 +101,7 @@ internal fun ConsoleDial(
     val state = remember { DialState(index) }
     val onIndexNow by rememberUpdatedState(onIndex)
     val onPressNow by rememberUpdatedState(onPress)
+    val canPressNow by rememberUpdatedState(canPress)
     val onPushNow by rememberUpdatedState(onPushLeft)
 
     LaunchedEffect(index, count, deg) {
@@ -183,8 +185,13 @@ internal fun ConsoleDial(
                         // Held still: the knob bottoms out and selects.
                         sink.cancel()
                         scope.launch { press.snapTo(1f) }
-                        Haptics.dial(context, Haptics.DialFeel.CLUNK, spec.detentStrength)
-                        SoundFx.play(SoundFx.Kind.CLICK, rate = 0.78f, gain = spec.soundVolume)
+                        if (canPressNow()) {
+                            Haptics.dial(context, Haptics.DialFeel.CLUNK, spec.detentStrength)
+                            SoundFx.play(SoundFx.Kind.CLICK, rate = 0.78f, gain = spec.soundVolume)
+                        } else {
+                            // 2.14.0 I2: an info-only row: a light bump, so the hand learns it is read-only.
+                            Haptics.dial(context, Haptics.DialFeel.BUMP, spec.detentStrength * 0.6f)
+                        }
                         onPressNow()
                         try {
                             while (true) {

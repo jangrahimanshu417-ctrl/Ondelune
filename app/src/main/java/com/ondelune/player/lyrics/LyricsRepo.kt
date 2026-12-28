@@ -55,12 +55,14 @@ object LyricsRepo {
         val cached = File(cacheDir(context), "${track.id}.lrc")
         val embedded = runCatching { EmbeddedLyrics.read(context, track) }.getOrNull()?.takeIf { it.isNotBlank() }
         if (embedded != null) {
-            if (!cached.exists()) {
-                runCatching { cached.writeText(embedded) }
-                textIndex = null
-            }
             val parsed = parse(embedded, "In the file")
-            if (parsed.lines.any { it.text.isNotBlank() }) return@withContext parsed
+            if (parsed.lines.any { it.text.isNotBlank() }) {
+                if (!cached.exists()) {
+                    runCatching { cached.writeText(embedded) }
+                    textIndex = null
+                }
+                return@withContext parsed
+            }
         }
         val side = sidecarText(context, track)
         if (side != null) {
@@ -72,15 +74,20 @@ object LyricsRepo {
         }
         if (cached.exists()) {
             val text = runCatching { cached.readText() }.getOrNull()
-            if (!text.isNullOrBlank()) return@withContext parse(text, "Saved")
+            if (!text.isNullOrBlank()) {
+                val saved = parse(text, "Saved")
+                if (saved.lines.any { it.text.isNotBlank() }) return@withContext saved
+            }
         }
         val miss = File(cacheDir(context), "${track.id}.none")
         if (!force && miss.exists() && System.currentTimeMillis() - miss.lastModified() < 7L * 86_400_000L) return@withContext null
         if (!Prefs.lyricsOnline) return@withContext null
         if (if (force) !isOnline(context) else !isUnmetered(context)) return@withContext null
-        val fetched = fetchLrclib(track)
+        val result = fetchLrclib(track)
+        val fetched = result.text
         if (fetched == null) {
-            runCatching { miss.writeText("") }
+            // Only a definitive "not found" earns the 7-day marker; a timeout / no signal / 5xx retries next time.
+            if (result.definitive) runCatching { miss.writeText("") }
             return@withContext null
         }
         runCatching { cached.writeText(fetched) }
@@ -140,7 +147,9 @@ object LyricsRepo {
         }
     }
 
-    private fun fetchLrclib(track: Track): String? = runCatching {
+    private class Fetch(val text: String?, val definitive: Boolean)
+
+    private fun fetchLrclib(track: Track): Fetch = runCatching {
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         val url = "https://lrclib.net/api/get?artist_name=${enc(track.artist)}&track_name=${enc(track.title)}" +
             "&album_name=${enc(track.album)}&duration=${track.durationMs / 1000}"
@@ -150,20 +159,23 @@ object LyricsRepo {
         conn.setRequestProperty("User-Agent", USER_AGENT)
         conn.instanceFollowRedirects = true
         try {
-            if (conn.responseCode != 200) return@runCatching null
+            val code = conn.responseCode
+            if (code == 404) return@runCatching Fetch(null, true)
+            if (code != 200) return@runCatching Fetch(null, false)
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val o = JSONObject(body)
             val synced = if (o.isNull("syncedLyrics")) "" else o.optString("syncedLyrics")
             val plain = if (o.isNull("plainLyrics")) "" else o.optString("plainLyrics")
-            when {
+            val text = when {
                 synced.isNotBlank() -> synced
                 plain.isNotBlank() -> plain
                 else -> null
             }
+            Fetch(text, text == null)
         } finally {
             conn.disconnect()
         }
-    }.getOrNull()
+    }.getOrElse { Fetch(null, false) }
 
     fun isUnmetered(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false

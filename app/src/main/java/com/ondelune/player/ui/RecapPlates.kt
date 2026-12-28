@@ -831,6 +831,12 @@ internal object RecapPlates {
         synchronized(bitmaps) { bitmaps.clear() }
     }
 
+    /** v2.14.0: a failed decode gets another chance each time the Year opens (not on release: that would loop). */
+    fun resetFailures() {
+        broken = false
+        failed.clear()
+    }
+
     /** The square share print: the plate around the record plus the label text, [side] px square. */
     fun renderPrintSquare(context: Context, d: RecapData, side: Int): Bitmap? {
         val src = bitmap(context, PRINT, targetHeight(context)) ?: return null
@@ -1477,6 +1483,7 @@ internal fun PlateRecapFlow(
     }
 
     fun cyclePeriod() {
+        if (choices.isEmpty() && !demo) return
         // v2.3.0 R4: only the periods with plays (all five until they load, or if the current one is not among them).
         val all = if (choices.isNotEmpty() && period in choices) choices else RecapPeriod.entries
         prevHead = periodHead(period)
@@ -2756,6 +2763,7 @@ private fun PrintPlate(
         state = state,
         d = d,
         saving = saving,
+        onBusy = { busy = it },
         capture = { capture(it) },
     )
 }

@@ -121,7 +121,7 @@ fun ImportResultSheet(state: AppState) {
                 ) {
                     Text(c.name, color = skin.text, fontFamily = skin.display, fontSize = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (c.total > 0) "matched ${c.trackIds.size} of ${c.total}" else (c.note ?: "No songs found"),
+                        if (c.total > 0) "matched ${c.total - c.missing.size} of ${c.total}" else (c.note ?: "No songs found"),
                         color = skin.accent,
                         fontFamily = skin.displayItalic,
                         fontStyle = FontStyle.Italic,

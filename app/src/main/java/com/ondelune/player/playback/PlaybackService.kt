@@ -148,6 +148,15 @@ class PlaybackService : MediaLibraryService() {
     private val mainExecutor = Executor { main.post(it) }
     private val carStart = Runnable { startForCar() }
 
+    // v2.14.0: Android Auto's own connection state is the truth for "in the car" (a browser that went away is not always
+    // reported). Until it has reported a projection in this process, the connected browsers are used as before.
+    private var carConn: androidx.car.app.connection.CarConnection? = null
+    private var carProjecting = false
+    private var carSeen = false
+    private var driveStarted = false // the car start already ran (or is due) for this drive
+    private val carObserver = androidx.lifecycle.Observer<Int> { type -> onCarConnection(type) }
+    private var declinedMediaId: String? = null // v2.14.0: a song Direct turned down stays on Android
+
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             onTrackChanged()
@@ -283,6 +292,9 @@ class PlaybackService : MediaLibraryService() {
             .build()
         // Session-wide Shuffle and Repeat buttons (MediaSession.setCustomLayout, present since Media3 1.0).
         updateCustomLayout()
+        // v2.14.0: follow Android Auto connecting and disconnecting (also when the app stayed open between drives).
+        carConn = runCatching { androidx.car.app.connection.CarConnection(this) }.getOrNull()
+        runCatching { carConn?.type?.observeForever(carObserver) }
 
         scope.launch {
             combine(AudioBus.path, AudioBus.engine, AudioBus.studioFallback) { path, engine, fallback -> kindFor(path, engine, fallback) }
@@ -301,7 +313,7 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             // v2.13.0: the heart follows favourites changed on the phone (or by sync) while a song plays.
             Store.version
-                .map { player?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> Store.isFavourite(id) } }
+                .map { player?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> id to Store.isFavourite(id) } }
                 .distinctUntilChanged()
                 .collect { updateCustomLayout() }
         }
@@ -461,7 +473,7 @@ class PlaybackService : MediaLibraryService() {
     /** Android Auto is connected: its browser is, or the phone is in car mode. */
     private fun updateCar() {
         val uiCar = runCatching { getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR }.getOrDefault(false)
-        val connected = carControllers.isNotEmpty() || uiCar
+        val connected = (if (carSeen) carProjecting else carControllers.isNotEmpty()) || uiCar
         if (connected == AudioBus.carConnected.value) return
         AudioBus.carConnected.value = connected
         if (connected) {
@@ -494,15 +506,14 @@ class PlaybackService : MediaLibraryService() {
                 carControllers += controller
                 updateCar()
                 // v2.12.2: the car switched on: carry on with the last song (Android Auto's own resume goes first).
-                if (first) {
-                    main.removeCallbacks(carStart)
-                    main.postDelayed(carStart, CAR_START_DELAY_MS)
-                }
+                // v2.14.0: once Android Auto's connection state is known, it decides (once per drive).
+                if (if (carSeen) carProjecting else first) scheduleCarStart()
             }
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(CMD_SHUFFLE)
                 .add(CMD_REPEAT)
                 .add(CMD_FAV)
+                .add(CMD_PIN_SC)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -514,7 +525,10 @@ class PlaybackService : MediaLibraryService() {
             if (carControllers.remove(controller)) {
                 updateCar()
                 if (carControllers.isEmpty()) {
-                    main.removeCallbacks(carStart)
+                    if (!carSeen) {
+                        main.removeCallbacks(carStart)
+                        driveStarted = false
+                    }
                     saveNow()
                 }
             }
@@ -555,6 +569,13 @@ class PlaybackService : MediaLibraryService() {
                     val id = p.currentMediaItem?.mediaId?.toLongOrNull()
                     if (id != null && !RecapAudio.isActive()) runCatching { Store.toggleFavourite(id) }
                     updateCustomLayout()
+                }
+                PlaybackService.CMD_PIN -> {
+                    // v2.14.0: "Play next" / "Add to queue" with shuffle on: the new songs go right after the current one
+                    // (or last) in the play order, not at random places.
+                    val pl = player
+                    if (pl != null && pl.shuffleModeEnabled) pinInOrder(pl, args.getInt("at", -1), args.getInt("n", 0), args.getBoolean("end", false))
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 ACTION_REPEAT -> p.repeatMode = when (p.repeatMode) {
                     Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -699,7 +720,40 @@ class PlaybackService : MediaLibraryService() {
                     freshQueue = false
                     return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, p.currentMediaItemIndex, p.currentPosition))
                 }
-                target = CarLibrary.SHUFFLE
+                // v2.14.0: nothing loaded (the app was closed): the saved queue where it stopped; only without one, everything shuffled.
+                val app0 = applicationContext
+                val saved = worker.submit(Callable { runCatching { QueueMemory.restore(app0) }.getOrNull() })
+                return Futures.transformAsync(
+                    saved,
+                    com.google.common.util.concurrent.AsyncFunction<QueueMemory.Restored?, MediaSession.MediaItemsWithStartPosition> { r ->
+                        val pl = player
+                        if (r != null && r.items.isNotEmpty()) {
+                            if (pl != null) prepareModes(pl, r)
+                            Futures.immediateFuture(
+                                MediaSession.MediaItemsWithStartPosition(r.items, r.index.coerceIn(0, r.items.size - 1), r.positionMs.coerceAtLeast(0L)),
+                            )
+                        } else {
+                            if (pl != null) pl.shuffleModeEnabled = true
+                            val all = worker.submit(
+                                Callable {
+                                    val q = CarLibrary.resolve(app0, CarLibrary.SHUFFLE) ?: throw IllegalArgumentException("Nothing to play")
+                                    CarLibrary.remember(q)
+                                    val start = if (q.tracks.size > 1) Random.nextInt(q.tracks.size) else q.start
+                                    MediaSession.MediaItemsWithStartPosition(CarLibrary.mediaItems(q), start, 0L)
+                                },
+                            )
+                            Futures.transform(
+                                all,
+                                com.google.common.base.Function<MediaSession.MediaItemsWithStartPosition, MediaSession.MediaItemsWithStartPosition> { x ->
+                                    freshQueue = true
+                                    x
+                                },
+                                mainExecutor,
+                            )
+                        }
+                    },
+                    mainExecutor,
+                )
             }
             if (target == CarLibrary.SHUFFLE) p.shuffleModeEnabled = true
             val app = applicationContext
@@ -864,7 +918,12 @@ class PlaybackService : MediaLibraryService() {
             AudioBus.track.value = f
             DirectEngine.currentSourceBits = f.bitsPerSample?.takeIf { f.isLossless }
             // A Direct session lent to Android for one track comes back as soon as a track fits again.
-            if (builtPath == OutputPath.ANDROID && DirectEngine.canResumeFor(f.sampleRate)) DirectEngine.resumeDirect()
+            // v2.14.0: never for the song Direct just turned down (that went back and forth without end).
+            if (builtPath == OutputPath.ANDROID && p.currentMediaItem?.mediaId != declinedMediaId &&
+                DirectEngine.canResumeFor(f.sampleRate, f.channels)
+            ) {
+                DirectEngine.resumeDirect()
+            }
             probeNext()
         }
     }
@@ -889,6 +948,7 @@ class PlaybackService : MediaLibraryService() {
         val p = player ?: return
         val index = if (d.next && p.nextMediaItemIndex != C.INDEX_UNSET) p.nextMediaItemIndex else p.currentMediaItemIndex
         val position = if (d.next) 0L else p.currentPosition
+        declinedMediaId = runCatching { p.getMediaItemAt(index).mediaId }.getOrNull()
         scope.launch {
             var waited = 0
             while (DirectEngine.pendingFrames() > 0L && waited < 2000) {
@@ -1123,14 +1183,18 @@ class PlaybackService : MediaLibraryService() {
         val p = player ?: return
         lastSaveAt = SystemClock.elapsedRealtime()
         if (RecapAudio.isActive()) return // the Ondelune Year's songs are not the listener's queue
-        val s = QueueMemory.capture(p) ?: return
         val app = applicationContext
+        val s = QueueMemory.capture(p) ?: run {
+            // v2.14.0: a queue too long to keep must not leave an older one to resume.
+            if (p.mediaItemCount > QueueMemory.MAX_ITEMS) runCatching { worker.execute { QueueMemory.clear(app) } }
+            return
+        }
         runCatching { worker.execute { QueueMemory.write(app, s) } }
     }
 
     /** Android Auto connected: play on from where it stopped; with nothing loaded, the saved queue. */
     private fun startForCar() {
-        if (carControllers.isEmpty()) return
+        if (!inCar()) return
         val p = player ?: return
         if (p.mediaItemCount > 0) {
             if (!p.playWhenReady || p.playbackState != Player.STATE_READY) {
@@ -1146,7 +1210,7 @@ class PlaybackService : MediaLibraryService() {
                 val r = runCatching { QueueMemory.restore(app) }.getOrNull() ?: return@execute
                 main.post {
                     val pl = player ?: return@post
-                    if (pl.mediaItemCount > 0 || carControllers.isEmpty()) return@post
+                    if (pl.mediaItemCount > 0 || !inCar()) return@post
                     prepareModes(pl, r)
                     pl.setMediaItems(r.items, r.index.coerceIn(0, r.items.size - 1), r.positionMs.coerceAtLeast(0L))
                     pl.prepare()
@@ -1154,6 +1218,48 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
+    }
+
+    /** v2.14.0: in the car now (Android Auto's state once known, else a connected car browser). */
+    private fun inCar(): Boolean = if (carSeen) carProjecting else carControllers.isNotEmpty()
+
+    /** v2.14.0: the car start runs once per drive, a moment after Android Auto's own resume. */
+    private fun scheduleCarStart() {
+        if (driveStarted) return
+        driveStarted = true
+        main.removeCallbacks(carStart)
+        main.postDelayed(carStart, CAR_START_DELAY_MS)
+    }
+
+    /** v2.14.0: Android Auto connected or disconnected (projection state from the car connection provider). */
+    private fun onCarConnection(type: Int) {
+        val projecting = type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_PROJECTION
+        if (projecting) carSeen = true
+        if (projecting == carProjecting) return
+        carProjecting = projecting
+        if (projecting) {
+            // Only when Ondelune has been the car's player (its browser connected): never takes over another app's drive.
+            if (carControllers.isNotEmpty()) scheduleCarStart()
+        } else {
+            main.removeCallbacks(carStart)
+            driveStarted = false
+            saveNow()
+        }
+        updateCar()
+    }
+
+    /** v2.14.0: moves the queue positions [at, at+n) right after the current song in the shuffle order (or to its end). */
+    private fun pinInOrder(p: ExoPlayer, at: Int, n: Int, end: Boolean) {
+        val count = p.mediaItemCount
+        if (n <= 0 || at < 0 || at + n > count) return
+        val order = QueueMemory.shuffleOrderOf(p) ?: return
+        val added = (at until at + n).toList()
+        val rest = order.filter { it < at || it >= at + n }.toMutableList()
+        val cur = p.currentMediaItemIndex
+        val pos = if (end) rest.size else rest.indexOf(cur).let { if (it < 0) 0 else it + 1 }
+        rest.addAll(pos, added)
+        keepOrderUntil = SystemClock.elapsedRealtime() + 1500L
+        applyOrder(p, rest.toIntArray())
     }
 
     private fun fireSleep() {
@@ -1177,6 +1283,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         if (current === this) current = null
         main.removeCallbacks(carStart)
+        runCatching { carConn?.type?.removeObserver(carObserver) }
         saveJob?.cancel()
         saveNow() // v2.12.2
         history?.onStop() // v0.9 B
@@ -1203,6 +1310,9 @@ class PlaybackService : MediaLibraryService() {
         @android.annotation.SuppressLint("StaticFieldLeak")
         var current: PlaybackService? = null
             private set
+
+        /** v2.14.0: custom command from the app: args "at", "n", "end" (see pinInOrder). */
+        const val CMD_PIN = "com.ondelune.player.PIN"
     }
 }
 
@@ -1214,6 +1324,7 @@ private val CMD_SHUFFLE = SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY)
 private val CMD_REPEAT = SessionCommand(ACTION_REPEAT, Bundle.EMPTY)
 private const val ACTION_FAV = "com.ondelune.player.FAVOURITE"
 private val CMD_FAV = SessionCommand(ACTION_FAV, Bundle.EMPTY)
+private val CMD_PIN_SC = SessionCommand(PlaybackService.CMD_PIN, Bundle.EMPTY)
 
 /**
  * Exposes the DAC's hardware volume as remote device volume, so the volume keys move the DAC even when

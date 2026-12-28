@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
+import com.ondelune.player.skin.DownloadState
 import com.ondelune.player.skin.SkinInfo
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +165,8 @@ fun LookOverlay(
     val browse = remember(prefsVersion) { Prefs.browseStyle } // v0.9 A
     val nowSlip = remember(prefsVersion) { Prefs.nowSlip } // v0.9 A: B's next-track slip
     var pending by remember { mutableStateOf<String?>(null) }
+    // 2.14.0: the room's download state when it was tapped, so an earlier failure is not reported again.
+    var pendingFrom by remember { mutableStateOf<DownloadState?>(null) }
 
     LaunchedEffect(installed, pending) {
         val p = pending
@@ -171,6 +174,16 @@ fun LookOverlay(
             Prefs.skinId = p
             pending = null
             view.haptic(HapticFeedbackConstants.CONFIRM)
+        }
+    }
+
+    LaunchedEffect(downloads, pending) {
+        val p = pending ?: return@LaunchedEffect
+        val d = downloads[p] ?: return@LaunchedEffect
+        if (d !== pendingFrom && !d.running && d.error != null) {
+            state.toast("Could not download the room. Check the connection")
+            pending = null
+            pendingFrom = null
         }
     }
 
@@ -284,6 +297,7 @@ fun LookOverlay(
                             }
                         } else {
                             view.haptic(HapticFeedbackConstants.CLOCK_TICK)
+                            pendingFrom = SkinStore.downloads.value[info.id]
                             pending = info.id
                             SkinStore.download(context, info.id)
                         }

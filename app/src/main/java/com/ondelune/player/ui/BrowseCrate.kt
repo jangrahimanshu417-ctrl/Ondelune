@@ -418,7 +418,12 @@ private fun CrateCaption(
                         ui.wallOpen = true
                     }
                 }
-                CrateTab.RECENT -> SmallCaps("Recently played · $count records", look.inkDim, size = 9.sp)
+                CrateTab.RECENT -> {
+                    // recentAlbums() falls back to the recently added records when nothing was played yet.
+                    val storeVersion by Store.version.collectAsState()
+                    val anyPlayed = remember(storeVersion) { Store.allStats().values.any { it.lastPlayed > 0 } }
+                    SmallCaps("${if (anyPlayed) "Recently played" else "Recently added"} · $count records", look.inkDim, size = 9.sp)
+                }
                 else -> {
                     SmallCaps("${"%,d".format(count)} records", look.inkDim, size = 9.sp)
                     Chip("Hi-res only", ui.browseHiRes) { ui.browseHiRes = !ui.browseHiRes }

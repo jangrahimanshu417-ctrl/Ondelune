@@ -117,7 +117,8 @@ fun LandscapeBar(
             val innerW = constraints.maxWidth.toFloat()
             val titleX = rowW + padPx * 2.2f
             // v2.2.0 polish: the title stops short of the transport (about 3.7 main buttons wide plus its 18 dp margin)
-            val titleW = min(w * 0.30f, innerW - titleX - with(dens) { mainDp.toPx() * 3.7f + 30.dp.toPx() }).coerceAtLeast(with(dens) { 96.dp.toPx() })
+            // 2.14.0: no 96 dp floor any more: on a narrow bar it pushed the title box under the transport.
+            val titleW = min(w * 0.30f, innerW - titleX - with(dens) { mainDp.toPx() * 3.7f + 30.dp.toPx() }).coerceAtLeast(0f)
             SleeveRow(
                 state, geo,
                 modifier = Modifier
@@ -142,6 +143,7 @@ fun LandscapeBar(
                     artistSize = 15.sp,
                     showHairline = false,
                     artistMaxFraction = 1f / 3f, // v2.3.0 R6: the song title keeps at least two thirds of the line
+                    contentPadding = 6.dp,
                 ) { ui.outputOpen = true }
             }
             Box(
@@ -151,7 +153,7 @@ fun LandscapeBar(
                     .graphicsLayer { alpha = (1f - 0.5f * lyricsDim().coerceIn(0f, 1f)).coerceIn(0f, 1f) },
             ) {
                 TransportRow(
-                    spec.buttons, state.now.isPlaying, big = true,
+                    spec.buttons, state.now.showPause, big = true,
                     onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() },
                     mainSize = mainDp, night = { state.motion.night },
                 )

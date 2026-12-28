@@ -66,6 +66,7 @@ fun RecapShareSheet(
     state: AppState,
     d: RecapData,
     saving: Boolean = false,
+    onBusy: (Boolean) -> Unit = {},
     capture: suspend (ShareShape) -> Bitmap?,
 ) {
     val context = LocalContext.current
@@ -82,6 +83,7 @@ fun RecapShareSheet(
     fun go(shape: ShareShape) {
         if (job != null) return
         job = scope.launch {
+            onBusy(true)
             try {
                 // v2.2.0 polish: a failed capture (e.g. out of memory) is a toast, never a crash or a stuck Save/Share.
                 val bmp = try {
@@ -103,6 +105,7 @@ fun RecapShareSheet(
                 onDismiss()
             } finally {
                 job = null
+                onBusy(false)
             }
         }
     }

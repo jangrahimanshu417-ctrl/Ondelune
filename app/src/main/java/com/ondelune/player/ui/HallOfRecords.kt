@@ -175,10 +175,14 @@ object HallStore {
     /** Every album with a disc: Diamond first, then Platinum and Gold, the newest first within a tier. */
     suspend fun load(lib: Library): List<HallEntry> = withContext(Dispatchers.Default) {
         val out = ArrayList<HallEntry>()
+        val counts = runCatching { ListenHistory.albumPlayCounts() }.getOrDefault(emptyMap())
         for (a in lib.albums) {
             val n = WearStore.plays(a.id)
             val t = hallTierFor(n) ?: continue
-            val at = runCatching { ListenHistory.nthPlayAt(a.id.toString(), t.plays) }.getOrDefault(0L)
+            // the history may hold fewer plays than the stats (plays before v2.2.0): offset by the missing ones
+            val hist = counts[a.id.toString()] ?: 0
+            val nth = t.plays - (n - hist)
+            val at = if (nth >= 1) runCatching { ListenHistory.nthPlayAt(a.id.toString(), nth) }.getOrDefault(0L) else 0L
             out += HallEntry(a, n, t, at)
         }
         out.sortedWith(compareByDescending<HallEntry> { it.tier.ordinal }.thenByDescending { it.earnedAt }.thenByDescending { it.plays })
@@ -660,11 +664,11 @@ private fun HallZoom(state: AppState, e: HallEntry, onClose: () -> Unit) {
                 }
                 .verticalScroll(rememberScrollState())
                 .width(300.dp)
+                .pointerInput(Unit) { detectTapGestures { } }
                 .background(Color(0xFF0E0C0B), RoundedCornerShape(3.dp))
                 .border(2.dp, Brush.linearGradient(listOf(Color(0xFF3A3129), Color(0xFF0B0908), Color(0xFF2A231D))), RoundedCornerShape(3.dp))
                 .padding(14.dp)
                 .background(MAT)
-                .pointerInput(Unit) { detectTapGestures { } }
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

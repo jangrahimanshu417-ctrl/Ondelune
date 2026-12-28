@@ -4,12 +4,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.ondelune.player.skin.DownloadState
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +29,9 @@ internal fun RoomUpdatesRow(state: AppState) {
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<List<Pair<String, Long>>?>(null) }
+    // 2.14.0: the rooms this row started, with their download state at the start; reported once all have finished.
+    var watching by remember { mutableStateOf<Map<String, DownloadState?>>(emptyMap()) }
+    val downloads by SkinStore.downloads.collectAsState()
 
     fun names(ids: List<Pair<String, Long>>): String {
         val byId = SkinStore.catalog.associateBy { it.id }
@@ -33,8 +39,19 @@ internal fun RoomUpdatesRow(state: AppState) {
     }
 
     fun start(ids: List<Pair<String, Long>>) {
+        val now = SkinStore.downloads.value
+        watching = ids.associate { (id, _) -> id to now[id] }
         for ((id, _) in ids) SkinStore.download(context, id)
         state.toast("Updating " + names(ids))
+    }
+
+    LaunchedEffect(downloads, watching) {
+        if (watching.isEmpty()) return@LaunchedEffect
+        val finished = watching.all { (id, from) -> downloads[id].let { it != null && it !== from && !it.running } }
+        if (!finished) return@LaunchedEffect
+        val failed = watching.keys.filter { downloads[it]?.error != null }.map { it to 0L }
+        watching = emptyMap()
+        state.toast(if (failed.isEmpty()) "Rooms updated" else "Could not update " + names(failed) + ". Check the connection")
     }
 
     SettingRow(RowIcon.SYNC, "Room updates", "New art and fixes for the rooms you have. They also arrive by themselves on Wi-Fi") {

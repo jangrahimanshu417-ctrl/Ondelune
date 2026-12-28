@@ -2,6 +2,7 @@ package com.ondelune.player.ui
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.ondelune.player.library.Album
 import com.ondelune.player.library.Library
@@ -31,6 +33,8 @@ class NowPlaying {
     var isPlaying by mutableStateOf(false)
     var playWhenReady by mutableStateOf(false)
     var state by mutableIntStateOf(Player.STATE_IDLE)
+    var shuffle by mutableStateOf(false)
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     var mediaId by mutableStateOf<String?>(null)
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
@@ -45,10 +49,15 @@ class NowPlaying {
     val hasMedia: Boolean get() = mediaId != null
     val ended: Boolean get() = state == Player.STATE_ENDED
 
+    /** True when the transport should offer Pause (matches the notification and Android Auto). */
+    val showPause: Boolean get() = playWhenReady && state != Player.STATE_ENDED && state != Player.STATE_IDLE
+
     fun update(p: Player, events: Player.Events?) {
         isPlaying = p.isPlaying
         playWhenReady = p.playWhenReady
         state = p.playbackState
+        shuffle = p.shuffleModeEnabled
+        repeat = p.repeatMode
         mediaId = p.currentMediaItem?.mediaId
         val md = p.mediaMetadata
         title = md.title?.toString() ?: ""
@@ -152,6 +161,7 @@ class UiState {
 
     /** 2.0: bumped by Settings > Once more > "Replay the opening" to run the Opening again. */
     var openingRequest by mutableIntStateOf(0)
+    var eqImportRequest by mutableIntStateOf(0)
     /** 2.6.0 B4c: true while the Opening is on screen (or waiting to start), so nothing else pops up over it. */
     var openingShowing by mutableStateOf(false)
     var eqScreen by mutableStateOf<EqScreen?>(null)
@@ -407,7 +417,9 @@ class AppState(val context: Context) {
             play(tracks)
             return
         }
-        c.addMediaItems((c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount), tracks.map { it.toMediaItem() })
+        val at = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)
+        c.addMediaItems(at, tracks.map { it.toMediaItem() })
+        pinShuffled(c, at, tracks.size, false)
         toast(if (tracks.size == 1) "Playing next" else "${tracks.size} songs play next")
     }
 
@@ -418,8 +430,43 @@ class AppState(val context: Context) {
             play(tracks)
             return
         }
+        val at = c.mediaItemCount
         c.addMediaItems(tracks.map { it.toMediaItem() })
+        pinShuffled(c, at, tracks.size, true)
         toast(if (tracks.size == 1) "Added to the queue" else "${tracks.size} songs added to the queue")
+    }
+
+    /** With shuffle on, asks the service to place the inserted items next ([end] = false) or last in the shuffle order. */
+    private fun pinShuffled(c: MediaController, at: Int, n: Int, end: Boolean) {
+        if (!c.shuffleModeEnabled) return
+        c.sendCustomCommand(
+            SessionCommand(PlaybackService.CMD_PIN, Bundle.EMPTY),
+            Bundle().apply { putInt("at", at); putInt("n", n); putBoolean("end", end) },
+        )
+    }
+
+    fun toggleShuffle() {
+        val c = controller ?: return
+        val on = !c.shuffleModeEnabled
+        c.shuffleModeEnabled = on
+        toast(if (on) "Shuffle on" else "Shuffle off")
+    }
+
+    fun cycleRepeat() {
+        val c = controller ?: return
+        val next = when (c.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        c.repeatMode = next
+        toast(
+            when (next) {
+                Player.REPEAT_MODE_ALL -> "Repeat all"
+                Player.REPEAT_MODE_ONE -> "Repeat one"
+                else -> "Repeat off"
+            },
+        )
     }
 
     fun togglePlay() {
@@ -433,14 +480,14 @@ class AppState(val context: Context) {
             c.play()
             return
         }
-        if (c.isPlaying) c.pause() else {
+        if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }
     }
 
     fun next() {
-        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
+        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() else toast("End of the queue") }
     }
 
     fun previous() {

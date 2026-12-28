@@ -88,7 +88,7 @@ internal object SleeveArt {
     ) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = (value.width * value.height * 4 / 1024).coerceAtLeast(1)
     }
-    private val missingLarge = HashSet<Long>()
+    private val missingLarge = HashSet<String>() // keys "$albumId@$bucket": a failed large decode never hides another size
 
     private class Pending {
         var waiters = 0
@@ -112,7 +112,7 @@ internal object SleeveArt {
         if (albumId == null) return
         try {
             val b = bucket(px)
-            if (peek(albumId, b) != null || isMissing(albumId)) return
+            if (peek(albumId, b) != null || isMissing(albumId, b)) return
             val k = key(albumId, b)
             val app = context.applicationContext
             val parent = synchronized(lock) {
@@ -164,13 +164,14 @@ internal object SleeveArt {
         return if (bucket != SMALL) ArtCache.peek(albumId) else null
     }
 
-    fun isMissing(albumId: Long): Boolean = ArtCache.isMissing(albumId) || synchronized(lock) { albumId in missingLarge }
+    fun isMissing(albumId: Long, bucket: Int): Boolean =
+        ArtCache.isMissing(albumId) || (bucket != SMALL && synchronized(lock) { key(albumId, bucket) in missingLarge })
 
     fun initial(albumId: Long?, bucket: Int): LoadedArt {
         if (albumId == null) return LoadedArt(null, bucket, null, true)
         val exact = peek(albumId, bucket)
         if (exact != null) return LoadedArt(albumId, bucket, exact, true)
-        return LoadedArt(albumId, bucket, peekBest(albumId, bucket), isMissing(albumId))
+        return LoadedArt(albumId, bucket, peekBest(albumId, bucket), isMissing(albumId, bucket))
     }
 
     fun clear() {
@@ -180,10 +181,15 @@ internal object SleeveArt {
         }
     }
 
+    /** Forgets the large-size misses (after a library rescan, art may have been added). */
+    fun clearMissing() {
+        synchronized(lock) { missingLarge.clear() }
+    }
+
     /** The art at [bucket] px, decoded off the main thread (shared with any other sleeve asking for it). */
     suspend fun load(context: Context, albumId: Long, track: Track?, bucket: Int): ImageBitmap? {
         peek(albumId, bucket)?.let { return it }
-        if (isMissing(albumId)) return null
+        if (isMissing(albumId, bucket)) return null
         val k = key(albumId, bucket)
         val app = context.applicationContext
         val entry: Pending = synchronized(lock) {
@@ -215,14 +221,15 @@ internal object SleeveArt {
             if (abandon) {
                 null
             } else {
-                val img = runCatching { decode(context, albumId, track, bucket) }.getOrNull()
+                val r = runCatching { decode(context, albumId, track, bucket) }
+                val img = r.getOrNull()
                 synchronized(lock) {
                     inFlight.remove(k)
                     if (bucket != SMALL) {
                         if (img != null) {
                             large.put(k, img)
-                        } else {
-                            missingLarge.add(albumId)
+                        } else if (r.isSuccess) {
+                            missingLarge.add(k)
                         }
                     }
                     Unit

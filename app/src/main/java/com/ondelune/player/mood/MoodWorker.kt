@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -12,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.ondelune.player.Prefs
 import com.ondelune.player.library.LibraryRepository
 import com.ondelune.player.store.MoodFeatures
@@ -29,7 +31,8 @@ class MoodWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     // v2.2.0 final3: one analysis at a time per process (PERIODIC/ONCE/_next/_now may start together); a run that
     // finds one going simply succeeds and leaves the progress to it (the running one schedules continueLater).
     override suspend fun doWork(): Result {
-        if (!busy.compareAndSet(false, true)) return Result.success()
+        // v2.14.0: an "Analyse now" request that finds a (charging) run going retries later instead of being lost.
+        if (!busy.compareAndSet(false, true)) return if (inputData.getBoolean(KEY_NOW, false)) Result.retry() else Result.success()
         try {
             return work()
         } finally {
@@ -68,6 +71,7 @@ class MoodWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     companion object {
         const val BATCH = 400
+        const val KEY_NOW = "now"
         private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }
@@ -107,6 +111,8 @@ object MoodScheduler {
     fun runNow(context: Context) {
         val once = OneTimeWorkRequestBuilder<MoodWorker>()
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .setInputData(workDataOf(MoodWorker.KEY_NOW to true))
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(ONCE + "_now", ExistingWorkPolicy.KEEP, once)
     }

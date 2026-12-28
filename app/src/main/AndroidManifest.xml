@@ -24,6 +24,8 @@
             <action android:name="android.settings.SOUND_SETTINGS" />
         </intent>
         <package android:name="com.sec.android.app.soundalive" />
+        <!-- v2.14.0: Android Auto's connection state (CarConnection) -->
+        <package android:name="com.google.android.projection.gearhead" />
     </queries>
 
     <application
@@ -64,8 +66,18 @@
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
+
+        <!-- v2.14.0: a Bluetooth play button or the system's resume card restarts the saved queue after the app was closed -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Album and playlist artwork for Android Auto and the media notification: read-only JPEGs, nothing else. -->
         <provider

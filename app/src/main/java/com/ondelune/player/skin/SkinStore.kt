@@ -98,10 +98,17 @@ object SkinStore {
      */
     private val remoteVersions = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    /** 2.14.0: bumped after fonts were fetched, so [com.ondelune.player.ui.rememberSkinUi] loads them again. */
+    val fontsVersion = MutableStateFlow(0)
+
     /** Bumped whenever a pack is (re)downloaded, so an open room reloads its updated art. */
     val packVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     private fun stampFile(context: Context, id: String): File = File(dir(context, id), ".pack_size")
+
+    /** The installed pack's skin.json "version"; 0 when missing or unreadable. */
+    private fun installedVersion(context: Context, id: String): Int =
+        runCatching { JSONObject(File(dir(context, id), "skin.json").readText()).optInt("version", 0) }.getOrDefault(0)
 
     /**
      * Installed packs whose repository copy changed (new art, fixes) are fetched again quietly, on Wi-Fi only.
@@ -119,7 +126,10 @@ object SkinStore {
             if (id == BUILT_IN || id in RETIRED || id in HIDDEN || size <= 0L) continue
             if (!File(dir(context, id), "skin.json").exists()) continue
             val local = runCatching { stampFile(context, id).readText().trim().toLong() }.getOrDefault(-1L)
-            if (local != size) out += id to size
+            // 2.14.0: a newer index "version" than the installed skin.json also counts (size-neutral updates).
+            val want = remoteVersions[id] ?: 0
+            val have = if (want > 0) installedVersion(context, id) else 0
+            if (local != size || (want > 0 && want > have)) out += id to size
         }
         return out
     }
@@ -185,6 +195,13 @@ object SkinStore {
             File(File(context.filesDir, "skins"), "$id.part").deleteRecursively()
         }
         File(File(context.filesDir, "skins"), "walnut.part").deleteRecursively()
+        // 2.14.0: downloads cut off when the process was killed leave <id>.part folders behind.
+        // Only when nothing is downloading (migrate runs at startup).
+        if (synchronized(jobs) { jobs.values.none { it.isActive } }) {
+            File(context.filesDir, "skins").listFiles()?.forEach { f ->
+                if (f.isDirectory && f.name.endsWith(".part")) f.deleteRecursively()
+            }
+        }
         loadCachedIndex(context)
         refreshIndex(context)
     }
@@ -238,7 +255,7 @@ object SkinStore {
     private fun fetchIndex(): String? =
         runCatching { String(httpGet(BASE_URL + "index3.json?t=" + System.currentTimeMillis() / 60_000L) { _, _ -> }, Charsets.UTF_8) }.getOrNull()
             ?.takeIf { runCatching { JSONObject(it).optJSONArray("skins") != null }.getOrDefault(false) }
-            ?: runCatching { String(httpGet(BASE_URL + "index.json") { _, _ -> }, Charsets.UTF_8) }.getOrNull()
+            ?: runCatching { String(httpGet(BASE_URL + "index.json?t=" + System.currentTimeMillis() / 60_000L) { _, _ -> }, Charsets.UTF_8) }.getOrNull()
 
     /** Fetches index.json in the background so skins added to the repository appear without an app update. */
     fun refreshIndex(context: Context) {
@@ -485,7 +502,10 @@ object SkinStore {
             } catch (e: Exception) {
                 // offline or storage trouble: system fonts stay until the next launch
             } finally {
-                if (got) synchronized(fonts) { fonts.entries.removeAll { it.value == null } }
+                if (got) {
+                    synchronized(fonts) { fonts.entries.removeAll { it.value == null } }
+                    fontsVersion.value++
+                }
                 fontsFetching = false
             }
         }
@@ -616,7 +636,7 @@ object SkinStore {
         files.forEachIndexed { index, name ->
             val bytes = try {
                 // v2.12.1: the pack's size in the query, so a cached copy of the previous file is not reused.
-                httpGet("$BASE_URL$id/$name?v=${remoteSizes[id] ?: 0L}") { read, total ->
+                httpGet("$BASE_URL$id/$name?v=${remoteSizes[id] ?: 0L}_${remoteVersions[id] ?: 0}") { read, total ->
                     val fileFrac = if (total > 0) read.toFloat() / total else 0.5f
                     setState(id, DownloadState((index + fileFrac.coerceIn(0f, 1f)) / files.size, running = true))
                 }

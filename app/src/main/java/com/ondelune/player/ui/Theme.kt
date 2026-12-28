@@ -7,6 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -74,7 +76,8 @@ val LocalSkin = staticCompositionLocalOf { SkinUi.DEFAULT }
 @Composable
 fun rememberSkinUi(spec: SkinSpec): SkinUi {
     val context = LocalContext.current
-    return remember(spec) { SkinUi.load(context, spec) }
+    val fontsVersion by SkinStore.fontsVersion.collectAsState()
+    return remember(spec, fontsVersion) { SkinUi.load(context, spec) }
 }
 
 /** Provides [SkinUi.forPanels] to everything drawn on dark glass inside [content]. */

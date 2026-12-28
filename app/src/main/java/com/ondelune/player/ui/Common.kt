@@ -67,6 +67,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -349,7 +350,7 @@ fun GoldButton(
     val skin = LocalSkin.current
     val view = LocalView.current
     val shape = RoundedCornerShape(50)
-    RegisterPress(enabled, onClick) // v2.9.0 C12: the console's dial can press it
+    RegisterPress(text, enabled, onClick) // v2.9.0 C12: the console's dial can press it
     // v2.10.0 D1: inside the Signature console, the console's own gold button.
     val cs = LocalConsoleSpec.current
     if (cs != null) {
@@ -601,6 +602,7 @@ fun FieldText(
     fontSize: TextUnit = 18.sp,
     hand: Boolean = false,
     onDone: (() -> Unit)? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
 ) {
     val skin = LocalSkin.current
     val m = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
@@ -614,7 +616,7 @@ fun FieldText(
             singleLine = true,
             textStyle = TextStyle(color = skin.text, fontSize = fontSize, fontFamily = if (hand) skin.hand else skin.display),
             cursorBrush = SolidColor(skin.accentBright),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             modifier = Modifier.fillMaxWidth(),
         )

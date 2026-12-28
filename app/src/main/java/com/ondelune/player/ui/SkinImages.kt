@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 fun rememberSkinImage(skinId: String, name: String?, targetW: Int, targetH: Int): ImageBitmap? {
     val context = LocalContext.current
     val packVersion by com.ondelune.player.skin.SkinStore.packVersion.collectAsState()
-    val img by produceState<ImageBitmap?>(null, skinId, name, packVersion) {
+    val img by produceState<ImageBitmap?>(null, skinId, name, packVersion, targetW, targetH) {
         value = if (name.isNullOrBlank()) {
             null
         } else {

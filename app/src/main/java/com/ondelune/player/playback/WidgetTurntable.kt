@@ -19,9 +19,14 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import com.ondelune.player.MainActivity
 import com.ondelune.player.Prefs
 import com.ondelune.player.R
@@ -31,6 +36,7 @@ import com.ondelune.player.skin.SkinStore
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 /**
@@ -74,11 +80,68 @@ class WidgetCommandReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val service = PlaybackService.current
         if (service == null) {
+            val app = context.applicationContext
+            // 2.14.0: the process was killed with live buttons still on the home screen. Play starts the saved queue
+            // through a controller (the session's resumption restores it); previous and next open the app.
+            if (action == WidgetTurntable.ACTION_PLAY) {
+                startFromWidget(app)
+                return
+            }
+            runCatching {
+                app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
             // The service is gone: show the idle widget, whose buttons open the app.
-            WidgetState.push(context.applicationContext, null)
+            WidgetState.push(app, null)
             return
         }
         service.widgetCommand(action)
+    }
+
+    private fun startFromWidget(app: Context) {
+        val pending = goAsync()
+        val done = AtomicBoolean(false)
+        var controller: MediaController? = null
+        val future = runCatching {
+            MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+        }.getOrNull()
+        val main = Handler(Looper.getMainLooper())
+        fun finish(ok: Boolean) {
+            if (!done.compareAndSet(false, true)) return
+            runCatching {
+                val c = controller
+                if (c != null) {
+                    c.release()
+                } else if (future != null) {
+                    MediaController.releaseFuture(future)
+                }
+                Unit
+            }
+            if (!ok) runCatching { WidgetState.push(app, null) }
+            runCatching { pending.finish() }
+        }
+        if (future == null) {
+            finish(false)
+            return
+        }
+        main.postDelayed({ finish(false) }, 10_000L)
+        future.addListener({
+            val c = runCatching { future.get() }.getOrNull()
+            if (c == null) {
+                finish(false)
+            } else {
+                controller = c
+                val started = runCatching {
+                    c.addListener(object : Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            if (isPlaying) finish(true)
+                        }
+                    })
+                    c.prepare()
+                    c.play()
+                }.isSuccess
+                if (!started) finish(false) else if (c.isPlaying) finish(true)
+            }
+        }, app.mainExecutor)
     }
 }
 

@@ -70,7 +70,7 @@ data class Track(
     val isLossless: Boolean get() = codec in setOf("FLAC", "ALAC", "WAV", "AIFF", "DSD")
     val isLossy: Boolean get() = !isLossless
 
-    /** Hi-res (v0.7): lossless with 24 bits or more, or a rate of 88.2 kHz or more. See [TrackQuality]. */
+    /** Hi-res: lossless with more than 16 bits or a rate above 48 kHz (v2.14.0: the same rule as Android Auto). See [TrackQuality]. */
     fun isHiRes(): Boolean = TrackQuality.isHiRes(this)
 
     /** "24/96", "16/44.1", "Lossy 320", "Lossy"; null when the quality is unknown. See [TrackQuality]. */
@@ -99,8 +99,8 @@ object TrackQuality {
 
     fun isLossless(t: Track): Boolean = t.codec in LOSSLESS
 
-    /** Hi-res: lossless with bits >= 24 or a rate >= 88200 Hz. */
-    fun isHiRes(t: Track): Boolean = isLossless(t) && ((t.bits ?: 0) >= 24 || (t.sampleRate ?: 0) >= 88200)
+    /** Hi-res: lossless with more than 16 bits or a rate above 48 kHz (v2.14.0: one rule for the phone and the car). */
+    fun isHiRes(t: Track): Boolean = isLossless(t) && ((t.bits ?: 0) > 16 || (t.sampleRate ?: 0) > 48_000)
 
     /** 44100 -> "44.1", 96000 -> "96", 22050 -> "22.05". */
     fun khz(rate: Int): String = java.math.BigDecimal(rate).movePointLeft(3).stripTrailingZeros().toPlainString()
@@ -245,6 +245,9 @@ object LibraryRepository {
     private const val COL_BITRATE = "bitrate"
 
     fun load(context: Context): Library {
+        // v2.14.0: a rescan lets albums that had no cover before try again.
+        ArtCache.clearMissing()
+        com.ondelune.player.ui.SleeveArt.clearMissing()
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val base = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -429,6 +432,12 @@ object ArtCache {
     @Synchronized
     fun isMissing(albumId: Long): Boolean = albumId in missing
 
+    /** v2.14.0: covers added since (a rescan) get another chance. */
+    @Synchronized
+    fun clearMissing() {
+        missing.clear()
+    }
+
     @Synchronized
     fun clear() {
         cache.evictAll()
@@ -516,21 +525,22 @@ object ArtCache {
 @Composable
 fun rememberAlbumArt(albumId: Long?, track: Track?): ImageBitmap? {
     val context = LocalContext.current
-    val art by produceState(initialValue = albumId?.let { ArtCache.peek(it) }, albumId) {
+    // v2.14.0: the value carries its album, so a reused list row never shows the previous album's cover.
+    val art by produceState<Pair<Long?, ImageBitmap?>>(initialValue = albumId to albumId?.let { ArtCache.peek(it) }, albumId) {
         if (albumId == null) {
-            value = null
+            value = null to null
             return@produceState
         }
         val cached = ArtCache.peek(albumId)
-        if (cached != null) {
-            value = cached
+        value = if (cached != null) {
+            albumId to cached
         } else if (!ArtCache.isMissing(albumId)) {
-            value = withContext(Dispatchers.IO) { ArtCache.load(context, albumId, track) }
+            albumId to withContext(Dispatchers.IO) { ArtCache.load(context, albumId, track) }
         } else {
-            value = null
+            albumId to null
         }
     }
-    return art
+    return if (art.first == albumId) art.second else albumId?.let { ArtCache.peek(it) }
 }
 
 /** The album cover at up to 1024 px, falling back to the regular size while it loads. */
@@ -538,12 +548,13 @@ fun rememberAlbumArt(albumId: Long?, track: Track?): ImageBitmap? {
 fun rememberLargeAlbumArt(albumId: Long?, track: Track?): ImageBitmap? {
     val context = LocalContext.current
     val small = rememberAlbumArt(albumId, track)
-    val big by produceState(initialValue = albumId?.let { ArtCache.peekLarge(it) }, albumId) {
+    val big by produceState<Pair<Long?, ImageBitmap?>>(initialValue = albumId to albumId?.let { ArtCache.peekLarge(it) }, albumId) {
         value = if (albumId == null) {
-            null
+            null to null
         } else {
-            ArtCache.peekLarge(albumId) ?: withContext(Dispatchers.IO) { runCatching { ArtCache.loadLarge(context, albumId, track) }.getOrNull() }
+            albumId to (ArtCache.peekLarge(albumId) ?: withContext(Dispatchers.IO) { runCatching { ArtCache.loadLarge(context, albumId, track) }.getOrNull() })
         }
     }
-    return big ?: small
+    val bigNow = if (big.first == albumId) big.second else albumId?.let { ArtCache.peekLarge(it) }
+    return bigNow ?: small
 }

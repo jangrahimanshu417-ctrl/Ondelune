@@ -398,6 +398,9 @@ object CarLibrary {
             id.startsWith("smart:") -> smartById(id.removePrefix("smart:"))?.let { smartItem(it) }
             id.startsWith("artist:") -> lib.artistByName[Uri.decode(id.removePrefix("artist:"))]?.let { artistItem(it.name, it.albums.size, artistArt(lib, it.name)) }
             id.startsWith("folder:") -> lib.folderByPath[folderPath(id)]?.let { folderItem(it) }
+            // v2.14.0: the Folders entry lives inside Albums, and the queue's own items use plain track ids.
+            id == TAB_FOLDERS -> folder(TAB_FOLDERS, "Folders", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, extras(STYLE_BROWSABLE to LIST, STYLE_PLAYABLE to LIST), subtitle = "Browse by folder")
+            id.toLongOrNull() != null -> lib.byId[id.toLong()]?.let { trackItem(it, null, numbered = false) }
             else -> children(context, ROOT, 0, Int.MAX_VALUE).firstOrNull { it.mediaId == id }
         }
     }
@@ -801,7 +804,7 @@ object CarLibrary {
         return isHiRes(t)
     }
 
-    fun isHiRes(t: Track): Boolean = t.isLossless && ((t.bits ?: 0) > 16 || (t.sampleRate ?: 0) > 48_000)
+    fun isHiRes(t: Track): Boolean = com.ondelune.player.library.TrackQuality.isHiRes(t) // v2.14.0: one rule everywhere
 
     // Window and label positions in the plates (fractions of their width).
     private const val SLEEVE_L = 0.11722f

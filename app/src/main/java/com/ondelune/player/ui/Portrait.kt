@@ -939,7 +939,7 @@ private fun MinimalPortrait(
             Spacer(Modifier.height(4.dp))
             Box(Modifier.graphicsLayer { alpha = dimControls() }) {
                 TransportRow(
-                    spec.buttons, state.now.isPlaying, big = false,
+                    spec.buttons, state.now.showPause, big = false,
                     onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() },
                     mainSize = 64.dp, night = { state.motion.night },
                 )

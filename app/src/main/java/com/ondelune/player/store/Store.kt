@@ -1,6 +1,8 @@
 package com.ondelune.player.store
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Base64
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.EqEngine
 import com.ondelune.player.audio.EqSettings
@@ -88,8 +90,13 @@ object Store {
             mainUnreadable = bad || mark.exists()
             // 2.6.0 B4c: judged before anything (e.g. playlist files found on the phone) is added in this run.
             emptyAtStart = playlists.isEmpty() && smartLists.isEmpty() && favourites.isEmpty()
-            runCatching { readStats(read(STATS)) }
-            runCatching { readMoods(read(MOODS)) }
+            // 2.14.0: an unreadable stats.json or moods.json is copied aside before the next save can overwrite it.
+            if (!runCatching { val o = read(STATS); if (o == null && File(dir, STATS).exists()) error("stats.json unreadable"); readStats(o) }.isSuccess) {
+                runCatching { File(dir, STATS).copyTo(File(dir, "$STATS.unreadable"), overwrite = true) }
+            }
+            if (!runCatching { val o = read(MOODS); if (o == null && File(dir, MOODS).exists()) error("moods.json unreadable"); readMoods(o) }.isSuccess) {
+                runCatching { File(dir, MOODS).copyTo(File(dir, "$MOODS.unreadable"), overwrite = true) }
+            }
             loaded = true
         }
         EqEngine.update(eq)
@@ -273,6 +280,7 @@ object Store {
 
     fun exportAll(): JSONObject {
         val (main, st, mo) = synchronized(lock) { Triple(mainJson(), statsJson(), moodsJson()) }
+        val coverPaths = synchronized(lock) { playlists.mapNotNull { it.coverPath } }
         return JSONObject()
             .put("app", "Ondelune")
             .put("format", 1)
@@ -289,6 +297,18 @@ object Store {
                 }
                 // 2.6.0: the library audit history (filesDir/library_audit.json); older apps ignore it.
                 runCatching { appContext?.let { c -> com.ondelune.player.audio.LibraryAudit.exportForBackup(c)?.let { o.put("libraryAudit", it) } } }
+                // 2.14.0: the playlists' chosen cover photos (filesDir/covers), by file name; older apps ignore it.
+                runCatching {
+                    val coversDir = File(dir, "covers").canonicalFile
+                    val covers = JSONObject()
+                    for (path in coverPaths.distinct()) {
+                        runCatching {
+                            val f = File(path).canonicalFile
+                            if (f.isFile && f.parentFile == coversDir) covers.put(f.name, Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))
+                        }
+                    }
+                    if (covers.length() > 0) o.put("covers", covers)
+                }
             }
     }
 
@@ -320,6 +340,26 @@ object Store {
     fun mergeImport(o: JSONObject, onPhone: Set<Long>?): MergeResult? {
         if (o.optString("app") != "Ondelune") return null
         val at = o.optLong("exportedAt", 0L)
+        // 2.14.0: cover photos come back into filesDir/covers first; a playlist's cover then points at its restored
+        // file, or is dropped (null) when that file is not here, so no dead path is restored.
+        val coversDir = File(dir, "covers")
+        o.optJSONObject("covers")?.let { co ->
+            runCatching { coversDir.mkdirs() }
+            val keys = co.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val name = File(k).name
+                if (name.isEmpty() || name == "." || name == "..") continue
+                val target = File(coversDir, name)
+                if (target.isFile) continue
+                runCatching { target.writeBytes(Base64.decode(co.optString(k), Base64.DEFAULT)) }
+            }
+        }
+        fun restoredCover(path: String?): String? {
+            if (path == null) return null
+            val f = File(coversDir, File(path).name)
+            return if (File(path).name.isNotEmpty() && f.isFile) f.absolutePath else null
+        }
         val result = synchronized(lock) {
             fun deletedHere(key: String): Boolean = (deleted[key] ?: 0L) > at
             fun onThisPhone(t: Long): Boolean = onPhone == null || t in onPhone
@@ -369,12 +409,16 @@ object Store {
                         if (j < 0) {
                             if (tracks.isEmpty() && bp.trackIds.isNotEmpty()) continue
                             val add = tracks.distinct()
-                            playlists += bp.copy(trackIds = add)
+                            playlists += bp.copy(trackIds = add, coverPath = restoredCover(bp.coverPath))
                             deleted.remove("p:${bp.id}")
                             for (t in add) deleted.remove("e:${bp.id}:$t")
                             plAdded++
                         } else {
-                            val cur = playlists[j]
+                            var cur = playlists[j]
+                            if (cur.coverPath?.let { !File(it).isFile } == true) {
+                                cur = cur.copy(coverPath = restoredCover(bp.coverPath) ?: restoredCover(cur.coverPath))
+                                playlists[j] = cur
+                            }
                             val have = cur.trackIds.toHashSet()
                             val extra = tracks.filter { it !in have }.distinct()
                             if (extra.isNotEmpty()) {
@@ -526,20 +570,24 @@ object Store {
         synchronized(writeLock) {
             val pending = synchronized(lock) {
                 val out = HashMap<String, String>()
-                if (MAIN in dirty) out[MAIN] = mainJson().toString()
-                if (STATS in dirty) out[STATS] = statsJson().toString()
-                if (MOODS in dirty) out[MOODS] = moodsJson().toString()
-                dirty.clear()
+                // 2.14.0: each part on its own, so one bad value (e.g. a NaN) cannot block saving the others.
+                if (MAIN in dirty) runCatching { mainJson().toString() }.onSuccess { out[MAIN] = it }
+                if (STATS in dirty) runCatching { statsJson().toString() }.onSuccess { out[STATS] = it }
+                if (MOODS in dirty) runCatching { moodsJson().toString() }.onSuccess { out[MOODS] = it }
+                dirty.removeAll(out.keys)
                 out
             }
             for ((name, text) in pending) {
+                // 2.14.0: AtomicFile syncs before the rename, so a power cut cannot leave an empty file behind.
                 runCatching {
-                    val tmp = File(dir, "$name.tmp")
-                    tmp.writeText(text)
-                    val target = File(dir, name)
-                    if (!tmp.renameTo(target)) {
-                        target.writeText(text)
-                        tmp.delete()
+                    val af = AtomicFile(File(dir, name))
+                    val stream = af.startWrite()
+                    try {
+                        stream.write(text.toByteArray(Charsets.UTF_8))
+                        af.finishWrite(stream)
+                    } catch (e: Exception) {
+                        af.failWrite(stream)
+                        throw e
                     }
                 }
             }
@@ -548,6 +596,8 @@ object Store {
 
     private fun read(name: String): JSONObject? {
         val f = File(dir, name)
+        // 2.14.0: AtomicFile first (it falls back to its own backup); then the plain file, as older versions wrote it.
+        runCatching { JSONObject(String(AtomicFile(f).readFully(), Charsets.UTF_8)) }.getOrNull()?.let { return it }
         if (!f.exists()) return null
         return runCatching { JSONObject(f.readText()) }.getOrNull()
     }

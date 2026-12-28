@@ -63,6 +63,7 @@ fun RecapOverlay(state: AppState) {
     val opened = remember { booleanArrayOf(false) }
     LaunchedEffect(open) {
         if (open) {
+            RecapPlates.resetFailures()
             opened[0] = true
         } else if (opened[0]) {
             // Fades out the Year's song and gives the listener's own queue back, paused.
@@ -105,6 +106,7 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
         value = runCatching { recapChoices() }.getOrDefault(emptyList())
     }
     var demo by remember { mutableStateOf(false) }
+    var autoDemo by remember { mutableStateOf(false) }
     val name = remember { Prefs.listenerName }
     val data by produceState<RecapData?>(null, period, demo, lib, chosen) {
         if (!chosen) {
@@ -118,7 +120,10 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
     // v2.3.0 R6: never an empty page: real history with no plays switches to the sample data. Only from real data
     // (d.demo false), so even an empty demo could never flip it back and forth.
     LaunchedEffect(d) {
-        if (d != null && d.empty && !d.demo && !demo) demo = true
+        if (d != null && d.empty && !d.demo && !demo) {
+            demo = true
+            autoDemo = true
+        }
     }
     // v2.3.0 R6: the empty real data is never shown (dark for the moment the sample data takes to load).
     val shown = if (d != null && d.empty && !d.demo) null else d
@@ -150,8 +155,18 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
     androidx.compose.runtime.CompositionLocalProvider(LocalRecapChoices provides choices) {
         PlateRecapFlow(
             state, shown, period, demo, reduce, clockFn,
-            onPeriod = { period = it },
-            onDemo = { demo = !demo },
+            onPeriod = {
+                period = it
+                // An automatic switch to the sample data gives way when another period is chosen.
+                if (autoDemo && it in choices) {
+                    demo = false
+                    autoDemo = false
+                }
+            },
+            onDemo = {
+                demo = !demo
+                autoDemo = false
+            },
             choices = choices,
         )
     }

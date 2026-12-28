@@ -282,13 +282,16 @@ object ListenHistory {
         out
     }
 
-    /** Albums heard for the very first time inside the period, the most played first. */
+    /** Albums heard for the very first time inside the period, the most played first (plays counted up to [to]). */
     suspend fun discoveries(from: Long, to: Long, n: Int): List<HistoryStat> = query(emptyList()) { d ->
+        // v2.14.0: MIN() has no column affinity, so the bound TEXT args must be cast or the HAVING is always false.
         stats(
             d,
-            "SELECT albumKey, MAX(album), MAX(artist), COUNT(*) AS c, SUM(listenedMs) AS l FROM plays WHERE albumKey != '' " +
-                "GROUP BY albumKey HAVING MIN(startedAt) >= ? AND MIN(startedAt) < ? ORDER BY c DESC, l DESC LIMIT ?",
-            args(from, to, n.toLong()),
+            "SELECT albumKey, MAX(album), MAX(artist), COUNT(*) AS c, SUM(listenedMs) AS l FROM plays " +
+                "WHERE albumKey != '' AND startedAt < ? " +
+                "GROUP BY albumKey HAVING MIN(startedAt) >= CAST(? AS INTEGER) AND MIN(startedAt) < CAST(? AS INTEGER) " +
+                "ORDER BY c DESC, l DESC LIMIT ?",
+            args(to, from, to, n.toLong()),
         )
     }
 

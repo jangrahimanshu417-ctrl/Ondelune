@@ -1,7 +1,14 @@
 package com.ondelune.player.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -101,8 +108,28 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
+    val askedByUser = remember { booleanArrayOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.READ_MEDIA_AUDIO] == true) granted = true
+        if (result[Manifest.permission.READ_MEDIA_AUDIO] == true) {
+            granted = true
+        } else if (askedByUser[0] &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            // Android stops showing its dialog after repeated denials; "Allow access" then leads to App info instead.
+            var c: Context? = context
+            while (c is ContextWrapper && c !is Activity) c = c.baseContext
+            val activity = c as? Activity
+            if (activity != null && !activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_MEDIA_AUDIO)) {
+                Toast.makeText(context, "Allow Music and audio in App info", Toast.LENGTH_LONG).show()
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }
+        askedByUser[0] = false
     }
     // v2.3.0 R6: the media index stamp of the last completed library load, and how many loads are running.
     val libStamp = remember { arrayOfNulls<String>(1) }
@@ -126,7 +153,8 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
         val nowStamp = withContext(Dispatchers.IO) { LibrarySync.mediaStamp(context) } ?: return@LaunchedEffect
         if (nowStamp != last && libLoading[0] == 0) state.libraryVersion++
     }
-    fun askPermission() {
+    fun askPermission(byUser: Boolean = false) {
+        askedByUser[0] = byUser
         val wanted = mutableListOf(Manifest.permission.READ_MEDIA_AUDIO)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             wanted += Manifest.permission.POST_NOTIFICATIONS
@@ -641,7 +669,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
             NightstandOverlay(state) // v2.2.0: the bedside record, over the lock screen while open
 
             if (onboarding && !showIntro) {
-                Onboarding(state, granted, onAskPermission = { askPermission() }) {
+                Onboarding(state, granted, onAskPermission = { askPermission(byUser = true) }) {
                     Prefs.onboardingDone = true
                     onboarding = false
                 }

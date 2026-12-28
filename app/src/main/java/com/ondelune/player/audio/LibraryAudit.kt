@@ -255,6 +255,9 @@ object LibraryAudit {
             } catch (e: FlacError) {
                 damaged = true
                 note = e.message ?: ""
+            } catch (e: java.io.EOFException) {
+                damaged = true
+                note = "shorter than its header says"
             } catch (unreadable: IOException) {
                 return AuditResult(key, t.uri.toString(), t.title, t.artist, AuditSeal.NOT_CHECKED, AuditMaster.NOT_CHECKED, 0, "could not be read", System.currentTimeMillis())
             }

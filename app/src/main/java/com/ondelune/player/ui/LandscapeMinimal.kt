@@ -3,11 +3,14 @@ package com.ondelune.player.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -19,6 +22,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.ondelune.player.audio.OutputStatus
 import com.ondelune.player.skin.SkinSpec
 import kotlin.math.max
@@ -43,6 +47,8 @@ fun LandscapeMinimal(
 ) {
     val skin = LocalSkin.current
     val motion = state.motion
+    // Lyrics are not drawn here; a stale open flag would swallow the first Back.
+    LaunchedEffect(Unit) { if (state.ui.lyricsOpen) state.ui.lyricsOpen = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -127,6 +133,20 @@ fun LandscapeMinimal(
                     .fillMaxWidth()
                     .height(with(density) { barH.toDp() }),
             )
+            // The seek line on the bar's top edge, as in the regular sideways room.
+            val half = with(density) { SEEK_HALF.toPx() }
+            Box(
+                Modifier
+                    .offset { IntOffset(0, (upper - half).roundToInt()) }
+                    .fillMaxWidth()
+                    .height(SEEK_HALF * 2),
+            ) {
+                SeekLine(state, Modifier.fillMaxSize(), lineFromTop = SEEK_HALF, rest = 0.42f) { up, _ ->
+                    if (up) state.ui.openCrate()
+                }
+            }
+            val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+            SettingsCoinCorner(state, top = statusTop + 14.dp, end = 14.dp)
         }
     }
 }

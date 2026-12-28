@@ -136,6 +136,7 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
 
             // 3 · Engine
             val engineShaped: Boolean
+            val classic = engineInUse == AndroidEngine.CLASSIC || (si != null && si.engine != "Studio")
             if (isDirect) {
                 engineShaped = false
                 stations += Station(
@@ -143,7 +144,7 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
                     listOf(if (status.directActive) "Direct · untouched" else "Direct", "Bit-perfect · no EQ · no resampler · no software volume"),
                     shaped = false,
                 )
-            } else if (engineInUse == AndroidEngine.CLASSIC || (si != null && si.engine != "Studio")) {
+            } else if (classic) {
                 engineShaped = true
                 stations += Station(
                     "Classic 16-bit",
@@ -158,9 +159,9 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
                     parts += if (si.resampling) "HQ resampler · ${khz(si.inRate)} → ${khz(si.outRate)}" else "No resampling"
                     parts += "32-bit float"
                 } else {
-                    parts += "32-bit float · HQ resampler"
+                    parts += "Studio · waiting for the first track"
                 }
-                engineShaped = si == null || si.eqOn || si.resampling || samsung
+                engineShaped = si != null && (si.eqOn || si.resampling)
                 stations += Station("Studio", listOf(parts.joinToString(" · ")), shaped = engineShaped, note = if (engineShaped) "The sound is shaped here" else null)
             }
 
@@ -190,8 +191,10 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
             val seal = when {
                 untouched -> "Untouched from file to ear"
                 isDirect -> "Direct · awaiting the DAC"
-                engineInUse == AndroidEngine.CLASSIC -> "Shaped by Android · Classic"
-                else -> "Shaped by you · Studio"
+                classic -> "Shaped by Android · Classic"
+                si == null -> "Studio · waiting for the first track"
+                engineShaped -> "Shaped by you · Studio"
+                else -> "Through Android's mixer · Studio"
             }
 
             Box(

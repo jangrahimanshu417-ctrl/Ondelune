@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.SoundFx
 import kotlin.math.abs
@@ -84,7 +86,11 @@ fun QueueDrawer(state: AppState) {
             var dragIndex by remember { mutableIntStateOf(-1) }
             var dragOffset by remember { mutableFloatStateOf(0f) }
             val ids = state.now.queueIds
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.now.index.coerceAtLeast(0))
+            // Rows follow the order songs will actually play in (the shuffle order when shuffle is on).
+            val order = state.now.playOrder.let { o -> if (o.size == ids.size) o else ids.indices.toList() }
+            val idsNow by rememberUpdatedState(ids)
+            val shuffleNow by rememberUpdatedState(state.now.shuffle)
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = order.indexOf(state.now.index).coerceAtLeast(0))
             Column(
                 Modifier
                     .fillMaxHeight()
@@ -105,12 +111,39 @@ fun QueueDrawer(state: AppState) {
                             if (ids.isEmpty()) "Nothing queued" else "${ids.size} record${if (ids.size == 1) "" else "s"} · hold to move, swipe to lift off",
                             color = skin.accent, fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
                         )
+                        Row(Modifier.padding(top = 2.dp)) {
+                            val shuffleOn = state.now.shuffle
+                            val repeatMode = state.now.repeat
+                            Text(
+                                "Shuffle",
+                                color = if (shuffleOn) skin.accent else skin.textDim,
+                                fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
+                                modifier = Modifier.tap {
+                                    view.haptic(HapticFeedbackConstants.CONFIRM)
+                                    state.toggleShuffle()
+                                }.padding(end = 16.dp, top = 4.dp, bottom = 4.dp),
+                            )
+                            Text(
+                                when (repeatMode) {
+                                    Player.REPEAT_MODE_ONE -> "Repeat one"
+                                    Player.REPEAT_MODE_ALL -> "Repeat all"
+                                    else -> "Repeat"
+                                },
+                                color = if (repeatMode != Player.REPEAT_MODE_OFF) skin.accent else skin.textDim,
+                                fontFamily = skin.displayItalic, fontStyle = FontStyle.Italic, fontSize = 13.sp,
+                                modifier = Modifier.tap {
+                                    view.haptic(HapticFeedbackConstants.CONFIRM)
+                                    state.cycleRepeat()
+                                }.padding(end = 16.dp, top = 4.dp, bottom = 4.dp),
+                            )
+                        }
                     }
                     GlyphIcon(Glyph.CLOSE, skin.textDim, 18.dp) { ui.queueOpen = false }
                 }
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
-                    itemsIndexed(ids, key = { i, id -> "$i:$id" }) { i, id ->
+                    itemsIndexed(order, key = { _, qi -> "$qi:${ids.getOrNull(qi)}" }) { _, i ->
+                        val id = ids.getOrNull(i) ?: return@itemsIndexed
                         val t = state.track(id)
                         var swipe by remember(i, id) { mutableFloatStateOf(0f) }
                         val current = i == state.now.index
@@ -128,12 +161,17 @@ fun QueueDrawer(state: AppState) {
                                 .pointerInput(i, id) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = {
+                                            if (shuffleNow) {
+                                                state.toast("Turn shuffle off to reorder")
+                                                return@detectDragGesturesAfterLongPress
+                                            }
                                             dragIndex = i
                                             dragOffset = 0f
                                             view.haptic(HapticFeedbackConstants.LONG_PRESS)
                                         },
                                         onDragEnd = {
-                                            val to = (i + (dragOffset / rowPx).roundToInt()).coerceIn(0, max(0, ids.size - 1))
+                                            if (dragIndex != i) return@detectDragGesturesAfterLongPress
+                                            val to = (i + (dragOffset / rowPx).roundToInt()).coerceIn(0, max(0, idsNow.size - 1))
                                             if (to != i) state.controller?.moveMediaItem(i, to)
                                             dragIndex = -1
                                             dragOffset = 0f
@@ -144,7 +182,7 @@ fun QueueDrawer(state: AppState) {
                                         },
                                     ) { change, amount ->
                                         change.consume()
-                                        dragOffset += amount.y
+                                        if (dragIndex == i) dragOffset += amount.y
                                     }
                                 }
                                 .pointerInput(i, id) {

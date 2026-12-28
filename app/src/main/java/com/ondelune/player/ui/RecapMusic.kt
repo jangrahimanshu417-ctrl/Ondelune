@@ -88,6 +88,8 @@ object RecapPlayer {
     /** Fades out, gives the listener's queue back (paused) and returns the gain to normal. */
     fun close(state: AppState) {
         val s = saved
+        // Cleared now, so a cue() during the fade-out plays (and cancels this close) instead of returning early.
+        playingId = null
         val prev = job
         job = scope.launch {
             prev?.cancelAndJoin()

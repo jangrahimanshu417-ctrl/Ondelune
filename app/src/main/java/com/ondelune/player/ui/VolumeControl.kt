@@ -124,9 +124,14 @@ class SystemVolume(private val am: AudioManager?) {
             step = target
             return true
         }
+        if (sysFixed) return false
         val target = (f.coerceIn(0f, 1f) * sysMax).roundToInt().coerceIn(sysMin, sysMax)
         if (target == step) return false
-        runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+        val ok = runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }.isSuccess
+        if (!ok) {
+            refresh()
+            return false
+        }
         step = target
         return true
     }

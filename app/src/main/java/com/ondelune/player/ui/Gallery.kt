@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +57,10 @@ import com.ondelune.player.skin.SkinInfo
 import com.ondelune.player.skin.SkinStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -111,6 +117,41 @@ private fun rememberRoomCard(info: SkinInfo, installed: Boolean): ImageBitmap? {
 }
 
 /**
+ * 2.14.0: a room tapped before it was downloaded is put into use as soon as its download finishes, even when the
+ * picker was closed meanwhile; a process-lifetime collector watches SkinStore. A failed download drops it.
+ */
+internal object PendingRoom {
+    var id by mutableStateOf<String?>(null)
+        private set
+    // The download state seen when the room was chosen, so an earlier failure is not taken for this download's.
+    private var baseline: com.ondelune.player.skin.DownloadState? = null
+    private var job: Job? = null
+    // The room in use when the choice was made: if the listener picks another room meanwhile (Look, etc.), the
+    // finished download no longer takes over.
+    private var skinAtSet: String? = null
+
+    fun set(value: String?) {
+        baseline = value?.let { SkinStore.downloads.value[it] }
+        skinAtSet = Prefs.skinId
+        id = value
+        if (value != null && job == null) {
+            job = MainScope().launch {
+                combine(SkinStore.installed, SkinStore.downloads) { i, d -> i to d }.collect { (inst, downs) ->
+                    val p = id ?: return@collect
+                    val d = downs[p]
+                    if (p in inst && d?.running != true) {
+                        id = null
+                        if (Prefs.skinId == skinAtSet) Prefs.skinId = p
+                    } else if (d != null && d !== baseline && !d.running && d.error != null) {
+                        id = null
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * v2.0 room picker ("choose your room"): one large card per room, swiped sideways, with the room's own picture,
  * its name in wide-spaced capitals over a soft dark gradient and a Signature or Classic tag; the neighbours peek
  * in at the sides, smaller and dimmer. Tapping a card (or "Use this room") chooses it; a room not yet downloaded
@@ -127,24 +168,18 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
     val current = remember(prefsVersion) { Prefs.skinId }
     val metered = remember { SkinStore.isMetered(context) }
     val skins = SkinStore.catalog
-    // A room tapped before it was downloaded is put into use as soon as its download finishes.
-    var pendingUse by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(installed, pendingUse) {
-        val p = pendingUse
-        if (p != null && p in installed) {
-            Prefs.skinId = p
-            pendingUse = null
-        }
-    }
+    val pendingUse = PendingRoom.id
+    val scope = rememberCoroutineScope()
     val startPage = remember(skins.size) { skins.indexOfFirst { it.id == current }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = startPage) { skins.size }
     fun choose(info: SkinInfo) {
         view.haptic(HapticFeedbackConstants.CONFIRM)
         val d = downloads[info.id]
         if (info.id in installed || info.id == SkinStore.BUILT_IN) {
+            PendingRoom.set(null)
             Prefs.skinId = info.id
         } else {
-            pendingUse = info.id
+            PendingRoom.set(info.id)
             if (d?.running != true) SkinStore.download(context, info.id)
         }
     }
@@ -191,7 +226,7 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                             scaleY = s
                             alpha = 1f - 0.45f * off
                         }
-                        .tap { choose(info) },
+                        .tap { if (page == pager.currentPage) choose(info) else scope.launch { pager.animateScrollToPage(page) } },
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -240,19 +275,39 @@ fun GalleryContent(state: AppState, onboarding: Boolean, onDone: () -> Unit) {
                 if (has && info.id != SkinStore.BUILT_IN && d?.running != true) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Text(
-                            "Refresh", color = skin.textDim.copy(alpha = 0.75f), fontFamily = skin.body, fontSize = 12.sp,
-                            letterSpacing = 1.1.sp,
-                            modifier = Modifier.tap { SkinStore.download(context, info.id) }.padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
-                        Text(
-                            "Delete", color = skin.textDim.copy(alpha = 0.75f), fontFamily = skin.body, fontSize = 12.sp,
-                            letterSpacing = 1.1.sp,
-                            modifier = Modifier.tap {
-                                if (current == info.id) Prefs.skinId = SkinStore.BUILT_IN
-                                SkinStore.delete(context, info.id)
-                            }.padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
+                        Box(
+                            Modifier.heightIn(min = 40.dp).tap { SkinStore.download(context, info.id) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Refresh", color = skin.textDim.copy(alpha = 0.75f), fontFamily = skin.body, fontSize = 12.sp,
+                                letterSpacing = 1.1.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                        Box(
+                            Modifier.heightIn(min = 40.dp).tap {
+                                val del = {
+                                    if (Prefs.skinId == info.id) Prefs.skinId = SkinStore.BUILT_IN
+                                    SkinStore.delete(context, info.id)
+                                }
+                                // During first-time setup the choice sheet sits under the setup screen: delete directly there.
+                                if (onboarding) {
+                                    del()
+                                } else {
+                                    state.ui.choice = ChoiceRequest("Delete ${info.name}?", listOf("Delete", "Keep it"), 1) { pick ->
+                                        if (pick == 0) del()
+                                    }
+                                }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Delete", color = skin.textDim.copy(alpha = 0.75f), fontFamily = skin.body, fontSize = 12.sp,
+                                letterSpacing = 1.1.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
             }

@@ -206,6 +206,13 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
             rows.grab = h
             return
         }
+        // 2.14.0 I2: a row of several buttons is grabbed like a choice, so each button can be reached.
+        if (h.buttonChoice() != null) {
+            rows.grabFrom = 0
+            rows.grabIndex = 0
+            rows.grab = h
+            return
+        }
         h.press?.invoke()
     }
     fun pushBack() {
@@ -218,7 +225,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
     }
     // What the dial does now: choose a section, walk the rows (inside), or turn a grabbed choice.
     val grabbed = rows.grab
-    val grabChoice = grabbed?.choice
+    val grabChoice = grabbed?.let { it.choice ?: it.buttonChoice() }
     val caption = if (inside && grabbed != null && grabChoice != null) {
         grabbed.label + "  ·  " + grabChoice.labels.getOrElse(rows.grabIndex) { "" }
     } else {
@@ -230,6 +237,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
     val dialLabel: String
     val dialOnIndex: (Int) -> Unit
     val dialOnPress: () -> Unit
+    var dialCanPress: () -> Boolean = { true }
     if (inside && grabbed != null && grabChoice != null) {
         dialKey = "grab:" + section.name + ":" + grabbed.label
         dialCount = grabChoice.count
@@ -249,6 +257,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
         dialLabel = "Settings dial, ${rows.focused?.label ?: section.title}. Turn to move, hold to change"
         dialOnIndex = { focusRow(it) }
         dialOnPress = { activate() }
+        dialCanPress = { rows.focused?.actionable() == true }
     } else {
         dialKey = "sections"
         dialCount = sections.size
@@ -282,7 +291,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
                             ConsoleWindow(cs, inlay, face, Modifier.weight(1f).fillMaxWidth()) {
                                 TuningScale(cs, sel, rail = false, onPick = { choose(it) })
                             }
-                            DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 150.dp, onIndex = dialOnIndex, onPress = dialOnPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
+                            DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 150.dp, onIndex = dialOnIndex, onPress = dialOnPress, canPress = dialCanPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
                         }
                         Spacer(Modifier.width(18.dp))
                         ConsoleWindow(cs, inlay, face, Modifier.weight(0.64f).fillMaxHeight(), lit = inside) {
@@ -310,7 +319,7 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
                             }
                         }
                     }
-                    DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 118.dp, onIndex = dialOnIndex, onPress = dialOnPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
+                    DialArea(cs, dialKey, dialCount, dialIndex, dialLabel, caption, 118.dp, onIndex = dialOnIndex, onPress = dialOnPress, canPress = dialCanPress, onPushLeft = { pushBack() }, knobFace = knobFace, knobRing = knobRing, knobMarks = knobMarks)
                 }
             }
         }
@@ -347,6 +356,7 @@ private fun DialArea(
     size: Dp,
     onIndex: (Int) -> Unit,
     onPress: () -> Unit,
+    canPress: () -> Boolean,
     onPushLeft: () -> Unit,
     knobFace: ImageBitmap? = null,
     knobRing: ImageBitmap? = null,
@@ -378,6 +388,7 @@ private fun DialArea(
                 modifier = Modifier.padding(horizontal = 14.dp).size(size),
                 label = label,
                 onPress = onPress,
+                canPress = canPress,
                 onPushLeft = onPushLeft,
                 faceArt = knobFace,
                 ringArt = knobRing,

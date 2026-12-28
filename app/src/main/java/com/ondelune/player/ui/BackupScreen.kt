@@ -176,16 +176,20 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
                     color = skinAccent(), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
                 )
                 Spacer(Modifier.height(8.dp))
-                GoldButton("Start fresh") {
-                    Store.startFresh()
-                    paused = false
-                    runCatching { AutoBackup.changed(context) }
+                ConsoleRowScope("Start fresh") { m ->
+                    GoldButton("Start fresh", m) {
+                        Store.startFresh()
+                        paused = false
+                        runCatching { AutoBackup.changed(context) }
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GoldButton("Back up now", Modifier.weight(1f), filled = true, enabled = !busy) { save(BackupFiles.SaveMode.NEW) }
-                GoldButton("Restore", Modifier.weight(1f), enabled = !busy) { showAll = true }
+            ConsoleRowScope("Back up now") { m ->
+                Row(m, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GoldButton("Back up now", Modifier.weight(1f), filled = true, enabled = !busy) { save(BackupFiles.SaveMode.NEW) }
+                    GoldButton("Restore", Modifier.weight(1f), enabled = !busy) { showAll = true }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -204,18 +208,21 @@ internal fun BackupGroup(state: AppState, onExport: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         BackupCard {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .tap { more = !more }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("More options", color = skinText(), fontFamily = LocalSkin.current.display, fontSize = 18.sp)
-                    Text("Backup folder, password copy, save, share or open a file", color = skinTextDim(), fontSize = 12.sp)
+            ConsoleRowScope("More options") { m ->
+                RegisterPress(true) { more = !more }
+                Row(
+                    m
+                        .fillMaxWidth()
+                        .tap { more = !more }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("More options", color = skinText(), fontFamily = LocalSkin.current.display, fontSize = 18.sp)
+                        Text("Backup folder, password copy, save, share or open a file", color = skinTextDim(), fontSize = 12.sp)
+                    }
+                    Text(if (more) "–" else "+", color = skinAccent(), fontSize = 22.sp)
                 }
-                Text(if (more) "–" else "+", color = skinAccent(), fontSize = 22.sp)
             }
             if (more) {
                 Spacer(Modifier.height(6.dp))
@@ -458,9 +465,11 @@ internal suspend fun restoreEntry(context: android.content.Context, state: AppSt
             is BackupList.Outcome.Ok -> {
                 AudioBus.fadeSec.value = Prefs.fadeSec
                 AudioBus.engine.value = if (Prefs.androidEngine == "classic") AndroidEngine.CLASSIC else AndroidEngine.STUDIO
+                AudioBus.samsungEffects.value = Prefs.samsungEffects
                 state.libraryVersion++
                 // The backup's settings came back too: its backup schedule with them.
                 runCatching { AutoBackup.schedule(context) }
+                runCatching { AutoBackup.changed(context) }
                 state.toast(restoreLine(out.merged))
             }
             BackupList.Outcome.Damaged -> state.toast("That backup could not be read")

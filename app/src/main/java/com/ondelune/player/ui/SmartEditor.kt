@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.store.FieldKind
@@ -72,12 +73,14 @@ fun SmartListEditor(state: AppState) {
         var name by remember(start.id) { mutableStateOf(start.name) }
         var matchAll by remember(start.id) { mutableStateOf(start.matchAll) }
         val rules = remember(start.id) { start.rules.toMutableStateList() }
-        var limitIndex by remember(start.id) { mutableIntStateOf(LIMITS.indexOf(start.limit).coerceAtLeast(0)) }
+        // 2.14.0: the list's own limit (60 or 80 on the mood presets) joins the dial, so "Edit a copy" keeps it.
+        val limits = remember(start.id) { (LIMITS + start.limit).distinct().sorted() }
+        var limitIndex by remember(start.id) { mutableIntStateOf(limits.indexOf(start.limit).coerceAtLeast(0)) }
         var sort by remember(start.id) { mutableStateOf(start.sort) }
         var count by remember { mutableStateOf<Int?>(null) }
         val exists = remember(start.id) { Store.smartLists().any { it.id == start.id } }
 
-        fun current() = SmartList(start.id, name.trim(), matchAll, rules.toList(), LIMITS[limitIndex], sort)
+        fun current() = SmartList(start.id, name.trim(), matchAll, rules.toList(), limits[limitIndex], sort)
 
         LaunchedEffect(name, matchAll, rules.toList(), limitIndex, sort, state.library) {
             count = null
@@ -134,7 +137,7 @@ fun SmartListEditor(state: AppState) {
                     GoldButton("+ Add a rule") { rules += Rule(RuleField.GENRE, RuleOp.CONTAINS, "") }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RotaryDial(LIMITS.map { if (it == 0) "No limit" else "$it" }, limitIndex) { limitIndex = it }
+                        RotaryDial(limits.map { if (it == 0) "No limit" else "$it" }, limitIndex) { limitIndex = it }
                         Column {
                             SmallCaps("Order", skin.textDim)
                             Chip(sort.label, true) {
@@ -226,9 +229,10 @@ private fun RuleRow(
             else -> {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val numeric = rule.field.kind == FieldKind.DAYS || rule.field.kind == FieldKind.NUMBER
                     FieldText(
                         rule.value,
-                        { onChange(rule.copy(value = it)) },
+                        { v -> onChange(rule.copy(value = if (numeric) v.filter { it.isDigit() } else v)) },
                         when (rule.field.kind) {
                             FieldKind.DAYS -> "Days"
                             FieldKind.NUMBER -> "A number"
@@ -236,6 +240,7 @@ private fun RuleRow(
                         },
                         Modifier.width(220.dp),
                         fontSize = 17.sp,
+                        keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
                     )
                 }
             }

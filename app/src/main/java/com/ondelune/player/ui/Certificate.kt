@@ -178,6 +178,7 @@ fun SignalCertificateButton(state: AppState, modifier: Modifier = Modifier) {
     val status by AudioBus.status.collectAsState()
     val direct = status.path == OutputPath.DIRECT
     val shape = RoundedCornerShape(7.dp)
+    RegisterPress(true) { CertificateUi.openFor(state) }
     val brass = if (direct) {
         Brush.verticalGradient(listOf(lerp(skin.accentBright, Color.White, 0.22f), skin.accentBright, skin.accent, lerp(skin.accent, Color.Black, 0.28f)))
     } else {

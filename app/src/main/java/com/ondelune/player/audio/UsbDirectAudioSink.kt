@@ -194,8 +194,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
             playedBase = engine.playedFrames()
             anchorUs = C.TIME_UNSET
         }
-        if (!engine.streaming) {
-            engine.setPaused(!playing)
+        if (!engine.streaming && playing) {
+            engine.setPaused(false)
             engine.start()
         }
         engine.setEndOfStream(false)

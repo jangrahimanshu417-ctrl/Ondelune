@@ -16,7 +16,7 @@ import java.io.File
  */
 object QueueMemory {
     private const val FILE = "queue_memory.json"
-    private const val MAX_ITEMS = 5000
+    const val MAX_ITEMS = 50_000 // v2.14.0: whole-library "Shuffle all" queues are kept too
 
     /** A saved queue: track ids in queue order, the current one, where in it, and how it plays. */
     class Saved(
@@ -91,13 +91,22 @@ object QueueMemory {
             runCatching {
                 val f = File(context.filesDir, FILE)
                 val tmp = File(context.filesDir, "$FILE.tmp")
-                tmp.writeText(o.toString())
+                // v2.14.0: flushed to the disk before the swap, so a power cut cannot leave an empty file.
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(o.toString().toByteArray())
+                    out.fd.sync()
+                }
                 if (!tmp.renameTo(f)) {
                     f.delete()
                     tmp.renameTo(f)
                 }
             }
         }
+    }
+
+    /** v2.14.0: forgets the saved queue (a queue that cannot be kept must not resume an older one). */
+    fun clear(context: Context) {
+        synchronized(lock) { runCatching { File(context.filesDir, FILE).delete() } }
     }
 
     /** Reads the saved queue (off the main thread); null when there is none. */

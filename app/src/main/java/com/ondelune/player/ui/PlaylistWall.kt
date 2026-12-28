@@ -252,8 +252,10 @@ private fun WallRoom(state: AppState) {
                     }.getOrNull()
                 }
                 val p = Store.playlist(id)
+                if (path != null && p == null) deleteCoverFile(context, path)
                 if (path != null && p != null) {
                     Store.savePlaylist(p.copy(coverPath = path))
+                    deleteCoverFile(context, p.coverPath, keep = path)
                     state.toast("A new cover for “${p.name}”")
                 }
             }
@@ -326,7 +328,11 @@ private fun WallRoom(state: AppState) {
                     coverFor = p.id
                     coverPicker.launch(PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
                 }
-                if (p.coverPath != null) items += LinerAction("Use the collage") { Store.savePlaylist(p.copy(coverPath = null)) }
+                if (p.coverPath != null) items += LinerAction("Use the collage") {
+                    val old = Store.playlist(p.id)?.coverPath ?: p.coverPath
+                    Store.savePlaylist(p.copy(coverPath = null))
+                    deleteCoverFile(context, old)
+                }
                 items += LinerAction("Export as M3U8") {
                     exportFor = p.id
                     exporter.launch(PlaylistIo.safeFileName(p.name) + ".m3u8")
@@ -334,7 +340,9 @@ private fun WallRoom(state: AppState) {
                 items += LinerAction("Delete") {
                     ui.choice = ChoiceRequest("Delete “${p.name}”?", listOf("Delete", "Keep it"), 1) { k ->
                         if (k == 0) {
+                            val old = Store.playlist(p.id)?.coverPath
                             Store.deletePlaylist(p.id)
+                            deleteCoverFile(context, old)
                             if (destKey(ui.wallDest) == e.key) ui.wallDest = null
                         }
                     }

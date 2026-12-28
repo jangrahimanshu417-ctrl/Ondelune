@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
 import com.ondelune.player.audio.AndroidEngine
 import com.ondelune.player.audio.AudioBus
+import com.ondelune.player.audio.DirectEngine
 import com.ondelune.player.audio.OutputPath
 import com.ondelune.player.audio.SoundFx
 import com.ondelune.player.audio.SoundReport
@@ -97,6 +98,7 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
     val fade = remember(prefsVersion) { Prefs.fadeSec }
     val eq = remember(prefsVersion, storeVersion) { Store.eq() }
     var details by remember { mutableStateOf(false) }
+    val directUi by DirectEngine.ui.collectAsState()
 
     SettingGroup("The path", first = true) {
         SettingStack(
@@ -120,7 +122,12 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
         SettingStack(
             RowIcon.CEILING,
             "DAC volume ceiling",
-            "Hearing safety in Pure Direct: Ondelune never sets the DAC louder than this, and the volume keys move one small step at a time",
+            "Hearing safety in Pure Direct: Ondelune never sets the DAC louder than this, and the volume keys move one small step at a time" +
+                when {
+                    directUi.open && directUi.hasVolume -> ""
+                    directUi.open -> ". Only for DACs with their own volume control; this DAC uses its own buttons"
+                    else -> ". Only for DACs with their own volume control"
+                },
         ) { CeilingChoice() }
     }
     SettingGroup("Tone") {
@@ -128,7 +135,11 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
         SettingRow(RowIcon.EQ, "Parametric EQ", (if (eq.paramOn) "On" else "Off") + (eq.profileName?.let { " · $it" } ?: "") + " · pre-amp %.1f dB".format(eq.preamp)) {
             GoldButton("Open") { ui.eqScreen = EqScreen.PARAMETRIC }
         }
-        SettingRow(RowIcon.IMPORT, "AutoEQ", "Import a ParametricEQ.txt for your earphones") { GoldButton("Import") { ui.eqScreen = EqScreen.PARAMETRIC } }
+        SettingRow(RowIcon.IMPORT, "AutoEQ", "Import a ParametricEQ.txt for your earphones") { GoldButton("Import") {
+                ui.eqScreen = EqScreen.PARAMETRIC
+                ui.eqImportRequest++
+            }
+        }
         SettingRow(RowIcon.FADE, "Fade between tracks", "Android path only. A gentle fade out and in, not an overlapping crossfade. Skipped within the same album.") {
             val opts = listOf(0, 2, 4, 6, 8, 10, 12)
             RotaryDial(opts.map { if (it == 0) "Off" else "$it s" }, opts.indexOf(fade).coerceAtLeast(0)) {
@@ -404,7 +415,23 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
             Spacer(Modifier.height(4.dp))
             if (folders.isEmpty()) Text("No music folders found yet.", color = skin.textDim, fontSize = 12.sp, fontFamily = skin.body)
             folders.forEach { (path, count) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ConsoleRowScope(path) { m ->
+                // The dial turns through the folder's states: Use / Not used / Excluded, or Included / Excluded.
+                if (mode == "folders") {
+                    RegisterChoice(listOf("Use", "Not used", "Excluded"), if (path in excluded) 2 else if (path in chosen) 0 else 1) { i ->
+                        Prefs.chosenFolders = if (i == 0) chosen + path else chosen - path
+                        Prefs.excludedFolders = if (i == 2) excluded + path else excluded - path
+                        state.libraryVersion++
+                    }
+                } else {
+                    RegisterChoice(listOf("Included", "Excluded"), if (path in excluded) 1 else 0) { i ->
+                        if ((i == 1) != (path in excluded)) {
+                            Prefs.excludedFolders = if (path in excluded) excluded - path else excluded + path
+                            state.libraryVersion++
+                        }
+                    }
+                }
+                Row(m.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(path, color = skin.text, fontSize = 15.sp, fontFamily = skin.display)
                         Text("$count songs", color = skin.textDim, fontSize = 11.sp, fontFamily = skin.body)
@@ -421,15 +448,22 @@ private fun LibrarySection(state: AppState, prefsVersion: Int) {
                         state.libraryVersion++
                     }
                 }
+                }
             }
             val extraChosen = chosen.filter { c -> folders.none { it.key == c } }
             extraChosen.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ConsoleRowScope(c.ifEmpty { "Whole storage" }) { m ->
+                RegisterPress(true) {
+                    Prefs.chosenFolders = Prefs.chosenFolders - c
+                    state.libraryVersion++
+                }
+                Row(m.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(c.ifEmpty { "Whole storage" }, color = skin.text, fontSize = 15.sp, fontFamily = skin.display, modifier = Modifier.weight(1f))
                     Chip("Remove", false) {
                         Prefs.chosenFolders = Prefs.chosenFolders - c
                         state.libraryVersion++
                     }
+                }
                 }
             }
         }
@@ -511,7 +545,7 @@ private fun LyricsSection(state: AppState, prefsVersion: Int) {
         SettingRow(RowIcon.LYRICS, "Lyrics in the file", "Embedded lyrics (FLAC and Ogg comments, MP3 USLT and SYLT, M4A) always come first") {
             StatusWord("FIRST")
         }
-        SettingRow(RowIcon.FILE, "Prefer .lrc files", "Synced files beside the song come next") { MetalToggle(lrc) { Prefs.preferLrc = it } }
+        SettingRow(RowIcon.FILE, "Prefer .lrc files", "When a song has both, use the synced .lrc before a plain .txt") { MetalToggle(lrc) { Prefs.preferLrc = it } }
         SettingRow(RowIcon.FIND, "Online lyrics", "From LRCLIB on Wi-Fi, after lyrics in the file and beside it") { MetalToggle(online) { Prefs.lyricsOnline = it } }
     }
     SettingGroup("Caches") {

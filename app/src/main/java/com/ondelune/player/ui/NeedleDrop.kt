@@ -130,6 +130,10 @@ internal fun Modifier.needleGestures(geo: State<RoomGeo>, motion: DeckMotion, vi
         var lastShownSec = -1L
         motion.needleOff = false
         motion.needlePos = motion.armPos.coerceIn(-1f, 1f)
+        // v2.14.0: on an album the arm rests at the album's spot, but a drop seeks within THIS track: the drop is
+        // measured from where the song is now, so a small nudge is a small seek (the arm itself stays under the finger).
+        val shift = if (dur > 0L && motion.armPos >= 0f) (motion.positionMs.toFloat() / dur).coerceIn(0f, 1f) - motion.armPos else 0f
+        var seekFrac = -1f
         motion.needleLabel = labelFor(motion.positionMs, dur)
         motion.needleActive = true
         motion.needleOutAt = -1f
@@ -142,8 +146,8 @@ internal fun Modifier.needleGestures(geo: State<RoomGeo>, motion: DeckMotion, vi
                 if (!ch.pressed) {
                     ch.consume()
                     finished = true
-                    val seekPos = motion.needlePos
-                    val commit = moved && !motion.needleOff && seekPos >= 0f
+                    val seekPos = seekFrac
+                    val commit = moved && !motion.needleOff && motion.needlePos >= 0f && seekPos >= 0f
                     motion.needleActive = false
                     if (commit) {
                         val ms = (seekPos * dur).toLong().coerceIn(0L, (dur - 1500L).coerceAtLeast(0L))
@@ -170,13 +174,14 @@ internal fun Modifier.needleGestures(geo: State<RoomGeo>, motion: DeckMotion, vi
                             if (off) view.haptic(HapticFeedbackConstants.CLOCK_TICK)
                         }
                         motion.needlePos = pos[0]
+                        seekFrac = if (pos[0] >= 0f) (pos[0] + shift).coerceIn(0f, 1f) else -1f
                         if (off || pos[0] < 0f) {
                             if (lastShownSec != -2L) {
                                 lastShownSec = -2L
                                 motion.needleLabel = "Release to cancel"
                             }
                         } else {
-                            val ms = (pos[0] * dur).toLong()
+                            val ms = (seekFrac * dur).toLong()
                             val sec = ms / 1000L
                             if (sec != lastShownSec) {
                                 lastShownSec = sec

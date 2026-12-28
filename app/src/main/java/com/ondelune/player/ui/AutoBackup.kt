@@ -56,6 +56,7 @@ object AutoBackup {
     fun schedule(context: Context) {
         val wm = WorkManager.getInstance(context.applicationContext)
         val hours = runCatching { Prefs.backupEveryHours }.getOrDefault(0)
+        if (!runCatching { Prefs.autoBackup }.getOrDefault(true)) wm.cancelUniqueWork(SOON)
         if (hours <= 0) {
             wm.cancelUniqueWork(PERIODIC)
             return
@@ -72,6 +73,7 @@ object AutoBackup {
      * playlists, smart lists or favourites at all (so an empty or unreadable store never replaces a good backup).
      */
     fun saveNow(context: Context): Boolean {
+        if (!runCatching { Prefs.autoBackup }.getOrDefault(true)) return false
         val app = context.applicationContext
         synchronized(lock) {
             if (!Store.isLoaded || Store.isMainUnreadable) return false

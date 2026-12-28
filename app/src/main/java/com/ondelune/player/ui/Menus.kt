@@ -213,16 +213,21 @@ fun TrackMenuSheet(state: AppState) {
 fun AddToPlaylistSheet(state: AppState) {
     val ui = state.ui
     val ids = ui.addToPlaylist
+    // Keep the song count through the sheet's slide-out; taps then do nothing (ids is null).
+    val held = remember { arrayOfNulls<List<Long>>(1) }
+    if (ids != null) held[0] = ids
+    val shown = held[0]
     val skin = LocalSkin.current
     GlassSheet(visible = ids != null, onDismiss = { ui.addToPlaylist = null }, maxWidth = 560.dp, heightFraction = 0.75f) {
         val storeVersion by Store.version.collectAsState()
         val playlists = remember(storeVersion) { Store.playlists().sortedByDescending { it.createdAt } }
         var name by remember { mutableStateOf("") }
-        SheetTitle("Add to playlist", if ((ids?.size ?: 0) == 1) "One song" else "${ids?.size ?: 0} songs")
+        SheetTitle("Add to playlist", if ((shown?.size ?: 0) == 1) "One song" else "${shown?.size ?: 0} songs")
         Row(verticalAlignment = Alignment.CenterVertically) {
             FieldText(name, { name = it }, "New playlist…", Modifier.weight(1f), fontSize = 18.sp)
             GoldButton("Create", filled = true, enabled = name.isNotBlank()) {
-                val p = Store.createPlaylist(name.trim(), ids ?: emptyList())
+                if (ids == null) return@GoldButton
+                val p = Store.createPlaylist(name.trim(), ids)
                 state.toast("Added to “${p.name}”")
                 ui.addToPlaylist = null
             }
@@ -234,7 +239,8 @@ fun AddToPlaylistSheet(state: AppState) {
                     Modifier
                         .fillMaxWidth()
                         .tap {
-                            Store.addToPlaylist(p.id, ids ?: emptyList())
+                            if (ids == null) return@tap
+                            Store.addToPlaylist(p.id, ids)
                             state.toast("Added to “${p.name}”")
                             ui.addToPlaylist = null
                         }

@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,9 +37,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +96,8 @@ fun NowPlayingStrip(
     // v2.3.0 R6: when set (the landscape bar), the artist may take at most this share of the line, so the song
     // title keeps the rest and the artist is the one cut short.
     artistMaxFraction: Float? = null,
+    // 2.14.0: LowerPanel and LandscapeBar already pad the strip themselves and pass a small value.
+    contentPadding: Dp = 28.dp,
     onFormat: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -172,24 +180,44 @@ fun NowPlayingStrip(
                     }
                 },
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = contentPadding, vertical = 10.dp)) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // v2.3.0 R6: the artist's cap (140 dp, or its share of the line in the landscape bar).
-                val artistCap = if (artistMaxFraction == null) {
-                    140.dp
-                } else {
-                    minOf(140.dp, ((maxWidth - 16.dp) * artistMaxFraction.coerceIn(0.1f, 1f)).coerceAtLeast(40.dp))
-                }
+                // v2.3.0 R6 / 2.14.0: the artist may take at most its share of the line (a third by default), never 140 dp
+                // of a narrow screen, so the song title keeps the rest.
+                val artistCap = minOf(140.dp, ((maxWidth - 16.dp) * (artistMaxFraction ?: 0.34f).coerceIn(0.1f, 1f)).coerceAtLeast(40.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        title,
-                        color = skin.text,
-                        fontFamily = skin.display,
-                        fontSize = titleSize,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    // 2.14.0: the title shrinks (down to 75%) to fit its line before it is ever ellipsized.
+                    BoxWithConstraints(Modifier.weight(1f, fill = false), contentAlignment = Alignment.BottomStart) {
+                        val measurer = rememberTextMeasurer()
+                        val titleStyle = LocalTextStyle.current.merge(TextStyle(fontFamily = skin.display, fontSize = titleSize))
+                        val availPx = constraints.maxWidth
+                        val fit = remember(title, availPx, titleStyle) {
+                            val full = measurer.measure(title, titleStyle, maxLines = 1, softWrap = false)
+                            var size = titleSize
+                            if (titleSize.isSp && availPx > 0 && full.size.width > availPx) {
+                                var s = titleSize.value
+                                val floor = titleSize.value * 0.75f
+                                while (s > floor) {
+                                    s = (s - 0.5f).coerceAtLeast(floor)
+                                    if (measurer.measure(title, titleStyle.copy(fontSize = s.sp), maxLines = 1, softWrap = false).size.width <= availPx) break
+                                }
+                                size = s.sp
+                            }
+                            size to full.size.height
+                        }
+                        val lineH = with(LocalDensity.current) { fit.second.toDp() }
+                        // Keeps the line's full-size height (text on the bottom) so a shrunk title never moves the strip.
+                        Box(Modifier.heightIn(min = lineH), contentAlignment = Alignment.BottomStart) {
+                            Text(
+                                title,
+                                color = skin.text,
+                                fontFamily = skin.display,
+                                fontSize = fit.first,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(16.dp))
                     Text(
                         artist,
@@ -279,7 +307,9 @@ fun NowPlayingStrip(
 private fun ElapsedText(motion: DeckMotion, durationMs: Long, scrub: Float?) {
     val skin = LocalSkin.current
     // v2.2.0 final2: positionMs changes every frame; derive the text so this recomposes once a second, not every frame.
-    val live by remember(motion, durationMs) { derivedStateOf { "${formatTime(motion.positionMs)}  ·  −${formatTime(durationMs - motion.positionMs)}" } }
+    // 2.14.0: derive the whole second first, so the strings are built once a second rather than every frame.
+    val sec by remember(motion) { derivedStateOf { motion.positionMs / 1000L } }
+    val live = remember(sec, durationMs) { "${formatTime(sec * 1000L)}  ·  −${formatTime(durationMs - sec * 1000L)}" }
     val pos = if (scrub != null) (scrub * durationMs).toLong() else 0L
     Text(
         if (scrub != null) "${formatTime(pos)}  ·  −${formatTime(durationMs - pos)}" else live,

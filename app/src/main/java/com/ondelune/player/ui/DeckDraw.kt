@@ -168,6 +168,13 @@ class RecordCache(val center: Offset, val r: Float, accent: Color, warmth: Color
         addOval(Rect(center, r * 0.345f))
     }
     val labelClip: Path = Path().apply { addOval(Rect(center, r * 0.336f)) }
+    val labelRingStroke = Stroke(max(1f, r * 0.006f))
+    val grooveStroke = Stroke(1f)
+    val gapStroke = Stroke(1.6f)
+    val rimStroke = Stroke(max(1f, r * 0.007f))
+    val rimArcStroke = Stroke(max(1f, r * 0.006f), cap = StrokeCap.Round)
+    val runoutOuterStroke = Stroke(max(1f, r * 0.003f))
+    val runoutInnerStroke = Stroke(max(1f, r * 0.002f))
     val shadow: Brush = Brush.radialGradient(
         0.80f to Color.Black.copy(alpha = 0.55f),
         1.00f to Color.Transparent,
@@ -292,7 +299,7 @@ fun DrawScope.drawRecord(
                 }
             } else {
                 drawCircle(cache.plainLabel(labelColor), r * 0.336f, c) // v2.2.0 final: cached, no per-frame Brush
-                drawCircle(cache.accentRing, r * 0.26f, c, style = Stroke(max(1f, r * 0.006f)))
+                drawCircle(cache.accentRing, r * 0.26f, c, style = cache.labelRingStroke)
                 drawCircle(cache.accentRing, r * 0.018f, c + Offset(0f, -r * 0.22f))
             }
             // The quiet dissolve (deck and cover screen): the old label fades out over the new one.
@@ -318,7 +325,7 @@ fun DrawScope.drawRecord(
                         Color.White.copy(alpha = if (gap) 0.10f else if (i % 3 == 0) 0.045f else 0.022f),
                         g[i],
                         c,
-                        style = Stroke(width = if (gap) 1.6f else 1f),
+                        style = if (gap) cache.gapStroke else cache.grooveStroke,
                     )
                 }
             }
@@ -347,11 +354,11 @@ fun DrawScope.drawRecord(
                 }
             }
         }
-        drawCircle(Color.White.copy(alpha = 0.10f), r, c, style = Stroke(max(1f, r * 0.007f)))
+        drawCircle(Color.White.copy(alpha = 0.10f), r, c, style = cache.rimStroke)
         drawArc(
             Color.White.copy(alpha = 0.22f), 200f + rimShift, 140f, false,
             Offset(c.x - r, c.y - r), Size(r * 2, r * 2),
-            style = Stroke(max(1f, r * 0.006f), cap = StrokeCap.Round),
+            style = cache.rimArcStroke,
         )
         drawCircle(cache.labelShade, r * 0.336f, c)
         // v0.9 B: a much-played label is a little glossier, from the hands.
@@ -636,8 +643,8 @@ private fun DrawScope.drawRunoutEtch(cache: RecordCache, sq: Float, rotation: Fl
     val r = cache.r
     if (r < 48f) return
     drawPath(cache.runout, cache.runoutGloss, colorFilter = tint)
-    drawCircle(Color.Black.copy(alpha = 0.5f), r * RUNOUT_OUTER, c, style = Stroke(max(1f, r * 0.003f)))
-    drawCircle(Color.White.copy(alpha = 0.07f), r * (RUNOUT_OUTER - 0.005f), c, style = Stroke(max(1f, r * 0.002f)))
+    drawCircle(Color.Black.copy(alpha = 0.5f), r * RUNOUT_OUTER, c, style = cache.runoutOuterStroke)
+    drawCircle(Color.White.copy(alpha = 0.07f), r * (RUNOUT_OUTER - 0.005f), c, style = cache.runoutInnerStroke)
     // One screen pixel up, expressed in the rotated, squashed record plane.
     val a = Math.toRadians(-rotation.toDouble())
     val oy = -1.1f / sq.coerceAtLeast(0.05f)

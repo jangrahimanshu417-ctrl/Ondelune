@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -266,6 +267,8 @@ private fun SliderFader(value: Float, enabled: Boolean, onLive: (Float?) -> Unit
 @Composable
 fun ParametricEqScreen(state: AppState) {
     val ui = state.ui
+    // The last Settings "AutoEQ › Import" request already answered, so a recomposition never opens the picker again.
+    var consumedImport by remember { mutableStateOf(ui.eqImportRequest) }
     AnimatedVisibility(ui.eqScreen == EqScreen.PARAMETRIC, enter = fadeIn(tween(260)), exit = fadeOut(tween(260))) {
         val skin = LocalSkin.current
         val context = LocalContext.current
@@ -292,6 +295,13 @@ fun ParametricEqScreen(state: AppState) {
                         state.toast("Loaded ${parsed.profileName}")
                     }
                 }
+            }
+        }
+        val importRequest = ui.eqImportRequest
+        LaunchedEffect(importRequest) {
+            if (importRequest != consumedImport) {
+                consumedImport = importRequest
+                importer.launch(arrayOf("text/plain", "*/*"))
             }
         }
         EqFrame("Parametric EQ", eq.profileName?.let { "Profile: $it" } ?: "Up to ten bands with a pre-amp", { ui.eqScreen = null }) {
@@ -390,8 +400,12 @@ private fun BandRow(i: Int, b: EqBand, onChange: (EqBand) -> Unit, onRemove: () 
 fun ResponseCurve(eq: EqSettings) {
     val skin = LocalSkin.current
     val fs = 48000
-    val filters = remember(eq) { EqMath.filters(eq.copy(graphicOn = eq.graphicOn, paramOn = true), fs) }
-    val pre = eq.preamp
+    // What is heard: the DSP skips the bands and the pre-amp while the parametric power is off.
+    val filters = remember(eq) { EqMath.filters(eq, fs) }
+    val pre = EqMath.preampDb(eq)
+    // A faint preview of the parametric correction while its power is off.
+    val preview = remember(eq) { if (eq.paramOn) null else EqMath.filters(eq.copy(paramOn = true), fs) }
+    val previewPre = if (eq.paramOn) 0f else eq.preamp
     Canvas(
         Modifier
             .fillMaxWidth()
@@ -412,8 +426,18 @@ fun ResponseCurve(eq: EqSettings) {
             val x = (log10(f / 20.0) / 3.0).toFloat() * w
             drawLine(Color.White.copy(alpha = 0.06f), Offset(x, 0f), Offset(x, h), 1f)
         }
-        val path = Path()
         val steps = 160
+        if (preview != null) {
+            val ghost = Path()
+            for (k in 0..steps) {
+                val f = 20.0 * 10.0.pow(3.0 * k / steps)
+                val x = w * k / steps
+                val y = yOf(EqMath.responseDb(preview, previewPre, f, fs))
+                if (k == 0) ghost.moveTo(x, y) else ghost.lineTo(x, y)
+            }
+            drawPath(ghost, skin.accentBright.copy(alpha = 0.25f), style = Stroke(1.5f, cap = StrokeCap.Round))
+        }
+        val path = Path()
         for (k in 0..steps) {
             val f = 20.0 * 10.0.pow(3.0 * k / steps)
             val db = EqMath.responseDb(filters, pre, f, fs)

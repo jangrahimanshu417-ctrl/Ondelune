@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 68 // v2.13.0 (Android Auto: Noir Listening Bar look, resume on car start, real shuffle, heart button)
-        versionName = "2.13.0" // v2.13.0
+        versionCode = 69 // v2.14.0 (full audit: car connection, play-next with shuffle, title fit, room updates, many fixes)
+        versionName = "2.14.0" // v2.14.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -82,6 +82,8 @@ dependencies {
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
     implementation("androidx.media3:media3-session:1.5.0")
     implementation("androidx.media3:media3-common:1.5.0")
+    // v2.14.0: CarConnection (is Android Auto projecting?) for resume on car start; no templates/car UI are used.
+    implementation("androidx.car.app:app:1.4.0")
     implementation("com.google.guava:guava:33.3.1-android")
 
     implementation("androidx.work:work-runtime-ktx:2.10.0")

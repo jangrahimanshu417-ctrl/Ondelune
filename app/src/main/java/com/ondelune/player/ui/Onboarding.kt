@@ -153,8 +153,8 @@ private fun OnboardingContent(state: AppState, granted: Boolean, onAskPermission
             Saf.relativePathOf(uri)?.let { Prefs.chosenFolders = Prefs.chosenFolders + it }
             Prefs.sourceMode = "folders"
             state.libraryVersion++
-        }
-        afterSource()
+            afterSource()
+        } // A cancelled picker leaves the folders step on screen.
     }
     Box(
         Modifier

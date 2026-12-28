@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -144,6 +145,19 @@ private fun DrawScope.drawCassette(name: String, reelAngle: Float, fill: Float, 
     for (k in 0 until 4) drawCircle(Color(0xFF0B0A09), h * 0.03f, Offset(w * (0.3f + 0.13f * k), h * 0.83f))
 }
 
+/**
+ * 2.14.0: removes a replaced or abandoned cover photo. Only a file inside filesDir/covers that no playlist still uses
+ * is deleted, and never [keep].
+ */
+internal fun deleteCoverFile(context: android.content.Context, path: String?, keep: String? = null) {
+    if (path == null || path == keep) return
+    runCatching {
+        val dir = File(context.filesDir, "covers").canonicalFile
+        val f = File(path).canonicalFile
+        if (f.parentFile == dir && Store.playlists().none { it.coverPath == path }) f.delete()
+    }
+}
+
 /** The mixtape builder: name it, fill it, reorder it, choose a cover. */
 @Composable
 fun MixtapeBuilder(state: AppState) {
@@ -163,6 +177,11 @@ fun MixtapeBuilder(state: AppState) {
         var name by remember(editing) { mutableStateOf(existing?.name ?: "") }
         val ids = remember(editing) { mutableStateListOf<Long>().apply { existing?.trackIds?.let { addAll(it) } } }
         var coverPath by remember(editing) { mutableStateOf(existing?.coverPath) }
+        // Photos picked in this session; those not saved to a playlist are deleted when the builder goes away.
+        val picked = remember(editing) { ArrayList<String>() }
+        DisposableEffect(picked) {
+            onDispose { picked.forEach { deleteCoverFile(context, it) } }
+        }
         var query by remember { mutableStateOf("") }
         var results by remember { mutableStateOf<List<Track>>(emptyList()) }
         val reel = remember { Animatable(0f) }
@@ -189,7 +208,12 @@ fun MixtapeBuilder(state: AppState) {
                             f.absolutePath
                         }.getOrNull()
                     }
-                    if (path != null) coverPath = path
+                    if (path != null) {
+                        val old = coverPath
+                        picked += path
+                        coverPath = path
+                        if (old != null && old in picked) deleteCoverFile(context, old)
+                    }
                 }
             }
         }
@@ -227,7 +251,10 @@ fun MixtapeBuilder(state: AppState) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         SmallCaps("Cover", skin.textDim)
-                        Chip("Collage", coverPath == null) { coverPath = null }
+                        Chip("Collage", coverPath == null) {
+                            coverPath?.takeIf { it in picked }?.let { deleteCoverFile(context, it) }
+                            coverPath = null
+                        }
                         Chip("Photo…", coverPath != null) {
                             picker.launch(PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
                         }
@@ -309,6 +336,7 @@ fun MixtapeBuilder(state: AppState) {
                             val finalName = name.trim().ifBlank { "Untitled mixtape" }
                             if (existing != null) {
                                 Store.savePlaylist(existing.copy(name = finalName, trackIds = ids.toList(), coverPath = coverPath))
+                                deleteCoverFile(context, existing.coverPath, keep = coverPath)
                             } else {
                                 Store.createPlaylist(finalName, ids.toList(), coverPath)
                             }

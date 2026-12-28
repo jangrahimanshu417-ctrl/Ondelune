@@ -153,8 +153,7 @@ internal fun playlistMenu(state: AppState, p: Playlist) {
         } else if (i == 3) {
             ui.mixtape = p.id
         } else if (i == 4) {
-            ui.wallDirect = false
-            ui.wallOpen = true
+            ui.openList(CrateDest.PlaylistAt(p.id))
         }
     }
     ui.choice = ChoiceRequest(p.name, labels, -1) { i -> pick(i) }

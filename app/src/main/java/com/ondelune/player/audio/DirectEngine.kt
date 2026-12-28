@@ -160,7 +160,7 @@ object DirectEngine {
     private var errorCount = 0
     private var lastErrorAt = 0L
     private val stats = LongArray(13)
-    private var pauseStopToken = 0
+    @Volatile private var pauseStopToken = 0
 
     // ---- Volume
     private var volUnit = 0
@@ -297,6 +297,7 @@ object DirectEngine {
     /** [Use Android]: release the DAC back to Android's own driver. */
     fun chooseAndroid() {
         card.value = null
+        clearGate()
         suspendedDevice = null
         restoreVolRaw = -1
         control.post { close(reattach = true, reason = null) }
@@ -717,14 +718,25 @@ object DirectEngine {
     /** Plays the soft chime: 1.2 s of 880 Hz at -20 dBFS, in the negotiated format, at 30% DAC volume (about -62 dB overall). May be replayed. */
     fun playChime() {
         val f = gateFormat ?: return
+        if (!isOpen) {
+            safeStart.value = null
+            gated = false
+            gateFormat = null
+            return
+        }
         chimeAbort = false
         faulted = false
         safeStart.value = safeStart.value?.copy(phase = SafePhase.PLAYING)
         control.post {
             if (volChannels.isNotEmpty()) applyVolumeRaw(rawFor(SAFE_VOLUME))
+            if (!isOpen) {
+                main.post { safeStart.value = null; gated = false; gateFormat = null }
+                return@post
+            }
             val err = prepare(f)
             if (err != null) {
-                main.post { failSafeStart(f, err) }
+                if (!isOpen) main.post { safeStart.value = null; gated = false; gateFormat = null }
+                else main.post { failSafeStart(f, err) }
                 return@post
             }
             flush()
@@ -856,6 +868,9 @@ object DirectEngine {
     /** True when a suspended Direct session can take over again for a track at [rate]. */
     fun canResumeFor(rate: Int?): Boolean = suspendedDevice != null && rate != null && rate in supportedRates
 
+    /** As [canResumeFor], and only for mono or stereo tracks (Direct declines anything wider). */
+    fun canResumeFor(rate: Int?, channels: Int?): Boolean = canResumeFor(rate) && channels != null && channels in 1..2
+
     fun resumeDirect() {
         val d = suspendedDevice ?: return
         suspendedDevice = null
@@ -872,12 +887,21 @@ object DirectEngine {
 
     /** Called on the control thread. [reattach] hands the interfaces back to Android's driver. */
     fun close(reattach: Boolean, reason: String?) {
+        clearGate()
         synchronized(lock) { closeLocked(reattach) }
         main.post {
             if (reason != null) addError(reason)
             _ui.value = _ui.value.copy(open = false, streaming = false, hasVolume = false, error = reason ?: _ui.value.error)
             AudioBus.path.value = OutputPath.ANDROID
         }
+    }
+
+    /** The DAC is being released: drop any pending chime check so it cannot fail a format later or gate a new session. */
+    private fun clearGate() {
+        gated = false
+        gateFormat = null
+        chimeAbort = true
+        main.post { safeStart.value = null }
     }
 
     private fun closeLocked(reattach: Boolean) {

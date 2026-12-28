@@ -163,7 +163,9 @@ class SearchIndex(private val library: Library) {
             for ((id, lines) in lyrics) {
                 val t = library.byId[id] ?: continue
                 if (!passes(t)) continue
-                val hit = lines.firstOrNull { it.second.contains(phrase) } ?: continue
+                val hit = lines.firstOrNull { l ->
+                    l.second.contains(phrase) || l.second.split(SPLIT).filter { it.isNotEmpty() }.joinToString(" ").contains(phrase)
+                } ?: continue
                 lyricHits += LyricHit(t, hit.first)
                 if (lyricHits.size >= 30) break
             }

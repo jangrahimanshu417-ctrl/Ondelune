@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,8 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,18 +60,16 @@ internal fun SetupBackupStep(
     var note by remember { mutableStateOf<String?>(null) }
     var askPassword by remember { mutableStateOf(false) }
     var pw by remember { mutableStateOf("") }
-    var round by remember { mutableIntStateOf(0) }
-    // Looks again every second and a half while this step shows, so allowing access in Android's page is noticed
-    // the moment the listener comes back.
-    LaunchedEffect(Unit) {
-        while (true) {
-            direct = BackupFiles.hasDirect()
-            val found = withContext(Dispatchers.IO) { runCatching { BackupList.latest(BackupList.all(context)) }.getOrNull() }
-            if (found != null || !looked) latest = found
-            looked = true
-            delay(1500)
-            round++
-        }
+    // The access is re-read whenever Ondelune comes back (allowing it in Android's page is noticed on return);
+    // the backups are looked for again only when that access changes.
+    LifecycleResumeEffect(Unit) {
+        direct = BackupFiles.hasDirect()
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(direct) {
+        val found = withContext(Dispatchers.IO) { runCatching { BackupList.latest(BackupList.all(context)) }.getOrNull() }
+        if (found != null || !looked) latest = found
+        looked = true
     }
     val opener = rememberLauncherForActivityResult(PersonalOpenDocument()) { uri ->
         if (uri != null) {

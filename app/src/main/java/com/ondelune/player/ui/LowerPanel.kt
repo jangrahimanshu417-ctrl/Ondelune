@@ -4,12 +4,17 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -676,12 +681,15 @@ fun LowerPanel(
                 Modifier
                     .offset { IntOffset(0, geo.titleTop.roundToInt()) }
                     .fillMaxWidth()
+                    // 2.14.0: a side cutout / rounded corner never eats the title's first letters on the rotated inner screen.
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(start = 18.dp, end = if (geo.inlineTransport) 18.dp + tDp * 3.7f else 18.dp),
                 titleSize = 22.sp,
                 artistSize = 17.sp,
                 showHairline = false,
                 backing = false,
                 scrubbable = false,
+                contentPadding = 6.dp,
             ) { ui.outputOpen = true }
         }
         // v0.7 (B): Room follows the clock, a very light version on the panel.
@@ -732,7 +740,7 @@ fun LowerPanel(
                 .padding(end = if (geo.inlineTransport) 14.dp else 0.dp),
             contentAlignment = if (geo.inlineTransport) Alignment.CenterEnd else Alignment.Center,
         ) {
-            TransportRow(spec.buttons, state.now.isPlaying, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = tDp, night = { state.motion.night })
+            TransportRow(spec.buttons, state.now.showPause, big = true, onPrev = { state.previous() }, onPlayPause = { state.togglePlay() }, onNext = { state.next() }, mainSize = tDp, night = { state.motion.night })
         }
     }
 }

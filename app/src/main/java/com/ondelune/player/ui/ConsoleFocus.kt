@@ -43,7 +43,21 @@ internal class RowHandle(val label: String) {
     var press: (() -> Unit)? = null
     var pressOwner: Any? = null
     var choice: RowChoice? = null
+    val buttons = mutableListOf<RowButton>()
+
+    /** 2.14.0 I2: a row with two or more enabled labelled buttons offers them as a choice the dial can grab. */
+    fun buttonChoice(): RowChoice? {
+        val b = buttons.filter { it.enabled }
+        if (b.size < 2) return null
+        return RowChoice(b.map { it.label }, 0) { i -> b.getOrNull(i)?.onClick?.invoke() }
+    }
+
+    /** Whether a press of the dial on this row would do anything. */
+    fun actionable(): Boolean = toggle != null || choice != null || buttonChoice() != null || press != null
 }
+
+/** One labelled button of a row. */
+internal class RowButton(val token: Any, var label: String, var enabled: Boolean, var onClick: () -> Unit)
 
 /** The rows of one console page, the dial's place among them, and a grabbed choice. */
 internal class ConsoleRows(val glow: Color) {
@@ -141,6 +155,27 @@ internal fun RegisterPress(enabled: Boolean, onClick: () -> Unit) {
                 h.press = null
             }
         }
+    }
+}
+
+/** A labelled button: as above, and also listed with its row's other buttons so each one is reachable. */
+@Composable
+internal fun RegisterPress(label: String, enabled: Boolean, onClick: () -> Unit) {
+    RegisterPress(enabled, onClick)
+    val h = LocalRowHandle.current ?: return
+    val token = remember { Any() }
+    SideEffect {
+        val b = h.buttons.firstOrNull { it.token === token }
+        if (b == null) {
+            h.buttons.add(RowButton(token, label, enabled, onClick))
+        } else {
+            b.label = label
+            b.enabled = enabled
+            b.onClick = onClick
+        }
+    }
+    DisposableEffect(h, token) {
+        onDispose { h.buttons.removeAll { it.token === token } }
     }
 }
 

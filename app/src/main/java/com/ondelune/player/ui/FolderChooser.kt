@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -106,7 +107,7 @@ internal fun FolderStep(state: AppState, onSystemPicker: () -> Unit, onBack: () 
         Text(
             "Folder not listed? Use the system picker",
             color = skin.accent, fontFamily = skin.body, fontSize = 13.sp,
-            modifier = Modifier.padding(top = 14.dp).tap { onSystemPicker() }.padding(6.dp),
+            modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp).tap { onSystemPicker() }.padding(horizontal = 10.dp, vertical = 12.dp),
         )
     }
 }

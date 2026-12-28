@@ -129,6 +129,10 @@ fun OutputHeadline() {
 fun PathChoice(state: AppState) {
     val status by AudioBus.status.collectAsState()
     val samsung by AudioBus.samsungEffects.collectAsState()
+    val pathIdx = if (status.path == OutputPath.DIRECT) 0 else if (samsung) 2 else 1
+    RegisterChoice(listOf("Pure Direct", "Android", "Android + Samsung sound"), pathIdx) { i ->
+        SoundPath.choose(state, listOf(SoundPath.DIRECT, SoundPath.ANDROID, SoundPath.SAMSUNG)[i], null)
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Chip("Pure Direct", status.path == OutputPath.DIRECT) { SoundPath.choose(state, SoundPath.DIRECT, null) }
         Chip("Android", status.path == OutputPath.ANDROID && !samsung) { SoundPath.choose(state, SoundPath.ANDROID, null) }
@@ -169,17 +173,22 @@ fun PathNote(state: AppState) {
 fun EngineChoice() {
     val engine by AudioBus.engine.collectAsState()
     val fallback by AudioBus.studioFallback.collectAsState()
+    val useStudio = {
+        Prefs.androidEngine = "studio"
+        AudioBus.engine.value = AndroidEngine.STUDIO
+        // After an automatic fallback, choosing Studio again tries it once more.
+        AudioBus.studioFallback.value = null
+    }
+    val useClassic = {
+        Prefs.androidEngine = "classic"
+        AudioBus.engine.value = AndroidEngine.CLASSIC
+    }
+    RegisterChoice(listOf("Studio · HQ", "Classic 16-bit"), if (engine == AndroidEngine.STUDIO && fallback == null) 0 else 1) { i ->
+        if (i == 0) useStudio() else useClassic()
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Chip("Studio · HQ", engine == AndroidEngine.STUDIO && fallback == null) {
-            Prefs.androidEngine = "studio"
-            AudioBus.engine.value = AndroidEngine.STUDIO
-            // After an automatic fallback, choosing Studio again tries it once more.
-            AudioBus.studioFallback.value = null
-        }
-        Chip("Classic 16-bit (compatibility)", engine == AndroidEngine.CLASSIC || fallback != null) {
-            Prefs.androidEngine = "classic"
-            AudioBus.engine.value = AndroidEngine.CLASSIC
-        }
+        Chip("Studio · HQ", engine == AndroidEngine.STUDIO && fallback == null) { useStudio() }
+        Chip("Classic 16-bit (compatibility)", engine == AndroidEngine.CLASSIC || fallback != null) { useClassic() }
     }
 }
 
@@ -204,6 +213,8 @@ fun EngineNote() {
 fun CeilingChoice() {
     val prefsVersion by Prefs.version.collectAsState()
     val ceil = remember(prefsVersion) { DirectEngine.ceiling }
+    val cs = listOf(0.5f, 0.6f, 0.75f, 0.9f, 1f)
+    RegisterChoice(cs.map { "${(it * 100).toInt()}%" }, cs.indexOfFirst { kotlin.math.abs(ceil - it) < 0.01f }.coerceAtLeast(0)) { DirectEngine.setCeiling(cs[it]) }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (c in listOf(0.5f, 0.6f, 0.75f, 0.9f, 1f)) {
             Chip("${(c * 100).toInt()}%", kotlin.math.abs(ceil - c) < 0.01f) { DirectEngine.setCeiling(c) }

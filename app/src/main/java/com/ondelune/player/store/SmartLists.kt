@@ -202,7 +202,12 @@ object SmartEngine {
                     )
                     when (r.op) {
                         RuleOp.CONTAINS -> v.isEmpty() || field.contains(v)
-                        RuleOp.IS -> field == v || field.split(' ').contains(v)
+                        RuleOp.IS -> if (r.field == RuleField.ARTIST) {
+                            val a = normalize(t.artist).trim()
+                            a == v || normalize(t.albumArtist ?: "").trim() == v || a.split(' ').contains(v)
+                        } else {
+                            field.trim() == v || field.split(' ').contains(v)
+                        }
                         RuleOp.STARTS_WITH -> field.startsWith(v)
                         RuleOp.NOT_CONTAINS -> v.isEmpty() || !field.contains(v)
                         else -> true
