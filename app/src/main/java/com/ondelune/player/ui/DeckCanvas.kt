@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import com.ondelune.player.skin.AmbientFx
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -191,7 +192,7 @@ fun RoomDeck(
                 }
                 val tint = if (spec.recordTint != Color.Black) ColorFilter.lighting(Color.White, spec.recordTint) else null
                 val bounds = Rect(Offset.Zero, size)
-                val ySquash = (geo.recRy / geo.recRx).coerceIn(0.1f, 1f)
+                val ySquash = (geo.recRy / geo.recRx.coerceAtLeast(1f)).coerceIn(0.1f, 1f) // 2.15.0: no NaN on a 0-size geo
                 val lampAngle = if (lamp != null) {
                     Math.toDegrees(atan2(((lamp.y - geo.center.y) / geo.recRy).toDouble(), ((lamp.x - geo.center.x) / geo.recRx).toDouble())).toFloat() - 4f
                 } else {
@@ -217,6 +218,9 @@ fun RoomDeck(
                 // v2.0.1: the room's water ripples in the picture itself (Room movement setting, reduce-motion).
                 val waterFx = geo.spec.ambient
                 val hasWater = waterFx.any { it.type == "water" || it.type == "breeze" } // 2.6.0 G2: breeze too
+                // 2.15.0: the code-drawn record box and room are built once per size/palette, not every frame.
+                val boxCache by lazy(LazyThreadSafetyMode.NONE) { RecordBoxCache(geo.recordBox, spec.palette) }
+                val roomCache by lazy(LazyThreadSafetyMode.NONE) { ProceduralRoomCache(geo, spec.palette, metal, size.height) }
                 onDrawBehind {
                     val waterOn = hasWater && ambientOn(motion.reduceMotion)
                     val night = nightPlate?.takeIf { it.isAlive() }
@@ -237,12 +241,10 @@ fun RoomDeck(
                             drawPlate(plate, geo.fit)
                             if (waterOn) paints.water.draw(this, plate, geo.fit, 1f, waterFx, motion.time)
                             if (dusk != null && duskA > 0.002f && d < 0.998f) {
-                                drawPlate(dusk, geo.fit, duskA)
-                                if (waterOn) paints.water.draw(this, dusk, geo.fit, duskA, waterFx, motion.time)
+                                overlayPlate(dusk, duskA, waterOn, paints.water, geo.fit, waterFx, motion.time)
                             }
                             if (night != null && d > 0.002f) {
-                                drawPlate(night, geo.fit, d)
-                                if (waterOn) paints.water.draw(this, night, geo.fit, d, waterFx, motion.time)
+                                overlayPlate(night, d, waterOn, paints.water, geo.fit, waterFx, motion.time)
                             }
                         }
                     } else {
@@ -251,16 +253,14 @@ fun RoomDeck(
                                 drawPlate(plate, geo.fit)
                                 if (waterOn) paints.water.draw(this, plate, geo.fit, 1f, waterFx, motion.time)
                                 if (dusk != null && duskA > 0.002f && d < 0.998f) {
-                                    drawPlate(dusk, geo.fit, duskA)
-                                    if (waterOn) paints.water.draw(this, dusk, geo.fit, duskA, waterFx, motion.time)
+                                    overlayPlate(dusk, duskA, waterOn, paints.water, geo.fit, waterFx, motion.time)
                                 }
                                 if (night != null && d > 0.002f) {
-                                    drawPlate(night, geo.fit, d)
-                                    if (waterOn) paints.water.draw(this, night, geo.fit, d, waterFx, motion.time)
+                                    overlayPlate(night, d, waterOn, paints.water, geo.fit, waterFx, motion.time)
                                 }
                             }
                             procedural != null -> procedural.invoke(this)
-                            else -> drawProceduralRoom(geo, spec.palette, metal)
+                            else -> drawProceduralRoom(geo, spec.palette, metal, roomCache)
                         }
                     }
                     val lampI = motion.lampOn * motion.sleepDim * (0.62f + 0.2f * motion.breath())
@@ -273,7 +273,7 @@ fun RoomDeck(
                     val ly = if (tilted && plate != null) ty * plateShift + (geo.center.y - mid.y) * (plateScale - 1f) else 0f
                     val tinted = night != null && plate != null && d > 0.002f
                     if (tinted) drawIntoCanvas { it.saveLayer(bounds, paints.night) }
-                    if ((plate == null && procedural == null) || (plate != null && !geo.hasRecordBox)) drawProceduralRecordBox(geo.recordBox, spec.palette)
+                    if ((plate == null && procedural == null) || (plate != null && !geo.hasRecordBox)) drawProceduralRecordBox(geo.recordBox, spec.palette, boxCache)
                     // The egg's camera looks down onto the record: its perspective relaxes as the camera moves in.
                     val sq = ySquash + (1f - ySquash) * zoom
                     if (spec.strobeDots) drawStrobe(geo.center, geo.platRx * 0.985f, sq, motion.rotation, motion.velocity)
@@ -387,3 +387,31 @@ fun EggEtchLayer(motion: DeckMotion, center: Offset, recRx: Float, recRy: Float,
             },
     )
 }
+
+/**
+ * 2.15.0: a dusk or night picture laid over the day one, with its water. When it is only partly shown (the lamp's
+ * evening in daylight, a fade), the picture and its rippling water are mixed in together as one layer. Before, the
+ * water was laid on top of the already-mixed picture at the same strength, so the water areas came out darker than
+ * the sea around them (the dark box over Riviera's sea at dusk).
+ */
+private fun DrawScope.overlayPlate(
+    img: ImageBitmap,
+    alpha: Float,
+    waterOn: Boolean,
+    water: WaterCache,
+    fit: PlateFit,
+    fx: List<AmbientFx>,
+    time: Float,
+) {
+    if (!waterOn || alpha >= 0.998f) {
+        drawPlate(img, fit, alpha)
+        if (waterOn) water.draw(this, img, fit, alpha, fx, time)
+        return
+    }
+    val bounds = Rect(-size.width, -size.height, size.width * 2f, size.height * 2f)
+    drawIntoCanvas { it.saveLayer(bounds, Paint().apply { this.alpha = alpha }) }
+    drawPlate(img, fit)
+    water.draw(this, img, fit, 1f, fx, time)
+    drawIntoCanvas { it.restore() }
+}
+

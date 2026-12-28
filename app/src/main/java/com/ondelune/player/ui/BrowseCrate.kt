@@ -44,6 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,9 +86,11 @@ import com.ondelune.player.skin.BrowseSpec
 import com.ondelune.player.skin.CrateGeo
 import com.ondelune.player.store.Playlist
 import com.ondelune.player.store.Store
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.sin
@@ -270,7 +273,18 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
         // A list section without its card holds every record; its strip label stays lit on Albums.
         val shownTab = if (isListTab(tab) && !ui.browsePage && !filling) CrateTab.ALBUMS else tab
         val hi = ui.browseHiRes
-        val items: List<CrateItem> = remember(lib, top, shownTab, hi, storeVersion, filling) {
+        // 2.15.0: recentAlbums() sorts every play stat; it ran on the main thread on each play. The first value is computed
+        // once when the section opens (no empty flash), refreshes run off-thread and keep the last list meanwhile.
+        val recent: List<Album>? = if (lib != null && shownTab == CrateTab.RECENT) {
+            key(lib) {
+                produceState(remember { recentAlbums(lib) }, storeVersion) {
+                    value = withContext(Dispatchers.Default) { recentAlbums(lib) }
+                }.value
+            }
+        } else {
+            null
+        }
+        val items: List<CrateItem> = remember(lib, top, shownTab, hi, storeVersion, filling, recent) {
             val l = lib
             when {
                 l == null -> emptyList()
@@ -278,7 +292,7 @@ internal fun RecordCrate(state: AppState, look: SettingsLook) {
                 top is CrateDest.GenreAt -> l.genres.firstOrNull { it.name == top.name }?.albums.orEmpty().map { CrateItem.Record(it) }
                 filling && fillNode != null -> folderAlbums(l, fillNode).map { CrateItem.Record(it) }
                 shownTab == CrateTab.PLAYLISTS -> Store.playlists().sortedByDescending { it.createdAt }.map { CrateItem.Mix(it) }
-                shownTab == CrateTab.RECENT -> recentAlbums(l).map { CrateItem.Record(it) }
+                shownTab == CrateTab.RECENT -> (recent ?: recentAlbums(l)).map { CrateItem.Record(it) }
                 else -> (if (hi) l.albums.filter { a -> a.tracks.any { it.isHiRes() } } else l.albums).map { CrateItem.Record(it) }
             }
         }

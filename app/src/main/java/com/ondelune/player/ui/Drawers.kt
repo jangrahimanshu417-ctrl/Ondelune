@@ -90,6 +90,7 @@ fun QueueDrawer(state: AppState) {
             val order = state.now.playOrder.let { o -> if (o.size == ids.size) o else ids.indices.toList() }
             val idsNow by rememberUpdatedState(ids)
             val shuffleNow by rememberUpdatedState(state.now.shuffle)
+            val rowPxNow by rememberUpdatedState(rowPx) // 2.15.0: a density change (fold/unfold) left the long-lived drag handler with the old row height
             val listState = rememberLazyListState(initialFirstVisibleItemIndex = order.indexOf(state.now.index).coerceAtLeast(0))
             Column(
                 Modifier
@@ -171,7 +172,7 @@ fun QueueDrawer(state: AppState) {
                                         },
                                         onDragEnd = {
                                             if (dragIndex != i) return@detectDragGesturesAfterLongPress
-                                            val to = (i + (dragOffset / rowPx).roundToInt()).coerceIn(0, max(0, idsNow.size - 1))
+                                            val to = (i + (dragOffset / rowPxNow).roundToInt()).coerceIn(0, max(0, idsNow.size - 1))
                                             if (to != i) state.controller?.moveMediaItem(i, to)
                                             dragIndex = -1
                                             dragOffset = 0f

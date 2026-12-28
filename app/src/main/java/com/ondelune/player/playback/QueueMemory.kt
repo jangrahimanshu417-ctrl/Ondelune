@@ -16,6 +16,7 @@ import java.io.File
  */
 object QueueMemory {
     private const val FILE = "queue_memory.json"
+    private const val STATE = "queue_state.json" // 2.15.0: song, position and modes, written on every save
     const val MAX_ITEMS = 50_000 // v2.14.0: whole-library "Shuffle all" queues are kept too
 
     /** A saved queue: track ids in queue order, the current one, where in it, and how it plays. */
@@ -39,6 +40,7 @@ object QueueMemory {
     )
 
     private val lock = Any()
+    private var lastHash: Int? = null // 2.15.0: the song list last written in this process
 
     /** The shuffle play order of the player's queue (every index once), or null when it cannot be read. */
     fun shuffleOrderOf(p: Player): IntArray? {
@@ -78,35 +80,58 @@ object QueueMemory {
 
     /** Writes a captured queue (call off the main thread). */
     fun write(context: Context, s: Saved) {
-        val o = JSONObject()
-        o.put("v", 1)
-        o.put("ids", JSONArray().apply { s.ids.forEach { put(it) } })
-        o.put("index", s.index)
-        o.put("pos", s.positionMs)
-        o.put("shuffle", s.shuffle)
-        o.put("repeat", s.repeat)
-        val order = s.order
-        if (order != null) o.put("order", JSONArray().apply { order.forEach { put(it) } })
+        // 2.15.0: the song list (up to 50,000 ids) is rewritten only when the queue or its shuffle order changed;
+        // the 15-second tick only rewrites the small state file (song, position, modes).
+        val h = 31 * s.ids.hashCode() + (s.order?.contentHashCode() ?: 0)
         synchronized(lock) {
             runCatching {
                 val f = File(context.filesDir, FILE)
-                val tmp = File(context.filesDir, "$FILE.tmp")
-                // v2.14.0: flushed to the disk before the swap, so a power cut cannot leave an empty file.
-                java.io.FileOutputStream(tmp).use { out ->
-                    out.write(o.toString().toByteArray())
-                    out.fd.sync()
+                if (h != lastHash || !f.exists()) {
+                    val o = JSONObject()
+                    o.put("v", 1)
+                    o.put("h", h)
+                    o.put("ids", JSONArray().apply { s.ids.forEach { put(it) } })
+                    o.put("index", s.index)
+                    o.put("pos", s.positionMs)
+                    o.put("shuffle", s.shuffle)
+                    o.put("repeat", s.repeat)
+                    val order = s.order
+                    if (order != null) o.put("order", JSONArray().apply { order.forEach { put(it) } })
+                    safeWrite(context, FILE, o.toString())
+                    lastHash = h
                 }
-                if (!tmp.renameTo(f)) {
-                    f.delete()
-                    tmp.renameTo(f)
-                }
+                val st = JSONObject()
+                st.put("h", h)
+                st.put("index", s.index)
+                st.put("pos", s.positionMs)
+                st.put("shuffle", s.shuffle)
+                st.put("repeat", s.repeat)
+                safeWrite(context, STATE, st.toString())
             }
+        }
+    }
+
+    /** Writes a file so a power cut leaves either the old or the new one (flushed to the disk before the swap). */
+    private fun safeWrite(context: Context, name: String, text: String) {
+        val f = File(context.filesDir, name)
+        val tmp = File(context.filesDir, "$name.tmp")
+        java.io.FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray())
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
         }
     }
 
     /** v2.14.0: forgets the saved queue (a queue that cannot be kept must not resume an older one). */
     fun clear(context: Context) {
-        synchronized(lock) { runCatching { File(context.filesDir, FILE).delete() } }
+        synchronized(lock) {
+            runCatching { File(context.filesDir, FILE).delete() }
+            runCatching { File(context.filesDir, STATE).delete() }
+            lastHash = null
+        }
     }
 
     /** Reads the saved queue (off the main thread); null when there is none. */
@@ -120,7 +145,13 @@ object QueueMemory {
             for (i in 0 until a.length()) ids += a.getLong(i)
             val ord = o.optJSONArray("order")
             val order = if (ord != null && ord.length() == ids.size) IntArray(ord.length()) { ord.getInt(it) } else null
-            Saved(ids, o.optInt("index", 0), o.optLong("pos", 0L), o.optBoolean("shuffle", false), o.optInt("repeat", Player.REPEAT_MODE_OFF), order)
+            // 2.15.0: the newer state file wins when it belongs to this song list.
+            val st = runCatching {
+                val sf = File(context.filesDir, STATE)
+                if (sf.exists()) JSONObject(sf.readText()) else null
+            }.getOrNull()
+            val src = if (st != null && o.has("h") && st.optInt("h") == o.optInt("h")) st else o
+            Saved(ids, src.optInt("index", 0), src.optLong("pos", 0L), src.optBoolean("shuffle", false), src.optInt("repeat", Player.REPEAT_MODE_OFF), order)
         }.getOrNull()
     }
 

@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.ondelune.player.Prefs
 import java.util.Locale
 
 /** A plain-text report of the whole signal path, for the clipboard or sharing. */
@@ -48,7 +49,17 @@ object SoundReport {
             } else {
                 line("  output: 16-bit, ${khz(si.outRate)} (Android's mixer converts the rate if needed)")
             }
-            line("  EQ: " + if (si.eqOn) "on, pre-gain ${String.format(Locale.US, "%.1f", si.preGainDb)} dB (automatic headroom included)" else "off (samples untouched)")
+            val lvDb = AudioBus.levelDb.value // 2.15.0 RG: levelling also changes the samples, so "untouched" only when it is not applied
+            line("  EQ: " + if (si.eqOn) "on, pre-gain ${String.format(Locale.US, "%.1f", si.preGainDb)} dB (automatic headroom included)" else if (lvDb != null) "off" else "off (samples untouched)")
+            // 2.15.0 RG: volume levelling (ReplayGain).
+            val lvMode = runCatching { Prefs.levelling }.getOrDefault("off")
+            line(
+                "  volume levelling: " + when {
+                    lvMode == "off" -> "off"
+                    lvDb != null -> "$lvMode, ${String.format(Locale.US, "%+.1f", lvDb)} dB on this track"
+                    else -> "$lvMode, no ReplayGain tag on this track (untouched)"
+                },
+            )
             line("  route: ${si.routeName} (${si.routeKind.name.lowercase()})")
             line("  Android mixer rate (reported): ${si.mixerRate?.let { khz(it) } ?: "unknown"}")
             line("  fade lead: ${StudioControl.leadMs} ms")

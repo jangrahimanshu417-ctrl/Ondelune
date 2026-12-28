@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -44,11 +47,17 @@ fun LandscapeMinimal(
     status: OutputStatus,
     lyricLine: String?,
     deckActions: DeckActions,
+    lyrics: LyricsFeed? = null, // 2.15.0: the lyrics, as in the full sideways room (null: none here)
+    lampActions: LampActions? = null, // 2.15.0: the glow dot's lamp / sleep gestures (null: no dot)
 ) {
     val skin = LocalSkin.current
     val motion = state.motion
-    // Lyrics are not drawn here; a stale open flag would swallow the first Back.
-    LaunchedEffect(Unit) { if (state.ui.lyricsOpen) state.ui.lyricsOpen = false }
+    // 2.15.0: keep the time of day on the clock and the tilt/room-hidden flag current here too, as the other views do.
+    DayLightDriver(rememberReduceMotion())
+    TrackRoomCover(motion, state)
+    // Without lyrics here a stale open flag would swallow the first Back; with them, an open overlay simply carries over.
+    LaunchedEffect(lyrics == null) { if (lyrics == null && state.ui.lyricsOpen) state.ui.lyricsOpen = false } // 2.15.0
+    val reveal = rememberLyricsReveal(lyrics != null && state.ui.lyricsOpen) // 2.15.0
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -126,8 +135,10 @@ fun LandscapeMinimal(
                     }
                     .deckGestures(plane, acts),
             )
+            if (lyrics != null) LyricsScrim(motion) { reveal.value } // 2.15.0: the room dims under the lyrics
             LandscapeBar(
                 state, spec, status, lyricLine,
+                lyricsDim = { reveal.value }, // 2.15.0
                 modifier = Modifier
                     .offset { IntOffset(0, upper.roundToInt()) }
                     .fillMaxWidth()
@@ -139,13 +150,34 @@ fun LandscapeMinimal(
                 Modifier
                     .offset { IntOffset(0, (upper - half).roundToInt()) }
                     .fillMaxWidth()
-                    .height(SEEK_HALF * 2),
+                    .height(SEEK_HALF * 2)
+                    .graphicsLayer { alpha = (1f - 0.5f * reveal.value).coerceIn(0f, 1f) }, // 2.15.0: as in the full view
             ) {
                 SeekLine(state, Modifier.fillMaxSize(), lineFromTop = SEEK_HALF, rest = 0.42f) { up, _ ->
                     if (up) state.ui.openCrate()
                 }
             }
             val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+            // 2.15.0: the lyrics, the glow dot (lamp / sleep) and the right-edge lyrics strip, as in the full sideways room.
+            if (lyrics != null) {
+                val lyricsTop = statusTop + 118.dp
+                LyricsOverlay(
+                    state, lyrics, reveal,
+                    Modifier
+                        .offset(y = lyricsTop)
+                        .fillMaxWidth()
+                        .height(with(density) { (hPx * 0.86f).toDp() - lyricsTop }.coerceAtLeast(120.dp)),
+                )
+            }
+            if (lampActions != null) {
+                GlowDot(motion, lampActions, Modifier.align(Alignment.TopEnd).padding(top = statusTop + 14.dp, end = 14.dp + COIN_CLEARANCE))
+            }
+            // 2.15.0: the strip spans the room above the bar only (as the full view's deck box), so it never sits over the seek line or bar.
+            if (lyrics != null) {
+                Box(Modifier.fillMaxWidth().height(with(density) { upper.toDp() })) {
+                    RightEdgeLyricsZone { state.ui.lyricsOpen = true }
+                }
+            }
             SettingsCoinCorner(state, top = statusTop + 14.dp, end = 14.dp)
         }
     }

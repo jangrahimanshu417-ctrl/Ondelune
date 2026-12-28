@@ -5,6 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,16 +17,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.library.Track
@@ -186,5 +201,87 @@ internal fun NowPlayingLine(state: AppState, look: SettingsLook) {
     if (state.current == null) return
     Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         NowPlayingTag(state, look)
+    }
+}
+
+/** 2.15.0: how a [FitRecordText] line is drawn: its size, its lines, the (maybe shortened) text and the line's full-size height. */
+private class RecordFit(val size: Float, val lines: Int, val text: String, val shortened: Boolean, val minH: Int)
+
+/**
+ * 2.15.0: a record's title or artist line that is never cut. Drawn exactly as a plain Text (same family, colour, size, spacing)
+ * whenever it fits; a longer name first shrinks in 0.5 sp steps down to [minScale], then (when [maxLines] allows) takes a second
+ * line, and only then ends in an ellipsis. The ellipsis is placed by hand and drawn with TextOverflow.Visible, because Compose clips
+ * an overflowing Text to its box, which cut the tops and tails of the display and hand fonts. With [wrapFirst] the text wraps at
+ * full size before it shrinks (the Nightstand's two-line title). The line keeps its full-size height, so nothing below it moves.
+ */
+@Composable
+internal fun FitRecordText(
+    text: String,
+    color: Color,
+    fontFamily: FontFamily,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontStyle: FontStyle? = null,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    textAlign: TextAlign = TextAlign.Unspecified,
+    maxLines: Int = 1,
+    wrapFirst: Boolean = false,
+    minScale: Float = 0.72f,
+    contentAlignment: Alignment = Alignment.Center, // 2.15.0: where a shrunk line sits in its full-size height
+) {
+    val base = LocalTextStyle.current.merge(
+        TextStyle(
+            color = color, fontSize = fontSize, fontFamily = fontFamily, fontStyle = fontStyle,
+            letterSpacing = letterSpacing, lineHeight = lineHeight, textAlign = textAlign,
+        ),
+    )
+    val lines = maxLines.coerceAtLeast(1)
+    BoxWithConstraints(modifier) {
+        val availPx = constraints.maxWidth
+        if (!constraints.hasBoundedWidth || availPx <= 0 || !fontSize.isSp || text.isEmpty()) {
+            Text(text, style = base, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        } else {
+        val measurer = rememberTextMeasurer()
+        val dens = LocalDensity.current
+        val fit = remember(text, availPx, base, lines, wrapFirst, minScale, dens) {
+            fun lay(s: Float, n: Int, str: String): TextLayoutResult = measurer.measure(
+                str, base.copy(fontSize = s.sp), overflow = TextOverflow.Clip, softWrap = n > 1, maxLines = n,
+                constraints = Constraints(maxWidth = availPx),
+            )
+            val full = fontSize.value
+            val floor = full * minScale.coerceIn(0.3f, 1f)
+            val sizes = ArrayList<Float>()
+            var v = full
+            while (v > floor) {
+                sizes += v
+                v -= 0.5f
+            }
+            sizes += floor
+            val minH = lay(full, if (wrapFirst) lines else 1, text).size.height
+            val plan = if (wrapFirst || lines == 1) sizes.map { it to lines } else sizes.map { it to 1 } + sizes.map { it to lines }
+            for ((s, n) in plan) {
+                if (!lay(s, n, text).hasVisualOverflow) return@remember RecordFit(s, n, text, false, minH)
+            }
+            // Still too long at the smallest size: the longest start that fits with an ellipsis.
+            var lo = 0
+            var hi = text.length
+            while (lo < hi) {
+                val mid = (lo + hi + 1) / 2
+                if (!lay(floor, lines, text.take(mid).trimEnd() + "\u2026").hasVisualOverflow) lo = mid else hi = mid - 1
+            }
+            if (lo > 0 && lo < text.length && text[lo - 1].isHighSurrogate()) lo--
+            RecordFit(floor, lines, text.take(lo).trimEnd() + "\u2026", true, minH)
+        }
+        val minHDp = with(dens) { fit.minH.toDp() }
+        Box(Modifier.heightIn(min = minHDp), contentAlignment = contentAlignment) {
+            Text(
+                fit.text,
+                style = if (fit.size == fontSize.value) base else base.copy(fontSize = fit.size.sp),
+                maxLines = fit.lines,
+                overflow = if (fit.shortened) TextOverflow.Visible else TextOverflow.Ellipsis,
+            )
+        }
+        }
     }
 }

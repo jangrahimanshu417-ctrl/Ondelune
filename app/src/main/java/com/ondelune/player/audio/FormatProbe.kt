@@ -31,14 +31,16 @@ object FormatProbe {
                         mime = m
                         if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        if (f.containsKey("bits-per-sample")) bits = f.getInteger("bits-per-sample")
-                        if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        if (f.containsKey("bits-per-sample")) bits = f.getInteger("bits-per-sample").takeIf { it > 0 } // 2.15.0: 0 means unknown
+                        // 2.15.0: the real bits-per-sample wins; the PCM encoding only fills a gap, and FLOAT (a decoder-side
+                        // output format, not the file's depth) never turns into a false "32-bit".
+                        if (bits == null && f.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                             bits = when (f.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
                                 AudioFormat.ENCODING_PCM_8BIT -> 8
                                 AudioFormat.ENCODING_PCM_16BIT -> 16
                                 AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
-                                AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 32
-                                else -> bits
+                                AudioFormat.ENCODING_PCM_32BIT -> 32
+                                else -> null
                             }
                         }
                     }

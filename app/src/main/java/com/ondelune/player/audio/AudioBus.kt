@@ -139,6 +139,16 @@ object AudioBus {
     /** Seconds of fade between tracks (Android path only). */
     val fadeSec = MutableStateFlow(0)
 
+    /**
+     * 2.15.0 RG: the volume-levelling gain (linear, from the playing track's ReplayGain tags) the Android-path EQ
+     * core glides to; exactly 1 = untouched (levelling off, or no tag). Set by the service; Direct never uses it.
+     */
+    @Volatile
+    var levelGain: Float = 1f
+
+    /** 2.15.0 RG: the levelling applied to the playing track in dB, for the Sound row; null when off or untagged. */
+    val levelDb = MutableStateFlow<Float?>(null)
+
     /** Requested sleep timer; the service watches it. */
     val sleep = MutableStateFlow<SleepTimer?>(null)
 

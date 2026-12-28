@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
 import android.os.Process
 import android.provider.MediaStore
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +20,8 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.cos
@@ -80,6 +83,9 @@ object LibraryAudit {
     private val byKey = HashMap<String, AuditResult>()
     private val byUri = HashMap<String, AuditResult>()
     private val loaded = AtomicBoolean(false)
+
+    // 2.15.0: released once the cached results are in memory, so an audit started during warm() waits for them.
+    private val loadDone = CountDownLatch(1)
     private val running = AtomicBoolean(false)
 
     @Volatile
@@ -91,6 +97,7 @@ object LibraryAudit {
         val app = context.applicationContext
         Thread({
             runCatching { load(app) }
+            loadDone.countDown()
             version.intValue = version.intValue + 1
         }, "ondelune-audit-load").apply { priority = Thread.MIN_PRIORITY }.start()
     }
@@ -136,7 +143,7 @@ object LibraryAudit {
         if (!running.compareAndSet(false, true)) return true
         cancelFlag = false
         try {
-            if (!loaded.getAndSet(true)) runCatching { load(context) }
+            ensureLoaded(context)
             val all = tracks ?: runCatching { LibraryRepository.load(context).tracks }.getOrNull() ?: return true
             val flacs = all.filter { isFlac(it) }
             progress.value = AuditProgress(true, 0, flacs.size)
@@ -179,6 +186,16 @@ object LibraryAudit {
             version.intValue = version.intValue + 1
             progress.value = AuditProgress(false, progress.value.total, progress.value.total)
             running.set(false)
+        }
+    }
+
+    /** 2.15.0: loads the cache here, or waits (bounded, never on the main thread) for warm()'s load to finish. */
+    private fun ensureLoaded(context: Context) {
+        if (loaded.compareAndSet(false, true)) {
+            runCatching { load(context) }
+            loadDone.countDown()
+        } else if (Looper.myLooper() != Looper.getMainLooper()) {
+            runCatching { loadDone.await(15, TimeUnit.SECONDS) }
         }
     }
 
@@ -482,7 +499,7 @@ object LibraryAudit {
 
     /** 2.6.0: a backup's audit history merged in: per file, the newer check wins; nothing here is removed. */
     fun mergeFromBackup(context: Context, arr: JSONArray) {
-        if (loaded.compareAndSet(false, true)) runCatching { load(context) }
+        ensureLoaded(context)
         val list = ArrayList<AuditResult>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

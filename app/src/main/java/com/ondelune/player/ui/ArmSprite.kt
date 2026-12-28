@@ -181,6 +181,26 @@ class ArmSpritePaints {
     /** 2.0.5: the ribbon arm's mesh (see [drawSideArm]). */
     val mesh = FloatArray((SIDE_MESH_W + 1) * (SIDE_MESH_H + 1) * 2)
     val tmp = FloatArray(2)
+
+    // 2.15.0: what [mesh] was last built for; the arm is still for most of playback, so an unchanged arm reuses it.
+    private var meshGeo: RoomGeo? = null
+    private var meshSide: ArmSide? = null
+    private var meshBmp: Bitmap? = null
+    private var meshPos = Float.NaN
+    private var meshLift = Float.NaN
+    private var meshSway = Float.NaN
+
+    internal fun meshValid(geo: RoomGeo, side: ArmSide, bmp: Bitmap, pos: Float, lift: Float, swayX: Float): Boolean =
+        meshGeo === geo && meshSide === side && meshBmp === bmp && meshPos == pos && meshLift == lift && meshSway == swayX
+
+    internal fun meshBuilt(geo: RoomGeo, side: ArmSide, bmp: Bitmap, pos: Float, lift: Float, swayX: Float) {
+        meshGeo = geo
+        meshSide = side
+        meshBmp = bmp
+        meshPos = pos
+        meshLift = lift
+        meshSway = swayX
+    }
 }
 
 const val SIDE_MESH_W = 64
@@ -305,13 +325,15 @@ fun DrawScope.drawSideArm(geo: RoomGeo, pos: Float, lift: Float, side: ArmSide, 
     // along the arm.
     val p0 = geo.project(px, py, armH)
     val st = geo.project(px + len * dx, py + len * dy, liftH)
+    val v = sp.mesh
+    // 2.15.0: the 65x9 mesh depends only on these inputs; rebuild it only when one changes.
+    if (!sp.meshValid(geo, side, bmp, pos, lift, swayX)) {
     ribbon(0f, 0f)
     val ox0 = p0.x - tmp[0]
     val oy0 = p0.y - tmp[1]
     ribbon(ls, 0f)
     val oxt = st.x - tmp[0]
     val oyt = st.y - tmp[1]
-    val v = sp.mesh
     var idx = 0
     for (j in 0..SIDE_MESH_H) {
         val qy = bmp.height * j / SIDE_MESH_H.toFloat()
@@ -325,6 +347,8 @@ fun DrawScope.drawSideArm(geo: RoomGeo, pos: Float, lift: Float, side: ArmSide, 
             v[idx + 1] = tmp[1] + oy0 * (1f - f) + oyt * f
             idx += 2
         }
+    }
+    sp.meshBuilt(geo, side, bmp, pos, lift, swayX)
     }
     // The shadow: the arm's soft shadow on the record, placed along the pivot-to-stylus line.
     var udx = st.x - p0.x

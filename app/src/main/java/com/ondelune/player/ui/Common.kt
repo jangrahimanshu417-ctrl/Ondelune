@@ -76,7 +76,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ondelune.player.Prefs
 import com.ondelune.player.library.Track
-import com.ondelune.player.library.rememberAlbumArt
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -293,7 +292,7 @@ fun GlassSheet(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+                    .tap { onDismiss() }, // 2.15.0: keeps the latest onDismiss (pointerInput(Unit) kept the first one)
             )
         }
         AnimatedVisibility(
@@ -501,7 +500,9 @@ fun RotaryDial(
 /** Album art in a square sleeve with a soft card-stock sheen. */
 @Composable
 fun ArtSleeve(albumId: Long?, track: Track?, title: String, modifier: Modifier = Modifier, corner: Dp = 3.dp) {
-    val art = rememberAlbumArt(albumId, track)
+    // 2.15.0: the shared, memory-bounded, id-guarded sleeve loader (same 384 px decode as before, so the same pixels; a row
+    // scrolled away before its decode starts is dropped, and a recycled bitmap is never drawn).
+    val art = rememberSleeveArt(albumId, track, 384).image?.takeIf { it.isAlive() }
     val shape = RoundedCornerShape(corner)
     Box(
         modifier

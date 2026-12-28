@@ -16,9 +16,23 @@ object Saf {
     }
 
     /** Converts a tree URI from ACTION_OPEN_DOCUMENT_TREE to a MediaStore-style relative path. */
-    fun relativePathOf(treeUri: Uri): String? = runCatching {
-        splitDocId(DocumentsContract.getTreeDocumentId(treeUri)).second
+    fun relativePathOf(treeUri: Uri): String? = treeLocation(treeUri)?.second
+
+    /**
+     * 2.15.0: the tree's (storage volume, path on that volume). The volume is "primary" or the SAF volume id
+     * (the card's uuid, e.g. "1234-ABCD"). The picker's "Documents" root ("home:Sub") lives in primary/Documents.
+     */
+    fun treeLocation(treeUri: Uri): Pair<String, String>? = runCatching {
+        normalize(splitDocId(DocumentsContract.getTreeDocumentId(treeUri)))
     }.getOrNull()
+
+    // 2.15.0: "home:Sub" is primary storage's Documents/Sub; without this the folder was stored as "Sub" and never matched.
+    private fun normalize(loc: Pair<String, String>): Pair<String, String> =
+        if (loc.first.equals("home", ignoreCase = true)) {
+            "primary" to (if (loc.second.isEmpty()) "Documents" else "Documents/${loc.second}")
+        } else {
+            loc
+        }
 
     private fun safVolume(mediaVolume: String?): String {
         val v = mediaVolume ?: return "primary"
@@ -42,11 +56,18 @@ object Saf {
         for (t in trees) {
             val tree = runCatching { Uri.parse(t) }.getOrNull() ?: continue
             val treeId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: continue
-            val (treeVol, treeRel) = splitDocId(treeId)
+            val raw = splitDocId(treeId)
+            val (treeVol, treeRel) = normalize(raw)
             if (!treeVol.equals(volume, ignoreCase = true)) continue
             if (treeRel.isNotEmpty() && !(track.folder == treeRel || track.folder.startsWith("$treeRel/"))) continue
+            // 2.15.0: a "home:" tree names its documents relative to Documents, under its own "home" prefix.
+            val docId = if (raw.first.equals("home", ignoreCase = true)) {
+                if (target.startsWith("Documents/")) "${raw.first}:${target.removePrefix("Documents/")}" else continue
+            } else {
+                "$treeVol:$target"
+            }
             val docUri = runCatching {
-                DocumentsContract.buildDocumentUriUsingTree(tree, "$treeVol:$target")
+                DocumentsContract.buildDocumentUriUsingTree(tree, docId)
             }.getOrNull() ?: continue
             val bytes = runCatching {
                 context.contentResolver.openInputStream(docUri)?.use { input ->

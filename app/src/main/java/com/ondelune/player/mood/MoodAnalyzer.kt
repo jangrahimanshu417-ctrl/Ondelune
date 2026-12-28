@@ -73,14 +73,17 @@ object MoodAnalyzer {
     private const val TARGET_RATE = 11025
     private const val SECONDS = 40
 
-    fun analyze(context: Context, uri: Uri, durationMs: Long): MoodFeatures? {
-        val pcm = decode(context, uri, durationMs) ?: return null
+    // 2.15.0: [shouldStop] is polled in the decode loop so an unplug / job limit ends the track within milliseconds;
+    // a stopped decode returns null (the caller checks it again and does not record a failure).
+    fun analyze(context: Context, uri: Uri, durationMs: Long, shouldStop: () -> Boolean = { false }): MoodFeatures? {
+        val pcm = decode(context, uri, durationMs, shouldStop) ?: return null
+        if (shouldStop()) return null
         val (x, fs) = pcm
         if (x.size < fs * 5) return null
         return features(x, fs)
     }
 
-    private fun decode(context: Context, uri: Uri, durationMs: Long): Pair<FloatArray, Int>? {
+    private fun decode(context: Context, uri: Uri, durationMs: Long, shouldStop: () -> Boolean): Pair<FloatArray, Int>? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -124,6 +127,7 @@ object MoodAnalyzer {
             var target = SECONDS * (sampleRate / factor)
 
             while (count < target && SystemClock.elapsedRealtime() < deadline) {
+                if (shouldStop()) return null // 2.15.0: stopped, not failed
                 if (!inputDone) {
                     val idx = c.dequeueInputBuffer(5_000)
                     if (idx >= 0) {

@@ -69,7 +69,12 @@ object RecapPlayer {
                 fadeTo(0f, 650L)
             }
             if (!allowed()) {
-                RecapAudio.gain = 0f
+                // 2.15.0: the car or Direct arrived during the fade: pause what was faded out (it no longer plays on
+                // silently) and give the gain back, so the car's own playback is never held at zero while the Year is open.
+                c.pause()
+                beatJob?.cancel()
+                beatJob = null
+                RecapAudio.end()
                 return@launch
             }
             RecapAudio.gain = 0f

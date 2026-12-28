@@ -3,6 +3,7 @@ package com.ondelune.player.mood
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -50,27 +51,48 @@ class MoodWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val library = runCatching { LibraryRepository.load(ctx) }.getOrNull() ?: return@withContext Result.retry()
         val total = library.tracks.size
         val todo = library.tracks.filter { !Store.hasMood(it.id) }
+        // 2.15.0: failed tracks are retried (at most MAX_ATTEMPTS in total, RETRY_GAP_MS apart) after the new ones.
+        val retries = MoodRetries(ctx)
+        val now = System.currentTimeMillis()
+        val retryTodo = library.tracks.filter { t -> Store.mood(t.id)?.failed == true && retries.due(t.id, now) }
         var done = total - todo.size
+        // 2.15.0: time-based batch — stop and continue later after BATCH_MS, well inside WorkManager's 10-minute limit;
+        // HARD_STOP_MS aborts a decode still running near the limit (that track is not recorded as failed).
+        val started = SystemClock.elapsedRealtime()
+        val hardStop = { isStopped || SystemClock.elapsedRealtime() - started > HARD_STOP_MS }
+        var more = false
         MoodScheduler.progress.value = MoodProgress(true, done, total)
         try {
-            for ((n, t) in todo.withIndex()) {
-                if (isStopped) break
-                if (n >= BATCH) break
-                val f = runCatching { MoodAnalyzer.analyze(ctx, t.uri, t.durationMs) }.getOrNull() ?: MoodFeatures.FAILED
-                Store.putMood(t.id, f)
-                done++
-                MoodScheduler.progress.value = MoodProgress(true, done, total)
+            for (t in todo + retryTodo) {
+                if (isStopped) { more = true; break }
+                if (SystemClock.elapsedRealtime() - started > BATCH_MS) { more = true; break }
+                val retry = Store.hasMood(t.id)
+                val f = runCatching { MoodAnalyzer.analyze(ctx, t.uri, t.durationMs, hardStop) }.getOrNull()
+                if (f == null && hardStop()) { more = true; break } // 2.15.0: stopped, not failed — analysed again next run
+                if (f != null) {
+                    Store.putMood(t.id, f) // putMood overwrites, so a successful retry replaces the FAILED entry
+                    retries.clear(t.id)
+                } else {
+                    if (!retry) Store.putMood(t.id, MoodFeatures.FAILED)
+                    retries.failed(t.id, System.currentTimeMillis(), first = !retry)
+                }
+                if (!retry) {
+                    done++
+                    MoodScheduler.progress.value = MoodProgress(true, done, total)
+                }
             }
         } finally {
             Store.flush()
             MoodScheduler.progress.value = MoodProgress(false, done, total)
         }
-        if (done < total && !isStopped) MoodScheduler.continueLater(ctx)
+        // 2.15.0: an "Analyse now" run keeps going without the charger; others wait for it as before.
+        if (more && !isStopped) MoodScheduler.continueLater(ctx, inputData.getBoolean(KEY_NOW, false))
         Result.success()
     }
 
     companion object {
-        const val BATCH = 400
+        const val BATCH_MS = 8 * 60_000L
+        const val HARD_STOP_MS = 9 * 60_000L
         const val KEY_NOW = "now"
         private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
     }
@@ -99,10 +121,13 @@ object MoodScheduler {
         wm.enqueueUniqueWork(ONCE, ExistingWorkPolicy.KEEP, once)
     }
 
-    fun continueLater(context: Context) {
+    fun continueLater(context: Context, now: Boolean = false) {
+        // 2.15.0: a run started by "Analyse now" continues with the same (battery-not-low) constraint.
         val once = OneTimeWorkRequestBuilder<MoodWorker>()
-            .setConstraints(chargingConstraints())
+            .setConstraints(if (now) Constraints.Builder().setRequiresBatteryNotLow(true).build() else chargingConstraints())
             .setInitialDelay(2, TimeUnit.MINUTES)
+            .setInputData(workDataOf(MoodWorker.KEY_NOW to now))
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(ONCE + "_next", ExistingWorkPolicy.REPLACE, once)
     }
@@ -115,5 +140,33 @@ object MoodScheduler {
             .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(ONCE + "_now", ExistingWorkPolicy.KEEP, once)
+    }
+}
+
+/**
+ * 2.15.0: attempt count and last attempt time of tracks whose analysis failed, so a transient failure is retried
+ * (at most [MAX_ATTEMPTS] in total, at least [RETRY_GAP_MS] apart). A FAILED entry with no record (from before
+ * 2.15.0) counts as one attempt made long ago.
+ */
+private class MoodRetries(context: Context) {
+    private val sp = context.getSharedPreferences("ondelune_mood_retries", Context.MODE_PRIVATE)
+
+    private fun attempts(id: Long) = sp.getInt("a$id", 1)
+
+    fun due(id: Long, now: Long): Boolean =
+        attempts(id) < MAX_ATTEMPTS && now - sp.getLong("t$id", 0L) >= RETRY_GAP_MS
+
+    fun failed(id: Long, now: Long, first: Boolean) {
+        val n = if (first) 1 else attempts(id) + 1
+        sp.edit().putInt("a$id", n).putLong("t$id", now).apply()
+    }
+
+    fun clear(id: Long) {
+        if (sp.contains("a$id") || sp.contains("t$id")) sp.edit().remove("a$id").remove("t$id").apply()
+    }
+
+    companion object {
+        const val MAX_ATTEMPTS = 3
+        const val RETRY_GAP_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

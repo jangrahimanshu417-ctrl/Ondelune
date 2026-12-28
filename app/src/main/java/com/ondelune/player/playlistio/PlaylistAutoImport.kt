@@ -26,11 +26,12 @@ object PlaylistAutoImport {
 
     private data class Found(val key: String, val uri: Uri, val name: String, val lastModified: Long, val dir: String?)
 
-    private data class Record(val lastModified: Long, val playlistId: String?, val deleted: Boolean) {
-        fun toJson(): JSONObject = JSONObject().put("m", lastModified).put("id", playlistId ?: "").put("del", deleted)
+    // 2.15.0: [lib] is the library fingerprint of the last attempt, so a file that matched nothing is retried when the library changes.
+    private data class Record(val lastModified: Long, val playlistId: String?, val deleted: Boolean, val lib: Long = 0L) {
+        fun toJson(): JSONObject = JSONObject().put("m", lastModified).put("id", playlistId ?: "").put("del", deleted).put("lib", lib)
 
         companion object {
-            fun from(o: JSONObject): Record = Record(o.optLong("m"), o.optString("id").ifEmpty { null }, o.optBoolean("del"))
+            fun from(o: JSONObject): Record = Record(o.optLong("m"), o.optString("id").ifEmpty { null }, o.optBoolean("del"), o.optLong("lib"))
         }
     }
 
@@ -55,49 +56,62 @@ object PlaylistAutoImport {
         var matcher: PlaylistMatcher? = null
         var created = 0
         var changed = false
-        for (f in found.values) {
-            val rec = records[f.key]
-            if (rec != null && rec.lastModified == f.lastModified && f.lastModified != 0L) continue
-            if (rec != null && rec.deleted) {
-                records[f.key] = rec.copy(lastModified = f.lastModified)
-                changed = true
-                continue
-            }
-            val bytes = PlaylistIo.readBytes(context, f.uri) ?: continue
-            val parsed = PlaylistParsers.parse(f.name, bytes)
-            // Files Ondelune wrote itself name the playlist they came from; do not import those again.
-            val ownId = Regex("#ONDELUNE:([\\w-]+)").find(String(bytes, Charsets.UTF_8))?.groupValues?.get(1)
-            if (ownId != null && Store.playlist(ownId) != null && rec?.playlistId != ownId) {
-                records[f.key] = Record(f.lastModified, null, deleted = true)
-                changed = true
-                continue
-            }
-            val m = matcher ?: PlaylistMatcher(lib).also { matcher = it }
-            val report = m.match(parsed.entries, f.dir)
-            val name = parsed.name?.takeIf { it.isNotBlank() } ?: f.name.substringBeforeLast('.')
-            val existingId = rec?.playlistId
-            if (existingId != null) {
-                val existing = Store.playlist(existingId)
-                if (existing != null) {
-                    if (existing.trackIds != report.trackIds || existing.name != name) {
-                        Store.savePlaylist(existing.copy(name = name, trackIds = report.trackIds))
-                    }
-                    records[f.key] = Record(f.lastModified, existingId, false)
-                } else {
-                    records[f.key] = Record(f.lastModified, null, deleted = true)
+        val libSig = fingerprint(lib)
+        // 2.15.0: records are saved even when a later file throws, so a playlist already created is never created again.
+        try {
+            for (f in found.values) {
+                val rec = records[f.key]
+                val unmatched = rec != null && !rec.deleted && rec.playlistId == null
+                if (rec != null && rec.lastModified == f.lastModified && f.lastModified != 0L && !(unmatched && rec.lib != libSig)) continue
+                if (rec != null && rec.deleted) {
+                    records[f.key] = rec.copy(lastModified = f.lastModified)
+                    changed = true
+                    continue
                 }
-            } else if (report.trackIds.isNotEmpty()) {
-                val p = Store.createPlaylist(name, report.trackIds)
-                Prefs.importedPlaylists = Prefs.importedPlaylists + p.id
-                records[f.key] = Record(f.lastModified, p.id, false)
-                created++
-            } else {
-                records[f.key] = Record(f.lastModified, null, false)
+                val bytes = PlaylistIo.readBytes(context, f.uri) ?: continue
+                val parsed = PlaylistParsers.parse(f.name, bytes)
+                // Files Ondelune wrote itself name the playlist they came from; do not import those again.
+                val ownId = Regex("#ONDELUNE:([\\w-]+)").find(String(bytes, Charsets.UTF_8))?.groupValues?.get(1)
+                if (ownId != null && Store.playlist(ownId) != null && rec?.playlistId != ownId) {
+                    records[f.key] = Record(f.lastModified, null, deleted = true, lib = libSig)
+                    changed = true
+                    continue
+                }
+                val m = matcher ?: PlaylistMatcher(lib).also { matcher = it }
+                val report = m.match(parsed.entries, f.dir)
+                val name = parsed.name?.takeIf { it.isNotBlank() } ?: f.name.substringBeforeLast('.')
+                val existingId = rec?.playlistId
+                if (existingId != null) {
+                    val existing = Store.playlist(existingId)
+                    if (existing != null) {
+                        if (existing.trackIds != report.trackIds || existing.name != name) {
+                            Store.savePlaylist(existing.copy(name = name, trackIds = report.trackIds))
+                        }
+                        records[f.key] = Record(f.lastModified, existingId, false, libSig)
+                    } else {
+                        records[f.key] = Record(f.lastModified, null, deleted = true, lib = libSig)
+                    }
+                } else if (report.trackIds.isNotEmpty()) {
+                    val p = Store.createPlaylist(name, report.trackIds)
+                    Prefs.importedPlaylists = Prefs.importedPlaylists + p.id
+                    records[f.key] = Record(f.lastModified, p.id, false, libSig)
+                    created++
+                } else {
+                    records[f.key] = Record(f.lastModified, null, false, libSig)
+                }
+                changed = true
             }
-            changed = true
+        } finally {
+            if (changed) save(context, records)
         }
-        if (changed) save(context, records)
         return created
+    }
+
+    /** 2.15.0: changes when songs are added, removed or replaced (order-independent). */
+    private fun fingerprint(lib: Library): Long {
+        var h = lib.tracks.size.toLong()
+        for (t in lib.tracks) h += t.id * -7046029254386353131L + (t.id ushr 29)
+        return h
     }
 
     private fun isPlaylistName(name: String): Boolean =

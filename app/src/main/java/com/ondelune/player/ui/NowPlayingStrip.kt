@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -37,11 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -187,47 +182,24 @@ fun NowPlayingStrip(
                 val artistCap = minOf(140.dp, ((maxWidth - 16.dp) * (artistMaxFraction ?: 0.34f).coerceIn(0.1f, 1f)).coerceAtLeast(40.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     // 2.14.0: the title shrinks (down to 75%) to fit its line before it is ever ellipsized.
-                    BoxWithConstraints(Modifier.weight(1f, fill = false), contentAlignment = Alignment.BottomStart) {
-                        val measurer = rememberTextMeasurer()
-                        val titleStyle = LocalTextStyle.current.merge(TextStyle(fontFamily = skin.display, fontSize = titleSize))
-                        val availPx = constraints.maxWidth
-                        val fit = remember(title, availPx, titleStyle) {
-                            val full = measurer.measure(title, titleStyle, maxLines = 1, softWrap = false)
-                            var size = titleSize
-                            if (titleSize.isSp && availPx > 0 && full.size.width > availPx) {
-                                var s = titleSize.value
-                                val floor = titleSize.value * 0.75f
-                                while (s > floor) {
-                                    s = (s - 0.5f).coerceAtLeast(floor)
-                                    if (measurer.measure(title, titleStyle.copy(fontSize = s.sp), maxLines = 1, softWrap = false).size.width <= availPx) break
-                                }
-                                size = s.sp
-                            }
-                            size to full.size.height
-                        }
-                        val lineH = with(LocalDensity.current) { fit.second.toDp() }
-                        // Keeps the line's full-size height (text on the bottom) so a shrunk title never moves the strip.
-                        Box(Modifier.heightIn(min = lineH), contentAlignment = Alignment.BottomStart) {
-                            Text(
-                                title,
-                                color = skin.text,
-                                fontFamily = skin.display,
-                                fontSize = fit.first,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    // 2.15.0: via FitRecordText, whose ellipsis never clips the display font's glyphs (full-size line height kept).
+                    FitRecordText(
+                        title,
+                        color = skin.text,
+                        fontFamily = skin.display,
+                        fontSize = titleSize,
+                        modifier = Modifier.weight(1f, fill = false),
+                        minScale = 0.75f,
+                        contentAlignment = Alignment.BottomStart, // as in 2.14.0: a shrunk title sits on the line's bottom
+                    )
                     Spacer(Modifier.width(16.dp))
-                    Text(
+                    FitRecordText( // 2.15.0: no glyph-cutting clip on a long artist either
                         artist,
                         color = skin.text.copy(alpha = 0.85f),
                         fontFamily = skin.displayItalic,
                         fontStyle = FontStyle.Italic,
                         fontSize = artistSize,
                         letterSpacing = 1.2.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         // v2.2.0 polish: a long artist name no longer squeezes the title to nothing on the 369 dp cover screen.
                         modifier = Modifier.widthIn(max = artistCap).padding(bottom = 2.dp),
                     )

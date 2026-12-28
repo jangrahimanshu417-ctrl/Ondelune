@@ -49,8 +49,9 @@ internal object BackupList {
         if (BackupFiles.hasDirect()) {
             for (f in BackupFiles.directFiles()) {
                 val size = f.length()
-                val bytes = if (size in 1..MAX_BYTES) runCatching { f.readBytes() }.getOrNull() else null
-                out += Entry(f.name, f, null, size, f.lastModified(), bytes?.let { BackupCodec.peek(it) })
+                // 2.15.0: only the header of a locked backup is read for the list (see peekStream).
+                val header = if (size in 1..MAX_BYTES) runCatching { f.inputStream().use { peekStream(it) } }.getOrNull() else null
+                out += Entry(f.name, f, null, size, f.lastModified(), header)
             }
         } else {
             val resolver = context.contentResolver
@@ -74,17 +75,30 @@ internal object BackupList {
                         val uri = ContentUris.withAppendedId(col, c.getLong(0))
                         val size = if (c.isNull(2)) 0L else c.getLong(2)
                         val modified = (if (c.isNull(3)) 0L else c.getLong(3)) * 1000L
-                        val bytes = if (size in 1..MAX_BYTES) {
-                            runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                        val header = if (size in 1..MAX_BYTES) {
+                            runCatching { resolver.openInputStream(uri)?.use { peekStream(it) } }.getOrNull()
                         } else {
                             null
                         }
-                        out += Entry(name, null, uri, size, modified, bytes?.let { BackupCodec.peek(it) })
+                        out += Entry(name, null, uri, size, modified, header)
                     }
                 }
             }
         }
         return out.sortedByDescending { it.savedAt }
+    }
+
+    /** Magic + length + the largest header BackupCodec accepts: all that [BackupCodec.peek] reads of a locked file. */
+    private val HEAD_BYTES = BackupCodec.MAGIC.length + 4 + 64 * 1024
+
+    /**
+     * 2.15.0: the same result as BackupCodec.peek(whole file), without reading a locked backup's ciphertext.
+     * A plain backup is JSON, so it is still read in full (2.5.x files need their content for the counts).
+     */
+    private fun peekStream(s: java.io.InputStream): BackupCodec.Header? {
+        val head = s.readNBytes(HEAD_BYTES)
+        if (head.size < HEAD_BYTES || BackupCodec.isEncrypted(head)) return BackupCodec.peek(head)
+        return BackupCodec.peek(head + s.readBytes())
     }
 
     /** 2.6.0 B4c: a file the listener picked (any folder); null when it is not an Ondelune backup. */
@@ -170,7 +184,7 @@ internal object BackupList {
 
     fun sizeText(bytes: Long): String = when {
         bytes < 1024L -> "$bytes B"
-        bytes < 1024L * 1024 -> "${(bytes + 512) / 1024} KB"
+        bytes < 1024L * 1024 - 512 -> "${(bytes + 512) / 1024} KB" // 2.15.0: never "1024 KB"; that rounds to "1.0 MB"
         else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 

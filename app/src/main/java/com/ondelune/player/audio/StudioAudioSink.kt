@@ -174,6 +174,16 @@ class StudioAudioSink private constructor(inner: AudioSink) : ForwardingAudioSin
     }
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        // 2.15.0: volume levelling for the new track is set here, where its audio starts arriving, from the tags the
+        // stream carries. The service's own update (when the song is heard) only lands after ~0.5 s of it was
+        // already processed. Without tags on the stream, the service's value is kept as before.
+        runCatching {
+            val mode = com.ondelune.player.Prefs.levelling
+            if (mode != "off" && inputFormat.metadata != null) {
+                AudioBus.levelGain = ReplayGain.level(inputFormat, mode)?.gain ?: 1f
+                eq.snapLevel()
+            }
+        }
         val bytes = bytesOf(inputFormat)
         if (bytes == 0) {
             // Not ours: Android's own sink plays it unchanged.

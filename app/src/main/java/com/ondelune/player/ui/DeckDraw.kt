@@ -67,12 +67,51 @@ fun DrawScope.drawPlate(plate: ImageBitmap, fit: PlateFit, alpha: Float = 1f) {
     )
 }
 
+/**
+ * 2.15.0: the procedural room's brushes and lamp shade, built once per geometry, palette, metal and height (they were
+ * rebuilt every frame). The coordinates match [drawProceduralRoom]'s exactly.
+ */
+class ProceduralRoomCache(geo: RoomGeo, pal: Palette, metal: Metal, h: Float) {
+    private val bg = pal.background
+    private val armX = geo.fit.x(geo.spec.armBase.x)
+    private val x0 = geo.center.x - geo.platRx * 1.38f
+    private val x1 = max(armX + geo.platRx * 0.32f, geo.center.x + geo.platRx * 1.42f)
+    private val y0 = geo.center.y - geo.platRy * 2.2f
+    private val y1 = geo.plinthFrontY
+    private val edge = geo.fit.dstH * 0.022f
+    private val base = geo.fit.pt(geo.spec.armBase.x, geo.spec.armBase.y)
+    private val tw = geo.platRx * 0.10f
+    val wall: Brush = Brush.verticalGradient(0f to bg.shade(1.5f), 0.5f to bg, 1f to bg.shade(0.35f))
+    val table: Brush = Brush.verticalGradient(listOf(bg.shade(0.7f), Color(0xFF030408)), geo.plinthFrontY, h)
+    val plinth: Brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.10f)), y0, y1)
+    val plinthEdge: Brush = Brush.verticalGradient(listOf(Color(0x66BFD3E6), Color(0x2240505C)), y1, y1 + edge)
+    val foot: Brush = Brush.verticalGradient(listOf(metal.light, metal.dark))
+    val platterSide: Brush = Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.mid, metal.dark), geo.center.x - geo.platRx, geo.center.x + geo.platRx)
+    val platterTop: Brush = Brush.radialGradient(listOf(Color(0xFF1A1A1E), Color(0xFF0A0A0C)), geo.center, geo.platRx)
+    val tower: Brush = Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.mid, metal.dark), base.x - tw * 0.5f, base.x + tw * 0.5f)
+    val towerFoot: Brush = Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.dark), base.x - tw, base.x + tw)
+    val platterRim = Stroke(2f)
+    private val lamp = geo.lamp
+    private val r = geo.lampR
+    val lampPole: Brush? = lamp?.let { Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.dark), it.x - r * 0.06f, it.x + r * 0.06f) }
+    val lampBase: Brush? = lamp?.let { Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.dark), it.x - r * 0.5f, it.x + r * 0.5f) }
+    val lampShade: Brush? = lamp?.let { Brush.verticalGradient(listOf(metal.light, metal.mid, metal.dark), it.y - r * 0.6f, it.y + r * 0.25f) }
+    val shadePath: Path? = lamp?.let {
+        Path().apply {
+            moveTo(it.x - r, it.y + r * 0.25f)
+            cubicTo(it.x - r * 0.9f, it.y - r * 0.75f, it.x + r * 0.9f, it.y - r * 0.75f, it.x + r, it.y + r * 0.25f)
+            close()
+        }
+    }
+}
+
 /** Fallback when no plate image is available: a gradient room with a plinth, platter and arm tower drawn from the coordinates. */
-fun DrawScope.drawProceduralRoom(geo: RoomGeo, pal: Palette, metal: Metal) {
+// 2.15.0: [cache] (built for this size) avoids rebuilding ~12 brushes and a Path every frame; null builds one here.
+fun DrawScope.drawProceduralRoom(geo: RoomGeo, pal: Palette, metal: Metal, cache: ProceduralRoomCache? = null) {
     val w = size.width
     val h = size.height
-    val bg = pal.background
-    drawRect(Brush.verticalGradient(0f to bg.shade(1.5f), 0.5f to bg, 1f to bg.shade(0.35f)))
+    val k = cache ?: ProceduralRoomCache(geo, pal, metal, h)
+    drawRect(k.wall)
     // Velvet pleats on the wall
     var x = 0f
     var i = 0
@@ -83,7 +122,7 @@ fun DrawScope.drawProceduralRoom(geo: RoomGeo, pal: Palette, metal: Metal) {
     }
     // Tabletop
     drawRect(
-        Brush.verticalGradient(listOf(bg.shade(0.7f), Color(0xFF030408)), geo.plinthFrontY, h),
+        k.table,
         topLeft = Offset(0f, geo.plinthFrontY - geo.platRy * 0.2f),
         size = Size(w, h - geo.plinthFrontY),
     )
@@ -94,52 +133,52 @@ fun DrawScope.drawProceduralRoom(geo: RoomGeo, pal: Palette, metal: Metal) {
     val y0 = geo.center.y - geo.platRy * 2.2f
     val y1 = geo.plinthFrontY
     drawRoundRect(Color.Black.copy(alpha = 0.45f), Offset(x0 + 6f, y0 + 12f), Size(x1 - x0, y1 - y0 + geo.fit.dstH * 0.03f), CornerRadius(8f))
-    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.10f)), y0, y1), Offset(x0, y0), Size(x1 - x0, y1 - y0))
+    drawRect(k.plinth, Offset(x0, y0), Size(x1 - x0, y1 - y0))
     drawLine(pal.accent.copy(alpha = 0.35f), Offset(x0, y0), Offset(x1, y0), 1.5f)
     val edge = geo.fit.dstH * 0.022f
-    drawRect(Brush.verticalGradient(listOf(Color(0x66BFD3E6), Color(0x2240505C)), y1, y1 + edge), Offset(x0, y1), Size(x1 - x0, edge))
+    drawRect(k.plinthEdge, Offset(x0, y1), Size(x1 - x0, edge))
     drawLine(pal.accentBright.copy(alpha = 0.5f), Offset(x0, y1), Offset(x1, y1), 1.2f)
-    for (fx in listOf(x0 + (x1 - x0) * 0.06f, x1 - (x1 - x0) * 0.06f)) {
-        drawOval(Brush.verticalGradient(listOf(metal.light, metal.dark)), Offset(fx - edge * 1.6f, y1 + edge), Size(edge * 3.2f, edge * 1.1f))
+    for (f in 0..1) { // 2.15.0: no per-frame list
+        val fx = if (f == 0) x0 + (x1 - x0) * 0.06f else x1 - (x1 - x0) * 0.06f
+        drawOval(k.foot, Offset(fx - edge * 1.6f, y1 + edge), Size(edge * 3.2f, edge * 1.1f))
     }
     // Platter
     val thick = geo.platRy * 0.22f
     drawOval(Color.Black.copy(alpha = 0.5f), Offset(geo.center.x - geo.platRx * 1.02f, geo.center.y - geo.platRy + thick * 1.6f), Size(geo.platRx * 2.04f, geo.platRy * 2.04f))
     drawOval(
-        Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.mid, metal.dark), geo.center.x - geo.platRx, geo.center.x + geo.platRx),
+        k.platterSide,
         Offset(geo.center.x - geo.platRx, geo.center.y - geo.platRy + thick),
         Size(geo.platRx * 2, geo.platRy * 2),
     )
     drawOval(
-        Brush.radialGradient(listOf(Color(0xFF1A1A1E), Color(0xFF0A0A0C)), geo.center, geo.platRx),
+        k.platterTop,
         Offset(geo.center.x - geo.platRx, geo.center.y - geo.platRy),
         Size(geo.platRx * 2, geo.platRy * 2),
     )
-    drawOval(metal.mid.copy(alpha = 0.8f), Offset(geo.center.x - geo.platRx, geo.center.y - geo.platRy), Size(geo.platRx * 2, geo.platRy * 2), style = Stroke(2f))
+    drawOval(metal.mid.copy(alpha = 0.8f), Offset(geo.center.x - geo.platRx, geo.center.y - geo.platRy), Size(geo.platRx * 2, geo.platRy * 2), style = k.platterRim)
     // Arm tower
     val top = geo.fit.pt(geo.spec.armTop.x, geo.spec.armTop.y)
     val base = geo.fit.pt(geo.spec.armBase.x, geo.spec.armBase.y)
     val tw = geo.platRx * 0.10f
     drawOval(Color.Black.copy(alpha = 0.45f), Offset(base.x - tw * 1.4f, base.y - tw * 0.3f), Size(tw * 2.8f, tw * 0.9f))
     drawRect(
-        Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.mid, metal.dark), base.x - tw * 0.5f, base.x + tw * 0.5f),
+        k.tower,
         Offset(base.x - tw * 0.5f, top.y),
         Size(tw, base.y - top.y),
     )
-    drawOval(Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.dark), base.x - tw, base.x + tw), Offset(base.x - tw, base.y - tw * 0.3f), Size(tw * 2f, tw * 0.6f))
+    drawOval(k.towerFoot, Offset(base.x - tw, base.y - tw * 0.3f), Size(tw * 2f, tw * 0.6f))
     drawOval(metal.light, Offset(top.x - tw * 0.55f, top.y - tw * 0.2f), Size(tw * 1.1f, tw * 0.4f))
     // Lamp
     val lamp = geo.lamp
-    if (lamp != null) {
+    val shade = k.shadePath
+    val lampPole = k.lampPole
+    val lampBase = k.lampBase
+    val lampShade = k.lampShade
+    if (lamp != null && shade != null && lampPole != null && lampBase != null && lampShade != null) {
         val r = geo.lampR
-        val shade = Path().apply {
-            moveTo(lamp.x - r, lamp.y + r * 0.25f)
-            cubicTo(lamp.x - r * 0.9f, lamp.y - r * 0.75f, lamp.x + r * 0.9f, lamp.y - r * 0.75f, lamp.x + r, lamp.y + r * 0.25f)
-            close()
-        }
-        drawRect(Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.dark), lamp.x - r * 0.06f, lamp.x + r * 0.06f), Offset(lamp.x - r * 0.06f, lamp.y), Size(r * 0.12f, geo.tabletopY - lamp.y))
-        drawOval(Brush.horizontalGradient(listOf(metal.dark, metal.light, metal.dark), lamp.x - r * 0.5f, lamp.x + r * 0.5f), Offset(lamp.x - r * 0.5f, geo.tabletopY - r * 0.12f), Size(r, r * 0.24f))
-        drawPath(shade, Brush.verticalGradient(listOf(metal.light, metal.mid, metal.dark), lamp.y - r * 0.6f, lamp.y + r * 0.25f))
+        drawRect(lampPole, Offset(lamp.x - r * 0.06f, lamp.y), Size(r * 0.12f, geo.tabletopY - lamp.y))
+        drawOval(lampBase, Offset(lamp.x - r * 0.5f, geo.tabletopY - r * 0.12f), Size(r, r * 0.24f))
+        drawPath(shade, lampShade)
     }
 }
 
@@ -580,16 +619,24 @@ fun DrawScope.drawStrobe(center: Offset, r: Float, ySquash: Float, rotation: Flo
     }
 }
 
+/** 2.15.0: the code-drawn record box's front rect and two brushes, built once per box and palette (were per frame). */
+class RecordBoxCache(val box: Rect, val pal: Palette) {
+    val front = Rect(box.left, box.top + box.height * 0.38f, box.right, box.bottom)
+    val shadow: Brush = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent), Offset(box.center.x, box.bottom), box.width * 0.62f)
+    val face: Brush = pal.background.shade(1.9f).let { wood -> Brush.verticalGradient(listOf(wood, wood.shade(0.55f)), front.top, front.bottom) }
+}
+
 /** A small record box drawn in code, for skins without one in their art (or without art at all). */
-fun DrawScope.drawProceduralRecordBox(box: Rect, pal: Palette) {
+// 2.15.0: [cache] is used when it was built for this same box and palette; else one is built here as before.
+fun DrawScope.drawProceduralRecordBox(box: Rect, pal: Palette, cache: RecordBoxCache? = null) {
     val w = box.width
     val h = box.height
     if (w <= 2f || h <= 2f) return
-    val wood = pal.background.shade(1.9f)
-    val front = Rect(box.left, box.top + h * 0.38f, box.right, box.bottom)
+    val k = if (cache != null && cache.box == box && cache.pal == pal) cache else RecordBoxCache(box, pal)
+    val front = k.front
     // Contact shadow
     drawOval(
-        Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent), Offset(box.center.x, box.bottom), w * 0.62f),
+        k.shadow,
         Offset(box.left - w * 0.1f, box.bottom - h * 0.12f),
         Size(w * 1.2f, h * 0.3f),
     )
@@ -610,7 +657,7 @@ fun DrawScope.drawProceduralRecordBox(box: Rect, pal: Palette) {
     }
     // Front face
     drawRoundRect(
-        Brush.verticalGradient(listOf(wood, wood.shade(0.55f)), front.top, front.bottom),
+        k.face,
         front.topLeft, front.size, CornerRadius(h * 0.05f),
     )
     drawLine(pal.accent.copy(alpha = 0.55f), Offset(front.left, front.top), Offset(front.right, front.top), 1.4f)
@@ -725,14 +772,16 @@ class EggEtch {
     private var lastC = Offset(-1f, -1f)
     private var lastR = -1f
     private var lastScript: android.graphics.Typeface? = null
+    private var lastBody: android.graphics.Typeface? = null // 2.15.0: a new body face re-derives the thin face
     private var thin: android.graphics.Typeface? = null
 
     fun prepare(c: Offset, r: Float, display: android.graphics.Typeface, body: android.graphics.Typeface) {
-        if (c == lastC && r == lastR && display === lastScript) return
+        if (c == lastC && r == lastR && display === lastScript && body === lastBody) return
         lastC = c
         lastR = r
-        if (display !== lastScript) {
+        if (display !== lastScript || body !== lastBody) {
             lastScript = display
+            lastBody = body
             thin = runCatching { android.graphics.Typeface.create(body, 300, false) }.getOrNull() ?: body
         }
         ring = Path().apply {

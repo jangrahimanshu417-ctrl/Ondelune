@@ -73,7 +73,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -911,27 +910,24 @@ private fun MinimalPortrait(
                 .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
+            // 2.15.0: a long title or artist shrinks to fit (then a hand-placed ellipsis) instead of being cut on the cover screen.
+            FitRecordText(
                 track?.title ?: state.now.title.ifEmpty { "Drop the needle" },
                 color = skin.text,
                 fontFamily = skin.display,
                 fontSize = titleSp.sp,
                 letterSpacing = 0.6.sp,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 28.dp).graphicsLayer { alpha = dimText() },
             )
             Spacer(Modifier.height(4.dp))
-            Text(
+            FitRecordText(
                 track?.artist ?: state.now.artist.ifEmpty { "Swipe up for your crate" },
                 color = skin.accent,
                 fontFamily = skin.displayItalic,
                 fontStyle = FontStyle.Italic,
                 fontSize = artistSp.sp,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 28.dp).graphicsLayer { alpha = dimText() },
             )
             Spacer(Modifier.height(10.dp))

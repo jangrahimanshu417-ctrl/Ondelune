@@ -837,20 +837,10 @@ internal object RecapPlates {
         failed.clear()
     }
 
-    /** The square share print: the plate around the record plus the label text, [side] px square. */
-    fun renderPrintSquare(context: Context, d: RecapData, side: Int): Bitmap? {
-        val src = bitmap(context, PRINT, targetHeight(context)) ?: return null
-        val c = config(context)
-        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        drawPrintSquare(canvas, src, c, fonts(context), d, 0f, 0f, side.toFloat())
-        return out
-    }
-
     /**
      * v1.0.2: the picture to save or share. From the wide print plate, so the whole record sits on the velvet:
-     * the square takes 1800 of the plate's 2340 rows around the spindle; the 9:16 story takes the full height.
-     * Without the wide plate, the tall plate is used (the story then a 9:16 cut of it). Off the main thread.
+     * the square takes 1800 of the plate's 2340 rows around the spindle. Without the wide plate, the tall plate is
+     * used. Off the main thread. 2.15.0: the 9:16 story branch is gone with ShareShape.STORY.
      */
     fun renderPrint(context: Context, d: RecapData, shape: ShareShape): Bitmap? {
         val c = config(context)
@@ -864,16 +854,9 @@ internal object RecapPlates {
         val off = (sw - tallW) / 2f
         val hx = off + pc.cx * tallW
         val hy = pc.cy * sh
-        val cw: Float
-        val ch: Float
-        if (shape == ShareShape.SQUARE) {
-            val side = if (wide != null) sh * (1800f / 2340f) else tallW
-            cw = min(side, sw)
-            ch = min(side, sh)
-        } else {
-            ch = min(sh, sw * shape.h / shape.w)
-            cw = ch * shape.w / shape.h
-        }
+        val side = if (wide != null) sh * (1800f / 2340f) else tallW
+        val cw = min(side, sw)
+        val ch = min(side, sh)
         val x0 = (hx - cw / 2f).coerceIn(0f, (sw - cw).coerceAtLeast(0f))
         val y0 = (hy - ch / 2f).coerceIn(0f, (sh - ch).coerceAtLeast(0f))
         val out = Bitmap.createBitmap(shape.w, shape.h, Bitmap.Config.ARGB_8888)
@@ -1386,6 +1369,7 @@ internal fun PlateRecapFlow(
     onPeriod: (RecapPeriod) -> Unit,
     onDemo: () -> Unit,
     choices: List<RecapPeriod>,
+    onClose: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -1510,6 +1494,10 @@ internal fun PlateRecapFlow(
                 cyclePeriod()
             } else if (cur > 0 && p.x < sw * 0.3f) {
                 go(-1)
+            } else if (key == RecapPlates.PRINT) {
+                // 2.15.0: the print is the last scene; a tap on its empty space closes the Year. The Save/Share
+                // plaques (and pills) consume their own taps, so they never get here.
+                onClose()
             } else {
                 go(1)
             }
@@ -1556,7 +1544,7 @@ internal fun PlateRecapFlow(
                                 period.label, { whisper.value }, demo, elapsed, clock, pos, n,
                             )
                             RecapPlates.HOURS -> HoursPlate(img, rect, sw, sh, cfg, fonts, d, elapsed, pos, n)
-                            RecapPlates.PRINT -> PrintPlate(state, img, rect, sw, sh, cfg, fonts, d, pos, n, elapsed)
+                            RecapPlates.PRINT -> PrintPlate(state, img, rect, sw, sh, cfg, fonts, d, pos, n, elapsed, active = k == key)
                             RecapPlates.MOONS -> MoonsPlate(img, rect, sw, sh, cfg, fonts, d, elapsed, pos, n)
                             RecapPlates.SONG -> SongPlate(img, rect, sw, sh, cfg, fonts, d, elapsed, pos, n)
                             RecapPlates.VOICE -> VoicePlate(img, rect, sw, sh, cfg, fonts, d, elapsed, pos, n)
@@ -2652,6 +2640,7 @@ private fun PrintPlate(
     pos: Int,
     n: Int,
     elapsed: () -> Float = { 100f },
+    active: Boolean = true,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -2718,6 +2707,36 @@ private fun PrintPlate(
                 }
             },
     )
+    // 2.15.0: a faint "Tap to close" on the dark strip below the plaques, in the plates' "Tap to continue" italic and
+    // colour at low alpha, fading in with the scene. Draw-only: takes no touches.
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                    typeface = fonts.italic
+                    textSize = max(1f, rect.width * 0.034f)
+                    color = cfg.tap.toArgb()
+                    letterSpacing = 0.01f
+                    textAlign = Paint.Align.CENTER
+                }
+                val fm = paint.fontMetrics
+                val cy = rect.y(min(0.985f, max(0.972f, pc.plaqueY + 0.064f)))
+                val baseline = cy - (fm.ascent + fm.descent) / 2f
+                val cx = rect.x(0.5f)
+                onDrawBehind {
+                    val a = ease(elapsed() / 0.9f) * 0.42f
+                    if (a > 0.005f) {
+                        paint.alpha = (a * 255f).toInt().coerceIn(0, 255)
+                        drawIntoCanvas { it.nativeCanvas.drawText("Tap to close", cx, baseline, paint) }
+                    }
+                }
+            },
+    )
+    // 2.15.0: closing (Back or a tap) stops a running Save/Share at once: the render leaves the composition, which
+    // cancels it, and the request is dropped so a quick reopen during the fade-out never fires it again.
+    val closing = !RecapUi.open
+    LaunchedEffect(closing) { if (closing) shareOpen = false }
     if (d == null) return
 
     // v1.0.2: Save and Share both offer the square or the 9:16 story, drawn from the wide plate.
@@ -2726,13 +2745,19 @@ private fun PrintPlate(
     }
 
     var saving by remember { mutableStateOf(false) }
+    // 2.15.0: the print fading out (after a step back) keeps its plaques on screen for the cross-fade; a tap there
+    // then no longer starts a render that the leaving scene would cancel half-way.
     val onSave: () -> Unit = {
-        saving = true
-        shareOpen = true
+        if (active) {
+            saving = true
+            shareOpen = true
+        }
     }
     val onShare: () -> Unit = {
-        saving = false
-        shareOpen = true
+        if (active) {
+            saving = false
+            shareOpen = true
+        }
     }
     // v0.9.9: engraved brass plaques (pre-rendered art with the lettering engraved in); the drawn pills remain only
     // as the fallback when the plaque pictures are missing.
@@ -2757,7 +2782,7 @@ private fun PrintPlate(
         PlatePill("Save image", rect.x(pc.btnX1) - bw / 2f, btnTop, bw, bh, btnText, btnLine, btnFont, !busy, onSave)
         PlatePill("Share", rect.x(pc.btnX2) - bw / 2f, btnTop, bw, bh, btnText, btnLine, btnFont, !busy, onShare)
     }
-    RecapShareSheet(
+    if (!closing) RecapShareSheet(
         open = shareOpen,
         onDismiss = { shareOpen = false },
         state = state,

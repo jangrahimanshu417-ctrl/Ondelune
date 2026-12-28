@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondelune.player"
         minSdk = 34
         targetSdk = 35
-        versionCode = 69 // v2.14.0 (full audit: car connection, play-next with shuffle, title fit, room updates, many fixes)
-        versionName = "2.14.0" // v2.14.0
+        versionCode = 70 // v2.15.0 (second audit: gapless lossy, SD sync, volume levelling, Riviera water, many fixes)
+        versionName = "2.15.0" // v2.15.0
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -78,6 +78,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     implementation("androidx.media3:media3-exoplayer:1.5.0")
+
+    implementation("androidx.media3:media3-extractor:1.5.0") // 2.15.0: ReplayGain tags
     // FFmpeg audio decoders built for Media3 1.5.0 (Jellyfin, Maven Central): exact float output for Direct.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
     implementation("androidx.media3:media3-session:1.5.0")

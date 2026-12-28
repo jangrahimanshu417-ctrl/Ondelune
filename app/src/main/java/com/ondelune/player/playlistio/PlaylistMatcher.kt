@@ -90,12 +90,21 @@ class PlaylistMatcher(private val lib: Library) {
             }
             return null
         }
-        var path = raw
-        if (path.startsWith("file:", ignoreCase = true)) {
-            path = Uri.decode(path.removePrefix("file://").removePrefix("file:"))
-        } else if (path.contains("%2F", ignoreCase = true) || path.contains("%20")) {
-            path = Uri.decode(path)
+        // 2.15.0: decode any %XX (UTF-8, e.g. "%C3%A9"); a real "%" in a file name still matches through the raw form.
+        val undecoded = if (raw.regionMatches(0, "file:", 0, 5, ignoreCase = true)) {
+            raw.substring(5).let { if (it.startsWith("//")) it.substring(2) else it }
+        } else {
+            raw
         }
+        val decoded = percentDecode(undecoded)
+        byPathLocation(decoded, baseDir)?.let { return it }
+        return if (decoded != undecoded) byPathLocation(undecoded, baseDir) else null
+    }
+
+    private fun byPathLocation(location: String, baseDir: String?): Long? {
+        var path = location
+        // "file://localhost/storage/..." is the same file as "file:///storage/...".
+        if (path.startsWith("localhost/", ignoreCase = true)) path = path.substring(9)
         path = path.replace('\\', '/')
         // Windows drive letters ("C:/Music/...") cannot exist here; keep the tail for the later steps.
         val isAbsolute = path.startsWith("/")
@@ -168,6 +177,34 @@ class PlaylistMatcher(private val lib: Library) {
                 .map { PUNCT.replace(it.lowercase(Locale.ROOT), " ").trim() }
                 .filter { it.isNotEmpty() && it != "unknown artist" }
                 .toSet()
+
+        private val PERCENT = Regex("%[0-9A-Fa-f]{2}")
+
+        /** 2.15.0: UTF-8 percent-decoding of every valid %XX; a malformed "%" stays as it is, invalid UTF-8 keeps [s]. */
+        fun percentDecode(s: String): String {
+            if (!PERCENT.containsMatchIn(s)) return s
+            val out = java.io.ByteArrayOutputStream(s.length)
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                val hi = if (c == '%' && i + 2 < s.length) Character.digit(s[i + 1], 16) else -1
+                val lo = if (hi >= 0) Character.digit(s[i + 2], 16) else -1
+                if (hi >= 0 && lo >= 0) {
+                    out.write(hi * 16 + lo)
+                    i += 3
+                } else {
+                    val end = if (Character.isHighSurrogate(c) && i + 1 < s.length) i + 2 else i + 1
+                    val b = s.substring(i, end).toByteArray(Charsets.UTF_8)
+                    out.write(b, 0, b.size)
+                    i = end
+                }
+            }
+            val bytes = out.toByteArray()
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            return runCatching { decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString() }.getOrDefault(s)
+        }
 
         fun normPath(p: String): String = p.replace('\\', '/').trim().trimEnd('/').lowercase(Locale.ROOT)
 

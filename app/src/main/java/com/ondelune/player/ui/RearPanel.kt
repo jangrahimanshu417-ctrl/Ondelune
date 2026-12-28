@@ -96,6 +96,8 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
     val sleep by AudioBus.sleep.collectAsState()
     val storeVersion by Store.version.collectAsState()
     val fade = remember(prefsVersion) { Prefs.fadeSec }
+    val levelling = remember(prefsVersion) { Prefs.levelling } // 2.15.0 RG
+    val levelDb by AudioBus.levelDb.collectAsState() // 2.15.0 RG
     val eq = remember(prefsVersion, storeVersion) { Store.eq() }
     var details by remember { mutableStateOf(false) }
     val directUi by DirectEngine.ui.collectAsState()
@@ -132,7 +134,7 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
     }
     SettingGroup("Tone") {
         SettingRow(RowIcon.EQ, "Graphic EQ", if (eq.graphicOn) "On · Android path only" else "Off") { GoldButton("Open") { ui.eqScreen = EqScreen.GRAPHIC } }
-        SettingRow(RowIcon.EQ, "Parametric EQ", (if (eq.paramOn) "On" else "Off") + (eq.profileName?.let { " · $it" } ?: "") + " · pre-amp %.1f dB".format(eq.preamp)) {
+        SettingRow(RowIcon.EQ, "Parametric EQ", (if (eq.paramOn) "On" else "Off") + (eq.profileName?.let { " · $it" } ?: "") + (if (eq.paramOn) " · pre-amp %.1f dB".format(eq.preamp) else "")) { // 2.15.0: the pre-amp only applies while on
             GoldButton("Open") { ui.eqScreen = EqScreen.PARAMETRIC }
         }
         SettingRow(RowIcon.IMPORT, "AutoEQ", "Import a ParametricEQ.txt for your earphones") { GoldButton("Import") {
@@ -145,6 +147,21 @@ private fun SoundSection(state: AppState, prefsVersion: Int) {
             RotaryDial(opts.map { if (it == 0) "Off" else "$it s" }, opts.indexOf(fade).coerceAtLeast(0)) {
                 Prefs.fadeSec = opts[it]
                 AudioBus.fadeSec.value = opts[it]
+            }
+        }
+        // 2.15.0 RG: volume levelling from ReplayGain tags (Android path only; Off keeps the sound exactly as before).
+        SettingRow(
+            RowIcon.LEVEL,
+            "Volume levelling",
+            "Evens out loud and quiet records using their ReplayGain tags" + when {
+                status.path == OutputPath.DIRECT -> ". Not used in Direct"
+                levelling != "off" && levelDb != null -> " · this record %+.1f dB".format(levelDb)
+                else -> ""
+            },
+        ) {
+            val levelOpts = listOf("off", "track", "album")
+            RotaryDial(listOf("Off", "Track", "Album"), levelOpts.indexOf(levelling).coerceAtLeast(0)) {
+                Prefs.levelling = levelOpts[it]
             }
         }
         SettingRow(RowIcon.GAPLESS, "Gapless", "Always on: albums flow without a breath between tracks") { StatusWord("ALWAYS", lit = true) }

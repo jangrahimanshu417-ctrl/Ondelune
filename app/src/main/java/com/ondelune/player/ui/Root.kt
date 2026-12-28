@@ -620,7 +620,7 @@ private fun AppContent(tabletop: Boolean, hingeFraction: Float, prefsVersion: In
                             )
                         } else if (landscapeMinimal) {
                             // v2.0: Minimal, held sideways: the room's material, the record centred, the bar below.
-                            LandscapeMinimal(state, spec, vinyl, art, status, lyricLine, deckActions)
+                            LandscapeMinimal(state, spec, vinyl, art, status, lyricLine, deckActions, lyricsFeed, lampActions) // 2.15.0: lyrics + glow dot
                         } else {
                             RoomScreen(
                                 state, roomShown.first, roomShown.second, vinyl, art, status, lyricLine, lyricsFeed, tabletop, hingeFraction,

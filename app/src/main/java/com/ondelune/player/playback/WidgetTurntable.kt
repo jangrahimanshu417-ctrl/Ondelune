@@ -335,13 +335,20 @@ object WidgetState {
     private var scenesKey: String? = null
     private var scenesCached: Scenes? = null
 
+    // 2.15.0: true when every frame of the [key] set is still on disk
+    private fun sceneFilesExist(context: Context, key: String): Boolean {
+        val d = dir(context)
+        return (0 until FRAMES).all { File(d, "w${it}_$key.png").isFile && File(d, "q${it}_$key.png").isFile }
+    }
+
     private const val WIDE_W = 640
     private const val WIDE_H = 320
     private const val SMALL = 360
 
     /** Twelve turning frames of the room window, wide (2:1) and small (square), once per album, room and lamp. */
     private fun ensureScenes(context: Context, key: String, albumId: Long?, skinId: String, night: Boolean, pal: Palette): Scenes? {
-        if (key == scenesKey) scenesCached?.let { return it }
+        // 2.15.0: the system may clear cacheDir under storage pressure; reuse the cached set only if its files remain
+        if (key == scenesKey) scenesCached?.let { if (sceneFilesExist(context, key)) return it }
         val d = dir(context)
         val wideNames = List(FRAMES) { "w${it}_$key.png" }
         val smallNames = List(FRAMES) { "q${it}_$key.png" }
@@ -415,7 +422,8 @@ object WidgetState {
      * v1.0.5 window is used then).
      */
     private fun royalScenes(context: Context, key: String, n: WidgetNow, skinId: String, night: Boolean, pal: Palette, box: Pair<Int, Int>? = null): Scenes? {
-        if (key == scenesKey) scenesCached?.let { return it }
+        // 2.15.0: the system may clear cacheDir under storage pressure; reuse the cached set only if its files remain
+        if (key == scenesKey) scenesCached?.let { if (sceneFilesExist(context, key)) return it }
         val d = dir(context)
         val wideNames = List(FRAMES) { "w${it}_$key.png" }
         val smallNames = List(FRAMES) { "q${it}_$key.png" }
@@ -803,10 +811,11 @@ object WidgetState {
 
     /** Twelve frames of the record (the album art on the label, 30° apart) and the sleeve, once per album and skin. */
     private fun ensureFrames(context: Context, key: String, albumId: Long?, pal: Palette): Frames? {
-        if (key == cachedKey) cached?.let { return it }
         val d = dir(context)
         val names = List(FRAMES) { "f${it}_$key.png" }
         val sleeveName = "s_$key.png"
+        // 2.15.0: reuse the cached set only while its files are still in cacheDir (the system may clear it)
+        if (key == cachedKey) cached?.let { if (names.all { n -> File(d, n).isFile } && File(d, sleeveName).isFile) return it }
         val have = names.all { File(d, it).isFile } && File(d, sleeveName).isFile
         if (!have) {
             // Only one album's frames are kept.

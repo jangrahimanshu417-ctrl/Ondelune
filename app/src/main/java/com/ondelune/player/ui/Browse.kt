@@ -526,6 +526,12 @@ private fun MusicCardFace(state: AppState, tab: CrateTab, count: String, look: S
     }
 }
 
+private fun lastPlayedAlbum(lib: Library?): Album? {
+    val l = lib ?: return null
+    val best = Store.allStats().entries.filter { it.value.lastPlayed > 0 }.maxByOrNull { it.value.lastPlayed }
+    return best?.let { l.byId[it.key] }?.let { l.albumOf(it) } ?: l.recentlyAdded.firstOrNull()
+}
+
 /** What each card shows: real covers, a medallion, tiny frames, a record or an engraved icon. */
 @Composable
 private fun CardLiveFace(state: AppState, tab: CrateTab, look: SettingsLook, cardW: Dp) {
@@ -571,15 +577,10 @@ private fun CardLiveFace(state: AppState, tab: CrateTab, look: SettingsLook, car
         }
         CrateTab.SONGS -> CardRecord(look, Modifier.size(cardW * 0.48f))
         CrateTab.RECENT -> {
-            val last = remember(lib, storeVersion) {
-                val l = lib
-                if (l == null) {
-                    null
-                } else {
-                    val best = Store.allStats().entries.filter { it.value.lastPlayed > 0 }.maxByOrNull { it.value.lastPlayed }
-                    best?.let { l.byId[it.key] }?.let { l.albumOf(it) } ?: l.recentlyAdded.firstOrNull()
-                }
-            }
+            // 2.15.0: scanning every play stat ran on the main thread on each play; the first frame is computed once, refreshes run off-thread and keep the last cover meanwhile.
+            val last = produceState(remember { lastPlayedAlbum(lib) }, lib, storeVersion) {
+                value = withContext(Dispatchers.Default) { lastPlayedAlbum(lib) }
+            }.value
             if (last == null) {
                 EngravedRowIcon(RowIcon.CLOCK, Modifier.size(cardW * 0.3f))
             } else {

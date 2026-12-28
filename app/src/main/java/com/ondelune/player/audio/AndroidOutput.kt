@@ -96,6 +96,10 @@ object AndroidOutput {
 
     private fun activeOutput(): AudioDeviceInfo? {
         val outs = runCatching { am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
+        // 2.15.0: ask Android where media really goes (API 33+); the priority guess below is only the fallback.
+        val routed = runCatching { am?.getAudioDevicesForAttributes(attributeSets[0]) }.getOrNull()
+            ?.firstOrNull { it.isSink }
+        if (routed != null) return outs.firstOrNull { it.id == routed.id } ?: routed
         outs.firstOrNull { isUsb(it) }?.let { return it }
         val priority = listOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
@@ -132,7 +136,7 @@ object AndroidOutput {
         }
     }
 
-    /** The output media plays to now (USB, then wired, Bluetooth / LE Audio, then the speaker). */
+    /** The output media plays to now (Android's own media route; else USB, then wired, Bluetooth / LE Audio, then the speaker). */
     fun currentRoute(): AndroidRoute {
         val d = activeOutput()
         val kind = kindOf(d)
@@ -205,8 +209,10 @@ object AndroidOutput {
         }
         val route = currentRoute()
         val usb = route.kind == RouteKind.USB
-        val info = StudioControl.info.value
         val classic = AudioBus.engineInUse.value == AndroidEngine.CLASSIC
+        // 2.15.0: engineInUse changes first when the player is rebuilt; info from the other (old) engine is ignored
+        // until the new sink reports, as in SignalPath.
+        val info = StudioControl.info.value?.takeIf { (it.engine == "Studio") != classic }
         val left = track?.pathLabel() ?: info?.let { "${it.inEncoding} · ${khz(it.inRate)}" }
         val middle = when {
             info == null -> if (classic) "16-bit (Classic)  →  Android mixer · may resample" else "Ondelune Studio  →  float  →  Android mixer"

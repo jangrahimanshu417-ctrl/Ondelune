@@ -32,6 +32,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
         val direct: DirectFormat?,
         val trimStartFrames: Int,
         val declineReason: String?,
+        // 2.15.0: encoder padding (MP3/AAC/Opus) is held back and dropped at the end of the track.
+        val trimEndFrames: Int = 0,
     )
 
     private val engine = DirectEngine
@@ -52,6 +54,10 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
     private var needsSync = false
     private var trimLeft = 0
     private var lastBuffer: ByteBuffer? = null
+
+    // 2.15.0: the last trimEndFrames input frames of the active track, not yet written. Released when more
+    // of the same track arrives, dropped at the track end (configure / playToEndOfStream) and on flush.
+    private var tail: ByteBuffer? = null
 
     private var scratch: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.LITTLE_ENDIAN)
     private var scratchFrames = 0
@@ -106,7 +112,10 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
                 df = DirectFormat(alt, rate, srcBits)
             }
         }
-        val req = Req(kind, srcBits, ch, rate, df, inputFormat.encoderDelay.coerceAtLeast(0), reason)
+        val req = Req(kind, srcBits, ch, rate, df, inputFormat.encoderDelay.coerceAtLeast(0), reason,
+            inputFormat.encoderPadding.coerceAtLeast(0))
+        // 2.15.0: whatever is still held back is the previous track's encoder padding.
+        tail?.clear()
         // The signal certificate never spans two tracks or formats.
         if (CertificateCapture.active) CertificateCapture.abort(CertificateCapture.WHY_TRACK)
         val cur = active
@@ -213,27 +222,41 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
             buffer.position(buffer.position() + skip * inFrameBytes)
             trimLeft -= skip
         }
-        while (buffer.remaining() >= inFrameBytes) {
-            val free = engine.freeFrames()
-            if (free <= 0L) break
-            val frames = minOf(buffer.remaining() / inFrameBytes, scratchFrames, free.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-            if (frames <= 0) break
-            val start = buffer.position()
-            // Float carries a 24-bit mantissa, so scaling by 2^23 is exact for both 16- and 24-bit sources and
-            // never depends on the bit-depth probe. Integer input keeps its own width.
-            val convBits = if (req.kind == PcmPacker.IN_FLOAT && f.alt.bits >= 24) 24 else req.srcBits
-            val n = PcmPacker.pack(buffer, frames, req.kind, convBits, req.channels, f.alt.channels, f.alt.subslot, scratch)
-            val w = engine.write(scratch, n)
-            // Signal certificate: copy what the ring accepted, after the write (no lock, no allocation, no wait).
-            if (w > 0 && CertificateCapture.active) CertificateCapture.tap(scratch, w, f, req.srcBits, req.kind, free)
-            if (w != n) {
-                // Only the streaming thread frees space, so this cannot happen; never drop samples if it does.
-                val keptFrames = w / f.alt.frameBytes
-                buffer.position(start + keptFrames * inFrameBytes)
-                writtenSinceAnchor += keptFrames
-                break
+        val hold = req.trimEndFrames
+        if (hold <= 0) {
+            pump(buffer, Int.MAX_VALUE, req, f, inFrameBytes)
+        } else {
+            // 2.15.0: gapless trim of the encoder padding (DefaultAudioSink's TrimmingAudioProcessor does not run
+            // here). Only frames beyond the last `hold` ones are written; the rest wait in the tail buffer.
+            val holdBytes = hold * inFrameBytes
+            val t = tail?.takeIf { it.capacity() >= holdBytes }
+                ?: ByteBuffer.allocateDirect(holdBytes).order(ByteOrder.LITTLE_ENDIAN).also { fresh ->
+                    tail?.let { prev -> prev.flip(); fresh.put(prev) }
+                    tail = fresh
+                }
+            while (true) {
+                val tFrames = t.position() / inFrameBytes
+                val rFrames = buffer.remaining() / inFrameBytes
+                if (rFrames <= 0) break
+                val excess = tFrames + rFrames - hold
+                if (excess <= 0) {
+                    val lim = buffer.limit()
+                    buffer.limit(buffer.position() + rFrames * inFrameBytes)
+                    t.put(buffer)
+                    buffer.limit(lim)
+                    break
+                }
+                if (tFrames > 0) {
+                    val k = minOf(tFrames, excess)
+                    t.flip()
+                    val w = pump(t, k, req, f, inFrameBytes)
+                    t.compact()
+                    if (w < k) break
+                } else {
+                    val w = pump(buffer, excess, req, f, inFrameBytes)
+                    if (w < excess) break
+                }
             }
-            writtenSinceAnchor += frames
         }
         if (buffer.remaining() in 1 until inFrameBytes) buffer.position(buffer.limit())
         val done = !buffer.hasRemaining()
@@ -241,15 +264,56 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
         return done
     }
 
+    /** Packs up to [maxFrames] whole frames of [src] into the ring; returns the frames written (fewer = ring full). */
+    private fun pump(src: ByteBuffer, maxFrames: Int, req: Req, f: DirectFormat, inFrameBytes: Int): Int {
+        var total = 0
+        while (total < maxFrames && src.remaining() >= inFrameBytes) {
+            val free = engine.freeFrames()
+            if (free <= 0L) break
+            val frames = minOf(src.remaining() / inFrameBytes, maxFrames - total, scratchFrames, free.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            if (frames <= 0) break
+            val start = src.position()
+            // Float carries a 24-bit mantissa, so scaling by 2^23 is exact for both 16- and 24-bit sources and
+            // never depends on the bit-depth probe. Integer input keeps its own width.
+            val convBits = if (req.kind == PcmPacker.IN_FLOAT && f.alt.bits >= 24) 24 else req.srcBits
+            val n = PcmPacker.pack(src, frames, req.kind, convBits, req.channels, f.alt.channels, f.alt.subslot, scratch)
+            val w = engine.write(scratch, n)
+            // Signal certificate: copy what the ring accepted, after the write (no lock, no allocation, no wait).
+            if (w > 0 && CertificateCapture.active) CertificateCapture.tap(scratch, w, f, req.srcBits, req.kind, free)
+            if (w != n) {
+                // Only the streaming thread frees space, so this cannot happen; never drop samples if it does.
+                val keptFrames = w / f.alt.frameBytes
+                src.position(start + keptFrames * inFrameBytes)
+                writtenSinceAnchor += keptFrames
+                total += keptFrames
+                break
+            }
+            writtenSinceAnchor += frames
+            total += frames
+        }
+        return total
+    }
+
+    /** Frames held back in [tail] (input frames of the active track, not yet written). */
+    private fun heldFrames(): Long {
+        val req = active ?: return 0L
+        val fb = PcmPacker.inputBytes(req.kind) * req.channels
+        val t = tail ?: return 0L
+        return if (fb > 0) (t.position() / fb).toLong() else 0L
+    }
+
     private fun syncClock(presentationTimeUs: Long, rate: Int) {
+        // 2.15.0: held-back padding frames were submitted but not written; count them so trimming never
+        // looks like a timestamp jump (DefaultAudioSink also counts submitted minus trimmed frames).
+        val heldUs = if (rate > 0) heldFrames() * 1_000_000L / rate else 0L
         if (anchorUs == C.TIME_UNSET) {
-            anchorUs = maxOf(0L, presentationTimeUs)
+            anchorUs = maxOf(0L, presentationTimeUs - heldUs)
             playedBase = engine.playedFrames()
             writtenSinceAnchor = 0L
             needsSync = false
             return
         }
-        val expected = anchorUs + writtenSinceAnchor * 1_000_000L / rate
+        val expected = anchorUs + writtenSinceAnchor * 1_000_000L / rate + heldUs
         val delta = presentationTimeUs - expected
         if (needsSync || abs(delta) > 200_000L) {
             needsSync = false
@@ -286,6 +350,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
     }
 
     override fun playToEndOfStream() {
+        // 2.15.0: the held-back tail is the last track's encoder padding; it is never played.
+        tail?.clear()
         if (pending != null && !applyPending()) return
         engine.setEndOfStream(true)
         eosHandled = true
@@ -311,6 +377,8 @@ class UsbDirectAudioSink(inner: AudioSink) : ForwardingAudioSink(inner) {
         eosHandled = false
         lastBuffer = null
         padUntil = 0L
+        // 2.15.0: held-back frames belong to the old position (a seek refills the tail from new input).
+        tail?.clear()
         engine.setEndOfStream(false)
         super.flush()
     }

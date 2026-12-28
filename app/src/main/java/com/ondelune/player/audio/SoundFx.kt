@@ -97,6 +97,7 @@ object SoundFx {
 
     /** The music-box signature (the easter egg). Silent while Direct is active, like every UI sound. */
     fun playSignature() {
+        if (!Prefs.sounds) return // 2.15.0: "UI sounds off" silences the easter egg too
         if (directActive()) return
         val p = pool ?: return
         if (signatureId != 0) p.play(signatureId, 0.7f, 0.7f, 2, 0, 1f)

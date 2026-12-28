@@ -280,6 +280,15 @@ object Prefs {
         get() = sp.getInt("fade_sec", 0)
         set(value) = putInt("fade_sec", value)
 
+    /** 2.15.0 RG: volume levelling from ReplayGain tags (Android path only): "off" (the default), "track" or "album". */
+    var levelling: String
+        get() = when (sp.getString("levelling", "off")) {
+            "track" -> "track"
+            "album" -> "album"
+            else -> "off"
+        }
+        set(value) = putString("levelling", if (value == "track" || value == "album") value else "off")
+
     var tilt: Boolean
         get() = sp.getBoolean("tilt", true)
         set(value) = putBoolean("tilt", value)

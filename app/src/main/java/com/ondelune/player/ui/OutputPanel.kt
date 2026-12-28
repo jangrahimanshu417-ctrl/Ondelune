@@ -229,6 +229,7 @@ fun OutputFacts(showCeiling: Boolean) {
     val status by AudioBus.status.collectAsState()
     val direct by DirectEngine.ui.collectAsState()
     val studio by StudioControl.info.collectAsState()
+    val engineInUse by AudioBus.engineInUse.collectAsState()
     val decoder by AudioBus.decoder.collectAsState()
     var counters by remember { mutableStateOf(LongArray(13)) }
     LaunchedEffect(direct.open) {
@@ -287,8 +288,13 @@ fun OutputFacts(showCeiling: Boolean) {
             if (direct.supportedRates.isNotEmpty()) InfoLine("Rates", direct.supportedRates.joinToString(", ") { khz(it) })
         } else {
             InfoLine("Connection", if (status.deviceIsUsb) "USB (Android driver)" else "Built-in or wireless")
-            val si = studio
-            if (si != null) {
+            // 2.15.0: right after an engine switch StudioControl.info still describes the old engine (as in SignalPath);
+            // info from the other engine is treated as not started yet.
+            val classic = engineInUse == AndroidEngine.CLASSIC
+            val si = studio?.takeIf { (it.engine == "Studio") != classic }
+            if (si == null) {
+                InfoLine("Engine", if (classic) "Classic · 16-bit" else "Studio · waiting for the first track")
+            } else {
                 InfoLine("Engine", if (si.engine == "Studio") "Studio · 32-bit float" else "Classic · 16-bit")
                 InfoLine("Decoder", decoder ?: "Not started yet")
                 InfoLine("Input", "${si.inEncoding} · ${khz(si.inRate)} · ${si.channels} ch")

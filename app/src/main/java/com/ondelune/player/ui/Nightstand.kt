@@ -47,7 +47,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -241,16 +240,17 @@ fun NightstandOverlay(state: AppState) {
                 drawCircle(skin.accent.copy(alpha = 0.8f), r * 0.025f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
-                Text(
+                // 2.15.0: the title wraps (two lines when tall enough), then shrinks, then ends in a hand-placed ellipsis; never cut.
+                FitRecordText(
                     track?.title ?: state.now.title.ifBlank { "Ondelune" },
                     color = Color(0xFFF3E7CF).copy(alpha = 0.85f), fontFamily = skin.display, fontSize = 24.sp,
-                    maxLines = if (short) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    maxLines = if (short) 1 else 2, wrapFirst = true, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
+                FitRecordText(
                     track?.artist ?: state.now.artist,
                     color = skin.accent.copy(alpha = 0.7f), fontFamily = skin.body, fontSize = 15.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(if (short) 6.dp else 22.dp))
                 Text(

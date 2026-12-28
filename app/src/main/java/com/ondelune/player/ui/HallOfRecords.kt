@@ -176,14 +176,27 @@ object HallStore {
     suspend fun load(lib: Library): List<HallEntry> = withContext(Dispatchers.Default) {
         val out = ArrayList<HallEntry>()
         val counts = runCatching { ListenHistory.albumPlayCounts() }.getOrDefault(emptyMap())
+        // 2.15.0: work out every album's wanted play first, then fetch all the dates in one batched query.
+        class Pending(val album: Album, val n: Int, val tier: HallTier, val nth: Int)
+        val pending = ArrayList<Pending>()
         for (a in lib.albums) {
             val n = WearStore.plays(a.id)
             val t = hallTierFor(n) ?: continue
             // the history may hold fewer plays than the stats (plays before v2.2.0): offset by the missing ones
             val hist = counts[a.id.toString()] ?: 0
-            val nth = t.plays - (n - hist)
-            val at = if (nth >= 1) runCatching { ListenHistory.nthPlayAt(a.id.toString(), nth) }.getOrDefault(0L) else 0L
-            out += HallEntry(a, n, t, at)
+            pending += Pending(a, n, t, t.plays - (n - hist))
+        }
+        val want = HashMap<String, Int>()
+        for (p in pending) if (p.nth >= 1) want[p.album.id.toString()] = p.nth
+        val batch = runCatching { ListenHistory.nthPlaysAt(want) }.getOrNull()
+        for (p in pending) {
+            val key = p.album.id.toString()
+            val at = when {
+                p.nth < 1 -> 0L
+                batch != null -> batch[key] ?: 0L
+                else -> runCatching { ListenHistory.nthPlayAt(key, p.nth) }.getOrDefault(0L) // the batch failed: per album
+            }
+            out += HallEntry(p.album, p.n, p.tier, at)
         }
         out.sortedWith(compareByDescending<HallEntry> { it.tier.ordinal }.thenByDescending { it.earnedAt }.thenByDescending { it.plays })
     }

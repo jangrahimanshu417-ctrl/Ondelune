@@ -94,6 +94,7 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
     val decoder by AudioBus.decoder.collectAsState()
     val engineInUse by AudioBus.engineInUse.collectAsState()
     val samsung by AudioBus.samsungEffects.collectAsState()
+    val level by AudioBus.levelDb.collectAsState() // 2.15.0: volume levelling shapes the Studio path too
     val skin = LocalSkin.current
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
     val visible = SignalPathUi.open
@@ -130,13 +131,15 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
             stations += Station("The file", listOf(fileLine), shaped = false)
 
             // 2 · Decoder
-            val si = studio
+            // 2.15.0: engineInUse changes first when the player is rebuilt; until the new sink reports, StudioControl.info
+            // still describes the old engine, so info from the other engine is treated as not started yet.
+            val classic = engineInUse == AndroidEngine.CLASSIC
+            val si = studio?.takeIf { (it.engine == "Studio") != classic }
             val dec = decoder ?: if (isDirect) "FFmpeg · exact integer" else "Not started yet"
             stations += Station("Decoder", listOf(dec), shaped = false)
 
             // 3 · Engine
             val engineShaped: Boolean
-            val classic = engineInUse == AndroidEngine.CLASSIC || (si != null && si.engine != "Studio")
             if (isDirect) {
                 engineShaped = false
                 stations += Station(
@@ -158,10 +161,11 @@ private fun SignalPathOverlayInner(@Suppress("UNUSED_PARAMETER") state: AppState
                     parts += if (si.eqOn) "EQ on · pre-gain " + String.format(Locale.US, "%.1f dB", si.preGainDb) else "EQ off"
                     parts += if (si.resampling) "HQ resampler · ${khz(si.inRate)} → ${khz(si.outRate)}" else "No resampling"
                     parts += "32-bit float"
+                    level?.let { parts += "Levelling " + String.format(Locale.US, "%+.1f dB", it) }
                 } else {
                     parts += "Studio · waiting for the first track"
                 }
-                engineShaped = si != null && (si.eqOn || si.resampling)
+                engineShaped = si != null && (si.eqOn || si.resampling || level != null)
                 stations += Station("Studio", listOf(parts.joinToString(" · ")), shaped = engineShaped, note = if (engineShaped) "The sound is shaped here" else null)
             }
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.concurrent.ExecutorService
@@ -57,7 +58,8 @@ object ListenHistory {
     private fun db(): SQLiteDatabase? = runCatching { helper?.writableDatabase }.getOrNull()
 
     internal fun bump() {
-        _version.value = _version.value + 1
+        // 2.15.0: atomic increment; bump() runs on the writer thread and on callers' threads at once.
+        _version.update { it + 1 }
     }
 
     // ---------------------------------------------------------------- Writes (writer thread only)
@@ -75,10 +77,15 @@ object ListenHistory {
 
     /** Deletes every play (Settings › Care › Clear listening history). */
     suspend fun clear() {
-        withContext(Dispatchers.IO) {
-            runCatching { db()?.execSQL("DELETE FROM plays") }
+        // 2.15.0: run on the single writer so the delete is strictly ordered with pending inserts/updates.
+        // 2.15.0: bump even if the caller's scope is cancelled while the delete runs (it completes on the writer anyway).
+        try {
+            withContext(Dispatchers.IO) {
+                runCatching { writer.submit(Runnable { runCatching { db()?.execSQL("DELETE FROM plays") } }).get() }
+            }
+        } finally {
+            bump()
         }
-        bump()
     }
 
     // ---------------------------------------------------------------- Backup (v0.9.5 T5)
@@ -328,6 +335,31 @@ object ListenHistory {
             arrayOf(albumKey, (n - 1).toString()),
         ).use { c ->
             if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+    }
+
+    /**
+     * 2.15.0: [nthPlayAt] for many albums in one query (album key to the wanted n, n >= 1). Keys whose history holds
+     * fewer plays are absent from the result. Null when the query fails, so the caller can fall back per album.
+     */
+    suspend fun nthPlaysAt(want: Map<String, Int>): Map<String, Long>? {
+        val wanted = want.filterValues { it >= 1 }
+        if (wanted.isEmpty()) return emptyMap()
+        val maxN = wanted.values.max()
+        return query<Map<String, Long>?>(null) { d ->
+            val out = HashMap<String, Long>()
+            d.rawQuery(
+                "SELECT albumKey, startedAt, rn FROM (" +
+                    "SELECT albumKey, startedAt, ROW_NUMBER() OVER (PARTITION BY albumKey ORDER BY startedAt) AS rn " +
+                    "FROM plays WHERE albumKey != '') WHERE rn <= ?",
+                arrayOf(maxN.toString()),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val key = c.getString(0) ?: continue
+                    if (wanted[key] == c.getInt(2)) out[key] = c.getLong(1)
+                }
+            }
+            out
         }
     }
 

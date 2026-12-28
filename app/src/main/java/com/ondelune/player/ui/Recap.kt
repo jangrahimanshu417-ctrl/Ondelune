@@ -41,6 +41,7 @@ import com.ondelune.player.Prefs
 /*
  * v0.9 B: "The Ondelune Year", a recap of your listening, any time of the year. Since v2.3.0 it is always the plate
  * Recap (RecapPlates.kt): tap the right side for the next scene, the left side for the one before; Back closes.
+ * 2.15.0: on the last scene (the print) a tap on its empty space closes too ("Tap to close").
  * Real history plays the year's song softly (RecapPlayer); the demo never plays.
  */
 
@@ -168,6 +169,8 @@ private fun RecapContent(state: AppState, reduce: Boolean) {
                 autoDemo = false
             },
             choices = choices,
+            // 2.15.0: a tap on the print's empty space closes the Year, the same path as Back.
+            onClose = { RecapUi.open = false },
         )
     }
 }

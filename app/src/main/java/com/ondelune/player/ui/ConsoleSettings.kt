@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.key
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ondelune.player.Prefs
 import com.ondelune.player.skin.ConsoleSpec
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -105,8 +107,21 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
     // scene behind frosted night glass, light ink), easing over 0.7 s; rooms without night glass keep the day look.
     val motion = state.motion
     // v2.12.1: the room's night either way: the lamp's evening or the clock's (Daylight: evening and late night).
-    val nightOn by remember(csDay) {
-        derivedStateOf { csDay.nightGlass != null && maxOf(Evening.nightAlpha(motion.night), DayLight.nightMix) > 0.5f }
+    // 2.15.0: while Settings covers the room, the room is a still and the deck's physics (motion.night's ramp) pause,
+    // so the lamp's night is read from its target then; a held time of day (Settings > Time of day) counts at once
+    // instead of after the clock's 20 s fade.
+    val heldTime = remember(prefsVersion) { Prefs.dayLightLock }
+    val lampUi = state.ui
+    val nightOn by remember(csDay, heldTime) {
+        derivedStateOf {
+            val lamp = if (motion.roomStill) (if (lampUi.lampStep >= 1 || lampUi.eggOpen) 1f else 0f) else Evening.nightAlpha(motion.night)
+            val clock = when (heldTime) {
+                4 -> 1f
+                1, 2 -> 0f
+                else -> DayLight.nightMix
+            }
+            csDay.nightGlass != null && maxOf(lamp, clock) > 0.5f
+        }
     }
     val nk by animateFloatAsState(if (nightOn) 1f else 0f, tween(700), label = "consoleNight")
     val cs = remember(csDay, nk) { csDay.atNight(nk) }
@@ -163,18 +178,16 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
     val registries = remember(csDay) { HashMap<SettingsSection, ConsoleRows>() }
     fun rowsOf(s: SettingsSection): ConsoleRows = registries.getOrPut(s) { ConsoleRows(cs.needle) }
     val rows = rowsOf(section)
+    SideEffect { registries.values.forEach { it.active = inside && it === rows } } // 2.15.0: taps move the dial only inside
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     LaunchedEffect(inside, section) {
+        // 2.15.0: a choice grabbed in another section (wide: the scale changed sections mid-grab) is let go.
+        registries.values.forEach { if (it !== rows || !inside) it.grab = null }
         if (!inside) {
             rows.grab = null
             rows.focused = null
             rows.focusIndex = 0
-        }
-    }
-    LaunchedEffect(inside, section, rows.all.size) {
-        if (inside && rows.focused == null && rows.all.isNotEmpty()) {
-            rows.focused = rows.ordered().getOrNull(rows.focusIndex.coerceIn(0, rows.all.size - 1))
         }
     }
     fun reveal(h: RowHandle) {
@@ -190,6 +203,22 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
         rows.focusIndex = k
         rows.focused = list[k]
         reveal(list[k])
+    }
+    // 2.15.0: the row the dial rests on when a section opens (its remembered place) is also scrolled into view,
+    // once the rows have been placed.
+    LaunchedEffect(inside, section, rows.all.size) {
+        if (inside && rows.all.isNotEmpty()) {
+            withFrameNanos { }
+            val f = rows.focused
+            if (f == null) {
+                if (rows.all.isNotEmpty()) focusRow(rows.focusIndex)
+            } else {
+                // 2.15.0: rows appearing/vanishing above the focused one (a switch showing its options) shift its place;
+                // keep the dial's index on it so the next turn steps from there instead of jumping.
+                val i = rows.ordered().indexOf(f)
+                if (i >= 0) rows.focusIndex = i
+            }
+        }
     }
     /** A press of the dial on a row: flip its toggle, grab its choice, or press its button. */
     fun activate() {
@@ -207,13 +236,15 @@ internal fun ConsoleSettings(state: AppState, prefsVersion: Int, csDay: ConsoleS
             return
         }
         // 2.14.0 I2: a row of several buttons is grabbed like a choice, so each button can be reached.
-        if (h.buttonChoice() != null) {
-            rows.grabFrom = 0
-            rows.grabIndex = 0
+        // 2.15.0: its chips too, starting on the chosen chip.
+        val bc = h.buttonChoice()
+        if (bc != null) {
+            rows.grabFrom = bc.selected
+            rows.grabIndex = bc.selected
             rows.grab = h
             return
         }
-        h.press?.invoke()
+        (h.press ?: h.loneChip())?.invoke()
     }
     fun pushBack() {
         val g = rows.grab

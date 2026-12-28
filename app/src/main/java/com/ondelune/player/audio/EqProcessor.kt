@@ -2,14 +2,20 @@ package com.ondelune.player.audio
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import java.nio.ByteBuffer
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -34,6 +40,13 @@ class EqCore {
     private var preGainTarget = 1.0
     private var preGlide = 1.0
 
+    // 2.15.0 RG: volume levelling (ReplayGain) glides (~100 ms) toward AudioBus.levelGain; at exactly 1 nothing is multiplied.
+    private var level = 1.0
+    private var levelTarget = 1.0
+    private var levelGlide = 1.0
+    private var levelOn = false
+    private var filtersOn = false // 2.15.0 RG: the EQ itself (pre-gain and filters) runs in this block
+
     /** Total pre-gain in dB (pre-amp plus automatic headroom) of the active curve. */
     @Volatile
     var preGainDb: Double = 0.0
@@ -48,31 +61,65 @@ class EqCore {
         rate = sampleRate
         channels = channelCount.coerceAtLeast(1)
         preGlide = if (sampleRate > 0) 1.0 - exp(-1.0 / (0.01 * sampleRate)) else 1.0
+        // 2.15.0 RG: a fresh stream starts at the levelling gain already chosen (no glide from unity).
+        levelGlide = if (sampleRate > 0) 1.0 - exp(-1.0 / (0.1 * sampleRate)) else 1.0
+        levelTarget = levelTargetNow()
+        level = levelTarget
         appliedVersion = -1
         state = emptyArray()
     }
 
-    /** Call once per block. False = flat: do not call [sample]. */
+    /**
+     * 2.15.0: jumps straight to the levelling gain now set (no glide). Called when a new track's audio starts
+     * arriving, so its first moments are not played at the previous song's level.
+     */
+    fun snapLevel() {
+        levelTarget = levelTargetNow()
+        level = levelTarget
+    }
+
+    /** Call once per block. False = flat (and no volume levelling): do not call [sample]. */
     fun begin(): Boolean {
         val snap = EqEngine.snapshot
+        // 2.15.0 RG: levelling runs while its gain is (or is still gliding) away from exactly 1.
+        levelTarget = levelTargetNow()
+        levelOn = rate > 0 && (levelTarget != 1.0 || level != 1.0)
         if (snap.settings.isFlat() || rate <= 0) {
             // v2.2.0: clear the filter memory so turning the EQ back on starts clean (no stale transient).
             if (active) reset()
             active = false
-            return false
+            filtersOn = false // 2.15.0 RG
+            return levelOn // 2.15.0 RG: levelling alone still runs; with it off the samples stay untouched, as before
         }
         if (snap.version != appliedVersion || rate != appliedRate) rebuild(snap)
         active = true
+        filtersOn = true // 2.15.0 RG
         return true
+    }
+
+    // 2.15.0 RG: the levelling gain the service set (1 = off or no tag); bounded, never NaN.
+    private fun levelTargetNow(): Double {
+        val g = AudioBus.levelGain
+        return if (g.isFinite() && g > 0f) g.toDouble().coerceIn(0.03, 2.0) else 1.0
     }
 
     /** One sample of channel [c] through the pre-gain and every filter. Never returns NaN or infinity. */
     fun sample(x: Double, c: Int): Double {
+        var y = x
+        if (levelOn) {
+            // 2.15.0 RG: volume levelling, gliding per frame toward its target.
+            if (c == 0 && level != levelTarget) {
+                val d = levelTarget - level
+                level = if (abs(d) < 1e-6) levelTarget else level + d * levelGlide
+            }
+            y *= level
+        }
+        if (!filtersOn) return y // 2.15.0 RG: levelling only, the EQ is flat
         if (c == 0 && preGain != preGainTarget) {
             val d = preGainTarget - preGain
             preGain = if (abs(d) < 1e-7) preGainTarget else preGain + d * preGlide
         }
-        var y = x * preGain
+        y *= preGain
         val o = c * 4
         for (f in coeffs.indices) {
             val k = coeffs[f]
@@ -368,5 +415,85 @@ class EqProcessor : BaseAudioProcessor() {
         ramp.snapTo(1f)
         drained = false // v2.3.0 R6
         fadeIn.arm() // v2.3.0 R6
+    }
+}
+
+/**
+ * 2.15.0 RG: volume levelling from the ReplayGain tags in a track's [Format.metadata]: FLAC and Ogg Vorbis
+ * comments, ID3 TXXX frames (MP3), MP4 iTunes freeform atoms ("----", read by Media3 as [InternalFrame]) and,
+ * when no ReplayGain tag is there, Opus R128 gains. Android path only; Ondelune Direct never levels.
+ */
+@OptIn(UnstableApi::class)
+object ReplayGain {
+    /** Positive gain is limited to this, and to what the tagged peak allows (peak × gain ≤ 1). */
+    const val MAX_BOOST_DB = 6.0
+
+    /** The gain to apply: [gain] linear (1 = none) and the same in [db]. */
+    class Level(val gain: Float, val db: Float)
+
+    /** The levelling for [mode] ("track" or "album"; each falls back to the other), or null when the track has no usable tag. */
+    fun level(format: Format?, mode: String): Level? {
+        val md = format?.metadata ?: return null
+        var tg: Double? = null
+        var tp: Double? = null
+        var ag: Double? = null
+        var ap: Double? = null
+        var rt: Double? = null
+        var ra: Double? = null
+        for (i in 0 until md.length()) {
+            val e = md.get(i)
+            val key: String?
+            val value: String?
+            when (e) {
+                is VorbisComment -> {
+                    key = e.key
+                    value = e.value
+                }
+                is TextInformationFrame -> {
+                    key = e.description
+                    value = e.values.firstOrNull()
+                }
+                is InternalFrame -> {
+                    key = e.description
+                    value = e.text
+                }
+                else -> {
+                    key = null
+                    value = null
+                }
+            }
+            if (key == null || value == null) continue
+            when (key.trim().uppercase(Locale.ROOT)) {
+                "REPLAYGAIN_TRACK_GAIN" -> if (tg == null) tg = parseNumber(value)
+                "REPLAYGAIN_TRACK_PEAK" -> if (tp == null) tp = parseNumber(value)?.takeIf { it > 0.0 }
+                "REPLAYGAIN_ALBUM_GAIN" -> if (ag == null) ag = parseNumber(value)
+                "REPLAYGAIN_ALBUM_PEAK" -> if (ap == null) ap = parseNumber(value)?.takeIf { it > 0.0 }
+                // Opus (RFC 7845): Q7.8 dB relative to -23 LUFS; ReplayGain's reference is 5 dB louder.
+                "R128_TRACK_GAIN" -> if (rt == null) rt = value.trim().toIntOrNull()?.let { it / 256.0 + 5.0 }
+                "R128_ALBUM_GAIN" -> if (ra == null) ra = value.trim().toIntOrNull()?.let { it / 256.0 + 5.0 }
+            }
+        }
+        val track = tg ?: rt
+        val album = ag ?: ra
+        val db: Double
+        val peak: Double?
+        if (mode == "album") {
+            db = album ?: track ?: return null
+            peak = if (album != null) ap ?: tp else tp ?: ap
+        } else {
+            db = track ?: album ?: return null
+            peak = if (track != null) tp ?: ap else ap ?: tp
+        }
+        var g = 10.0.pow(db.coerceIn(-30.0, MAX_BOOST_DB) / 20.0)
+        if (g > 1.0 && peak != null) g = minOf(g, maxOf(1.0, 1.0 / peak))
+        if (!g.isFinite() || g <= 0.0) return null
+        return Level(g.toFloat(), (20.0 * log10(g)).toFloat())
+    }
+
+    /** "-6.54 dB", "+3.2 dB", "-6,54" or "0.988831": the number, or null. */
+    private fun parseNumber(raw: String): Double? {
+        var s = raw.trim().replace('\u2212', '-').replace(',', '.')
+        if (s.endsWith("db", ignoreCase = true)) s = s.dropLast(2).trim()
+        return s.toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 }

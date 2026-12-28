@@ -52,6 +52,7 @@ import com.ondelune.player.audio.DirectEngine
 import com.ondelune.player.audio.FormatProbe
 import com.ondelune.player.audio.IntegerOnlySink
 import com.ondelune.player.audio.OutputPath
+import com.ondelune.player.audio.ReplayGain
 import com.ondelune.player.audio.StudioAudioSink
 import com.ondelune.player.audio.StudioControl
 import com.ondelune.player.audio.TrackFormat
@@ -179,6 +180,11 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
             updateWidget()
+        }
+
+        // 2.15.0 RG: volume levelling follows the ReplayGain tags of the track that is playing.
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+            applyLevelling(tracks)
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -311,6 +317,10 @@ class PlaybackService : MediaLibraryService() {
             AudioBus.path.collect { applyVolume() }
         }
         scope.launch {
+            // 2.15.0 RG: a new levelling choice (the Sound row, or a restored backup) applies at once to the song playing.
+            Prefs.version.map { Prefs.levelling }.distinctUntilChanged().collect { applyLevelling(player?.currentTracks) }
+        }
+        scope.launch {
             // v2.13.0: the heart follows favourites changed on the phone (or by sync) while a song plays.
             Store.version
                 .map { player?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> id to Store.isFavourite(id) } }
@@ -426,7 +436,11 @@ class PlaybackService : MediaLibraryService() {
         item.buildUpon().setMediaMetadata(md.buildUpon().setArtworkUri(CarArt.nowPlaying(t.albumId)).build()).build()
     }.getOrDefault(item)
 
-    private fun isCar(controller: MediaSession.ControllerInfo): Boolean = controller.packageName == GEARHEAD
+    // 2.15.0: also Media3's own checks, so cars with Android Automotive built in count as the car too.
+    private fun isCar(controller: MediaSession.ControllerInfo): Boolean =
+        controller.packageName == GEARHEAD || session?.let { s ->
+            runCatching { s.isAutoCompanionController(controller) || s.isAutomotiveController(controller) }.getOrDefault(false)
+        } == true
 
     /** Shuffle (on/off) and Repeat (off, all, one): shown by Android Auto and in the notification. */
     private fun customLayout(p: Player): ImmutableList<CommandButton> {
@@ -967,6 +981,42 @@ class PlaybackService : MediaLibraryService() {
         if (p.volume != 1f) p.volume = 1f
         // v0.9 B: RecapAudio only ever lowers the gain (0..1, back to 1 when the Ondelune Year stops); Direct is untouched.
         StudioControl.targetGain = if (builtPath == OutputPath.DIRECT) 1f else (fadeGain * sleepGain * RecapAudio.effectiveGain()).coerceIn(0f, 1f)
+    }
+
+    // ---------- 2.15.0 RG: volume levelling (ReplayGain) ----------
+
+    /**
+     * Sets the levelling gain the Android-path EQ core glides to: off, Direct, or a track without tags is exactly 1
+     * (untouched). While a new item is still loading (no audio track known yet) the current gain is kept.
+     */
+    private fun applyLevelling(tracks: androidx.media3.common.Tracks?) {
+        val mode = Prefs.levelling
+        if (mode == "off" || builtPath == OutputPath.DIRECT) {
+            AudioBus.levelGain = 1f
+            AudioBus.levelDb.value = null
+            return
+        }
+        val format = tracks?.let { audioFormatOf(it) }
+        if (format == null) {
+            // 2.15.0: an emptied queue drops the last song's gain (and its "this record" hint) instead of keeping it.
+            if (player?.currentMediaItem == null) {
+                AudioBus.levelGain = 1f
+                AudioBus.levelDb.value = null
+            }
+            return
+        }
+        val level = ReplayGain.level(format, mode)
+        AudioBus.levelGain = level?.gain ?: 1f
+        AudioBus.levelDb.value = level?.db
+    }
+
+    /** The selected audio track's format (it carries the file's tags as metadata), or null. */
+    private fun audioFormatOf(tracks: androidx.media3.common.Tracks): androidx.media3.common.Format? {
+        for (g in tracks.groups) {
+            if (g.type != C.TRACK_TYPE_AUDIO || !g.isSelected) continue
+            for (i in 0 until g.length) if (g.isTrackSelected(i)) return g.getTrackFormat(i)
+        }
+        return null
     }
 
     // ---------- Statistics ----------

@@ -28,10 +28,17 @@ uniform float bot;
 uniform float unit;
 uniform float amp;
 uniform float glint;
+uniform float left;
+uniform float right;
 half4 main(float2 p) {
     float d = clamp((p.y - top) / max(bot - top, 1.0), 0.0, 1.0);
     float2 u = p / unit;
-    float A = amp * unit * (0.35 + 0.65 * d);
+    // 2.15.0: the ripple fades to still at every edge of the water area, so its border never shows as a line or box.
+    float wdt = max(right - left, 1.0);
+    float hgt = max(bot - top, 1.0);
+    float edge = smoothstep(0.0, 0.10, (p.x - left) / wdt) * smoothstep(0.0, 0.10, (right - p.x) / wdt)
+        * smoothstep(0.0, 0.12, (p.y - top) / hgt) * smoothstep(0.0, 0.12, (bot - p.y) / hgt);
+    float A = amp * unit * (0.35 + 0.65 * d) * edge;
     float k = 6.2831 / (6.0 + 18.0 * d);
     float dx = A * (0.7 * sin(k * u.y + t * 2.2) + 0.3 * sin(k * 0.55 * u.y - t * 1.4 + u.x * 0.02));
     float dy = A * 0.25 * sin(k * 0.8 * u.y + u.x * 0.05 + t * 1.7);
@@ -46,7 +53,7 @@ half4 main(float2 p) {
     float2 f = fract(u / cs) - float2(0.25 + 0.5 * rnd2, 0.5);
     float dot1 = clamp(1.0 - length(f * float2(1.0, 2.2)) * 3.2, 0.0, 1.0);
     float flash = clamp((sin(t * (1.3 + 1.7 * rnd) + rnd * 40.0) - 0.86) / 0.14, 0.0, 1.0);
-    float g = (rnd > 0.55 ? 1.0 : 0.0) * dot1 * flash * hi * glint;
+    float g = (rnd > 0.55 ? 1.0 : 0.0) * dot1 * flash * hi * glint * edge;
     c.rgb = c.rgb + (half3(1.0) - c.rgb) * half(g * 0.8);
     return c;
 }
@@ -100,6 +107,8 @@ class WaterCache {
     private val paths = ArrayList<android.graphics.Path>()
     private val tops = ArrayList<Float>()
     private val bots = ArrayList<Float>()
+    private val lefts = ArrayList<Float>() // 2.15.0: for the soft edges
+    private val rights = ArrayList<Float>()
     private var waters: List<AmbientFx> = emptyList()
     private var breezes: List<AmbientFx> = emptyList() // 2.6.0 G2
     private val boxes = ArrayList<android.graphics.RectF>()
@@ -116,10 +125,14 @@ class WaterCache {
         paths.clear()
         tops.clear()
         bots.clear()
+        lefts.clear()
+        rights.clear()
         for (w in waters) {
             val p = android.graphics.Path()
             var t = Float.MAX_VALUE
             var b = -Float.MAX_VALUE
+            var l = Float.MAX_VALUE
+            var r = -Float.MAX_VALUE
             var i = 0
             while (i + 1 < w.path.size) {
                 val x = fit.x(w.path[i])
@@ -127,12 +140,16 @@ class WaterCache {
                 if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
                 t = min(t, y)
                 b = max(b, y)
+                l = min(l, x)
+                r = max(r, x)
                 i += 2
             }
             p.close()
             paths += p
             tops += t
             bots += b
+            lefts += l
+            rights += r
         }
     }
 
@@ -192,6 +209,8 @@ class WaterCache {
                 val w = waters[i]
                 e.shader.setFloatUniform("top", tops[i])
                 e.shader.setFloatUniform("bot", bots[i])
+                e.shader.setFloatUniform("left", lefts[i])
+                e.shader.setFloatUniform("right", rights[i])
                 e.shader.setFloatUniform("amp", w.amp)
                 e.shader.setFloatUniform("glint", w.amount)
                 c.nativeCanvas.drawPath(paths[i], e.paint)

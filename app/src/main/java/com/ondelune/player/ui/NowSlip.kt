@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,7 +37,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -257,24 +255,21 @@ fun NowSlipLayer(state: AppState, spot: Offset?, dimmed: () -> Float = { 0f }) {
             .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 5.dp),
     ) {
         Column {
-            Text(
+            // 2.15.0: the fixed-size paper: a long name shrinks, then a hand-placed ellipsis; the hand font's swashes are never cut.
+            FitRecordText(
                 "Next · " + t.title,
                 color = INK,
                 fontFamily = skin.hand,
                 fontSize = (16f * fk).sp,
                 lineHeight = (18f * fk).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            FitRecordText(
                 t.artist,
                 color = INK_SOFT,
                 fontFamily = skin.displayItalic,
                 fontStyle = FontStyle.Italic,
                 fontSize = (12f * fk).sp,
                 lineHeight = (14f * fk).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

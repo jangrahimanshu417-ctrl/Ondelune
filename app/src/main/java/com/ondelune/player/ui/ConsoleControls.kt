@@ -130,8 +130,10 @@ internal fun ConsoleButton(cs: ConsoleSpec, text: String, modifier: Modifier, fi
 internal fun ConsoleChip(cs: ConsoleSpec, text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val skin = LocalSkin.current
     val shape = RoundedCornerShape(50)
+    val reg = RegisterChip(text, selected, onClick) // 2.15.0: the dial can reach every chip of its row
     Box(
         modifier
+            .then(reg)
             .clip(shape)
             .background(
                 if (selected) cs.pillBrush()

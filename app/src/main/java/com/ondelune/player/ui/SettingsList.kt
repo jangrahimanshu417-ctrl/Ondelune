@@ -59,7 +59,7 @@ internal fun SettingsListPage(state: AppState, prefsVersion: Int, look: Settings
     val scope = rememberCoroutineScope()
     val sections = SettingsSection.entries
     // Where each section's title sits in the scrolling column (content coordinates, so independent of the scroll).
-    val tops = remember { FloatArray(sections.size) }
+    val tops = remember(sections.size) { FloatArray(sections.size) } // 2.15.0: re-sized if the sections ever change
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
         Column(
             Modifier

@@ -43,6 +43,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,9 +78,27 @@ fun TransportButton(style: String, glyph: Glyph, size: Dp, glow: Boolean = false
     val hasArt = art?.isAlive() == true
     var pressed by remember { mutableStateOf(false) }
     val cb by rememberUpdatedState(onClick)
+    // 2.15.0: a named button with a click action, so TalkBack and Voice Access can operate the transport.
+    val label = when (glyph) {
+        Glyph.PLAY -> "Play"
+        Glyph.PAUSE -> "Pause"
+        Glyph.PREV -> "Previous"
+        Glyph.NEXT -> "Next"
+        else -> glyph.name.lowercase().replaceFirstChar { it.uppercase() }
+    }
     Canvas(
         Modifier
             .size(size)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+                this.onClick(label = label) {
+                    view.haptic(HapticFeedbackConstants.CONFIRM)
+                    SoundFx.play(SoundFx.Kind.CLICK)
+                    cb()
+                    true
+                }
+            }
             .graphicsLayer {
                 val s = if (pressed) 0.93f else 1f
                 scaleX = s

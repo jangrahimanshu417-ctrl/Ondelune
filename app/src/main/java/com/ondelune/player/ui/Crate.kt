@@ -36,7 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -787,13 +789,20 @@ private fun SongsBody(state: AppState, lib: Library, look: SettingsLook) {
     }
 }
 
+private fun recentlyPlayed(lib: Library): List<Track> =
+    Store.allStats().entries.filter { it.value.lastPlayed > 0 }.sortedByDescending { it.value.lastPlayed }
+        .mapNotNull { lib.byId[it.key] }.take(30)
+
 @Composable
 private fun RecentBody(state: AppState, lib: Library, look: SettingsLook, columns: Int) {
     val view = LocalView.current
     val storeVersion by Store.version.collectAsState()
-    val played = remember(lib, storeVersion) {
-        Store.allStats().entries.filter { it.value.lastPlayed > 0 }.sortedByDescending { it.value.lastPlayed }
-            .mapNotNull { lib.byId[it.key] }.take(30)
+    // 2.15.0: sorting every play stat ran on the main thread on each play; the first frame is computed once, refreshes run off-thread and keep the last list meanwhile.
+    // 2.15.0: key(lib) so a rescan never keeps the old library's tracks on screen (tappable) while the refresh runs.
+    val played by key(lib) {
+        produceState(remember { recentlyPlayed(lib) }, storeVersion) {
+            value = withContext(Dispatchers.Default) { recentlyPlayed(lib) }
+        }
     }
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
